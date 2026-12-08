@@ -22,8 +22,10 @@ import { PaginaTwitch } from './redeem/pagina-twitch'
 import { ExtensionHost } from './extensions/extension-host'
 import { prepararSmokeExt, smokeExt } from './smoke-ext'
 import { prepararSmokeModulos, smokeModulos } from './smoke-modulos'
+import { smokeCockpit } from './smoke-cockpit'
 import { StoreModulos } from './modulos/store-modulos'
 import { ModulosHost } from './modulos/modulos-host'
+import { Cockpit } from './modulos/cockpit'
 import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
 import { FiltroNotificacao } from './notify/regras'
 import { Notifier, type Canal } from './notify/notifier'
@@ -38,6 +40,8 @@ const SMOKE_EXT = process.argv.includes('--smoke-ext')
 const SMOKE_EXT_TIMEOUT_MS = 90_000
 const SMOKE_MODULOS = process.argv.includes('--smoke-modulos')
 const SMOKE_MODULOS_TIMEOUT_MS = 60_000
+const SMOKE_COCKPIT = process.argv.includes('--smoke-cockpit')
+const SMOKE_COCKPIT_TIMEOUT_MS = 60_000
 const DEMO = process.argv.includes('--demo')
 /** Iniciado pelo Windows no login: a janela começa escondida (só a bandeja). */
 const MINIMIZADO = process.argv.includes('--minimizado')
@@ -53,7 +57,7 @@ const ARG_BENCH_DADOS = process.argv.find((a) => a.startsWith('--bench-dados='))
 /** Pasta do bench-<data>.json (o scripts/bench.mjs passa a raiz do projeto). */
 const ARG_BENCH_SAIDA = process.argv.find((a) => a.startsWith('--bench-saida='))?.slice('--bench-saida='.length)
 /** Auto-update só no app instalado e nunca nos modos de teste. */
-const SEM_UPDATE = SMOKE || SMOKE_EXT || SMOKE_MODULOS || DEMO || !!ARG_SCREENSHOT || BENCH
+const SEM_UPDATE = SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH
 
 app.setName('Bogo-Idle-Hub')
 // O smoke roda num userData temporário e isolado: nunca toca nos dados reais
@@ -61,11 +65,11 @@ app.setName('Bogo-Idle-Hub')
 // --smoke-ext, --smoke-modulos, --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
 // --bench: userData temporário por padrão; dados reais só com --bench-dados=<pasta> explícito.
 if (BENCH && ARG_BENCH_DADOS) app.setPath('userData', ARG_BENCH_DADOS)
-if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || ARG_SCREENSHOT || DEMO || (BENCH && !ARG_BENCH_DADOS)) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
+if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || ARG_SCREENSHOT || DEMO || (BENCH && !ARG_BENCH_DADOS)) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 // Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
 // imprime e sai 1.
-if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || BENCH) {
-  const rotulo = SMOKE ? 'SMOKE FALHOU' : SMOKE_EXT ? 'EXT FALHOU' : SMOKE_MODULOS ? 'MODULOS FALHOU' : 'BENCH FALHOU'
+if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH) {
+  const rotulo = SMOKE ? 'SMOKE FALHOU' : SMOKE_EXT ? 'EXT FALHOU' : SMOKE_MODULOS ? 'MODULOS FALHOU' : SMOKE_COCKPIT ? 'COCKPIT FALHOU' : 'BENCH FALHOU'
   const morrer = (tipo: string) => (e: unknown) => {
     console.error(`${rotulo}: ${tipo}: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
     sairJa(1)
@@ -104,6 +108,7 @@ interface App {
   gvm: GameViewManager
   ext: ExtensionHost
   modulos: ModulosHost
+  cockpit: Cockpit
   storeModulos: StoreModulos
   governor: PerfGovernor
   farm: FarmHost
@@ -138,13 +143,13 @@ function iniciar(): App {
   }
 
   if (SMOKE_EXT) catalogo.push(prepararSmokeExt(join(dirDados(), 'smoke-ext')))
-  if (SMOKE_MODULOS) prepararSmokeModulos(catalogo)
+  if (SMOKE_MODULOS || SMOKE_COCKPIT) prepararSmokeModulos(catalogo)
 
   if (DEMO) semearDemo(store, log, catalogo)
 
   const j = new BaseWindow({
     width: 1280, height: 800, minWidth: 800, minHeight: 500,
-    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !SMOKE_MODULOS && !BENCH && !MINIMIZADO
+    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !SMOKE_MODULOS && !SMOKE_COCKPIT && !BENCH && !MINIMIZADO
   })
   janela = j
 
@@ -176,7 +181,9 @@ function iniciar(): App {
   // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
   const storeModulos = new StoreModulos(dirModulos())
   const modulos = new ModulosHost({ store, gvm, modulos: storeModulos, raiz: raizModulosPokeIdle(),
-    urlAceita: SMOKE_MODULOS ? (u) => u.startsWith('data:') : undefined })
+    urlAceita: SMOKE_MODULOS || SMOKE_COCKPIT ? (u) => u.startsWith('data:') : undefined })
+  const cockpit = new Cockpit(modulos, { store, raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/cockpit.cjs'), mostrar: !(SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH),
+    pastaDownloads: SMOKE_COCKPIT ? () => dirDados() : undefined })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   const governor = new PerfGovernor(gvm)
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
@@ -244,7 +251,7 @@ function iniciar(): App {
   }
   // Notificações: Windows (se ligado), Discord (se webhook) e Telegram (se token + chat). As regras vêm da config atual.
   // Nas fumaças/demo nada é enviado (nem toast na tela do usuário).
-  const semAvisos = SMOKE || SMOKE_EXT || SMOKE_MODULOS || DEMO || !!ARG_SCREENSHOT || BENCH
+  const semAvisos = SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH
   const canaisNomeados = (): { nome: ResultadoTeste['canal']; canal: Canal }[] => {
     return montarCanais(store.dados.config.notificacoes, vault)
   }
@@ -378,7 +385,7 @@ function iniciar(): App {
     },
     testarNotificacao,
     avisar,
-    modulos: storeModulos })
+    modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) } })
 
   log.on('evento', (e) => {
     enviar(IPC.evento, e)
@@ -444,7 +451,7 @@ function iniciar(): App {
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, storeModulos, governor, farm, farmPronto, bandeja }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, storeModulos, governor, farm, farmPronto, bandeja }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -619,6 +626,7 @@ if (!app.requestSingleInstanceLock()) {
     if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); sairJa(1) }, SMOKE_TIMEOUT_MS)
     if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); sairJa(1) }, SMOKE_EXT_TIMEOUT_MS)
     if (SMOKE_MODULOS) limiteSmoke = setTimeout(() => { console.error('MODULOS FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_MODULOS_TIMEOUT_MS)
+    if (SMOKE_COCKPIT) limiteSmoke = setTimeout(() => { console.error('COCKPIT FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_COCKPIT_TIMEOUT_MS)
     const a = iniciar()
     iniciarAutoUpdate()
     if (SMOKE) void smoke(a)
@@ -631,6 +639,11 @@ if (!app.requestSingleInstanceLock()) {
       void smokeModulos({ store: a.store, gvm: a.gvm, modulos: a.modulos, storeModulos: a.storeModulos, dirModulos: dirModulos() })
         .then((r) => { clearTimeout(limiteSmoke); console.log(`MODULOS OK (${r})`); sairJa(0) })
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`MODULOS FALHOU: ${e.message}`); sairJa(1) })
+    }
+    else if (SMOKE_COCKPIT) {
+      void smokeCockpit({ store: a.store, gvm: a.gvm, modulos: a.modulos, storeModulos: a.storeModulos, cockpit: a.cockpit, dirDownloads: dirDados() })
+        .then((r) => { clearTimeout(limiteSmoke); console.log(`COCKPIT OK (${r})`); sairJa(0) })
+        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`COCKPIT FALHOU: ${e.message}`); sairJa(1) })
     }
     else if (BENCH) void bench(a, BENCH_SEGUNDOS!).catch((e: Error) => { console.error(`BENCH FALHOU: ${e.message}`); sairJa(1) })
     else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)

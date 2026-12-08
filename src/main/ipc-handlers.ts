@@ -52,6 +52,8 @@ export interface DepsHandlers {
   avisar?: (texto: string, perfilId: string) => void
   /** Storage dos módulos PokeIdle (o editor lê/grava o intervalo do auto capturar). */
   modulos?: StoreModulos
+  /** Abre (ou foca) o Cockpit do Rotom Sniper da conta. */
+  cockpit?: (perfilId: string, aba: 'sniper' | 'market') => void
 }
 
 const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
@@ -187,6 +189,10 @@ export function registrarHandlers(d: DepsHandlers): void {
         return
       case 'devtools':
         d.gvm.abrirDevTools(perfilId)
+        return
+      case 'cockpit':
+        if (!d.cockpit) throw new Error('Cockpit indisponível')
+        d.cockpit(perfilId, arg === 'market' ? 'market' : 'sniper')
         return
       case 'abrirVinculo': {
         if (arg !== 'twitch' && arg !== 'kick') throw new Error('Vínculo inválido')

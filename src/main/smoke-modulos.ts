@@ -80,7 +80,7 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
 
   // 4. runtime.sendMessage da página e powerSaveBlocker.
   const resp = await js<unknown>(wc, `window.__bogoChrome.runtime.sendMessage({ action: 'OPEN_COCKPIT' })`)
-  if (JSON.stringify(resp) !== JSON.stringify({ ok: false, erro: 'não implementado' })) throw new Error(`OPEN_COCKPIT respondeu ${JSON.stringify(resp)}`)
+  if (JSON.stringify(resp) !== JSON.stringify({ ok: true })) throw new Error(`OPEN_COCKPIT respondeu ${JSON.stringify(resp)}`)
   if (!a.modulos.acordado()) throw new Error('o powerSaveBlocker não foi ligado')
 
   // 5. Ligar o Rotom Sniper e desligar o /rate recarrega a conta: catálogo e motor antes da página, /rate fora.

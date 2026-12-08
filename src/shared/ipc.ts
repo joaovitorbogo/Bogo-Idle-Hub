@@ -64,6 +64,11 @@ export const CANAL_MODULOS = {
   paraView: 'modulos:paraView',             // main → view: {id, msg}, entregue no chrome.runtime.onMessage
   resposta: 'modulos:resposta'              // invoke {id, resposta}: o sendResponse da view
 } as const
+/** Canais do Cockpit (janela do Hub): o chrome.tabs do shim dele. */
+export const CANAL_COCKPIT = {
+  tabsQuery: 'cockpit:tabs:query',       // invoke → [{ id, url }] só da view da conta do cockpit
+  tabsEnviar: 'cockpit:tabs:enviar'      // invoke { tabId, msg } → resposta da view (ou undefined)
+} as const
 export interface RespostaScriptsModulos { scripts: { codigo: string; quando: 'start' | 'idle' }[] }
 export interface MensagemParaView { id: number; msg: unknown }
 export interface RespostaDaView { id: number; resposta: unknown }
@@ -97,7 +102,7 @@ export interface AreaViews {
   celulas?: Record<string, Ret>
 }
 
-export type AcaoPerfil = 'recarregar' | 'ligar' | 'desligar' | 'devtools' | 'abrirVinculo' | 'abrirAba'
+export type AcaoPerfil = 'recarregar' | 'ligar' | 'desligar' | 'devtools' | 'abrirVinculo' | 'abrirAba' | 'cockpit'
 
 export interface PedidoAcaoPerfil {
   perfilId: string

@@ -41,6 +41,8 @@ export class ModulosHost {
   private readonly codigos = new Map<string, string>()
   private readonly acoes = new Map<string, Acao>()
   private readonly pendentes = new Map<number, { wc: WebContents; ok: (v: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
+  /** Janelas de extensão do Hub (o Cockpit) que usam o storage/runtime de um perfil. */
+  private readonly janelas = new Map<WebContents, string>()
   private antes = new Map<string, FlagsModulos>()
   private seq = 0
   private bloqueio: number | undefined
@@ -91,6 +93,7 @@ export class ModulosHost {
     d.modulos.on('mudou', (perfilId: string, changes: Mudancas) => {
       const wc = this.paginas.get(perfilId)?.wc
       if (wc && !wc.isDestroyed()) wc.send(CANAL_MODULOS.storageMudou, changes)
+      for (const [jw, id] of this.janelas) if (id === perfilId && !jw.isDestroyed()) jw.send(CANAL_MODULOS.storageMudou, changes)
     })
     d.gvm.on('criada', (perfilId: string, view: WebContentsView) => {
       const wc = view.webContents
@@ -101,6 +104,17 @@ export class ModulosHost {
 
   /** Handler de chrome.runtime.sendMessage({ action }) vindo da página (Tasks 21 e 22). */
   registrarAcao(action: string, fn: Acao): void { this.acoes.set(action, fn) }
+
+  /** Uma janela de extensão do Hub (Cockpit) passa a usar o storage do perfil; solta sozinha ao fechar. */
+  registrarJanela(wc: WebContents, perfilId: string): void {
+    this.janelas.set(wc, perfilId)
+    wc.once('destroyed', () => this.janelas.delete(wc))
+  }
+
+  /** Views de jogo vivas com módulos (id do webContents e a conta dona), para rotear os comandos do Cockpit. */
+  viewsComModulos(): { perfilId: string; tabId: number }[] {
+    return [...this.paginas].filter(([, p]) => !p.wc.isDestroyed() && algumLigado(p.flags)).map(([perfilId, p]) => ({ perfilId, tabId: p.wc.id }))
+  }
 
   /** Entrega a mensagem no chrome.runtime.onMessage da view do perfil e devolve o sendResponse (undefined sem resposta). */
   enviarParaView(perfilId: string, msg: unknown): Promise<unknown> {
@@ -148,6 +162,8 @@ export class ModulosHost {
 
   /** Só a view de um perfil cuja página atual recebeu módulos fala com o storage/runtime. */
   private perfilDoRemetente(e: IpcMainEvent | IpcMainInvokeEvent): string {
+    const daJanela = this.janelas.get(e.sender)
+    if (daJanela) return daJanela
     for (const [perfilId, p] of this.paginas) if (p.wc === e.sender && algumLigado(p.flags)) return perfilId
     throw new Error('Remetente sem módulos PokeIdle')
   }
