@@ -31,6 +31,11 @@ describe('classificarTrocaTwitch', () => {
     expect(classificarTrocaTwitch(403, '')).toMatchObject({ ok: false, protocolo: false, transitorio: true })
     expect(classificarTrocaTwitch(200, '{"errors":[{"message":"unauthorized"}]}')).toMatchObject({ ok: false, protocolo: false })
   })
+  it('GQL unauthorized (HTTP 200) é problema de login: transitório, não conta para desativar a regra', () => {
+    const corpo = JSON.stringify([{ errors: [{ message: 'unauthorized' }] }])
+    expect(classificarTrocaTwitch(200, corpo)).toMatchObject({ ok: false, protocolo: false, transitorio: true })
+    expect(classificarTrocaTwitch(200, corpo)).toMatchObject({ erro: expect.stringMatching(/relog/i) })
+  })
   it('429 e 5xx são falhas comuns; bruto vem junto', () => {
     expect(classificarTrocaTwitch(429, '')).toMatchObject({ ok: false, protocolo: false })
     expect(classificarTrocaTwitch(503, 'x')).toMatchObject({ ok: false, protocolo: false, bruto: expect.stringContaining('503') })

@@ -1,3 +1,9 @@
+export const TEXTO_FARM_PAUSADO = 'O farm está pausado (menu da bandeja): retome para usar isto.'
+/** Por que uma conta não está rodando no farm: pausa (a conta pode estar logada) ou falta de login. */
+export function motivoContaParada(pausado: boolean): string {
+  return pausado ? TEXTO_FARM_PAUSADO : 'A conta não está rodando no farm (faça login nela primeiro).'
+}
+
 // Pausa do farm (lógica pura, sem parentPort): guarda a última config e diz o que aplicar.
 export class ControlePausa<T> {
   private ultima: T[] = []

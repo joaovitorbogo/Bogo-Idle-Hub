@@ -65,6 +65,10 @@ ${(texto ?? '').slice(0, MAX_BRUTO)}`
   const erros = (Array.isArray(d?.errors) ? d.errors : []).map((e: any) => String(e?.message ?? JSON.stringify(e)))
   if (erros.some((m: string) => ERRO_PROTOCOLO.test(m))) return { ok: false, erro: erros.join('; '), protocolo: true, bruto }
   const res = d?.data?.redeemCommunityPointsCustomReward
+  // GQL "unauthorized" (HTTP 200): problema de login, não da regra; não conta para desativá-la.
+  const naoAutorizado = 'Sessão da Twitch recusada (unauthorized): relogue a conta'
+  if (erros.some((m: string) => /unauthorized/i.test(m))) return { ok: false, erro: naoAutorizado, protocolo: false, bruto, transitorio: true }
+  if (res?.error && /unauthorized/i.test(String(res.error.code ?? res.error.message ?? ''))) return { ok: false, erro: naoAutorizado, protocolo: false, bruto, transitorio: true }
   if (res?.error) return { ok: false, erro: String(res.error.code ?? res.error.message ?? JSON.stringify(res.error)), protocolo: false, bruto }
   if (erros.length) return { ok: false, erro: erros.join('; '), protocolo: false, bruto }
   if (res) return { ok: true, bruto }

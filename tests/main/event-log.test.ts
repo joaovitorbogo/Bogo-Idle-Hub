@@ -1,6 +1,6 @@
 // tests/main/event-log.test.ts
 import { describe, it, expect, beforeEach } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventLog } from '../../src/main/store/event-log'
@@ -65,5 +65,14 @@ describe('EventLog', () => {
     expect(new EventLog(dir, r).trocasHoje('c1').porRegra).toEqual({ g: 2 })
     r.avancar(24 * 3600_000)
     expect(log.trocasHoje('c1')).toEqual({ dia: '2026-12-09', porRegra: {} })
+  })
+  it('falha ao gravar o arquivo não lança: o evento segue em memória e é emitido', () => {
+    const log = new EventLog(dir, r)
+    mkdirSync(join(dir, '2026-12-08.jsonl')) // um diretório no lugar do arquivo: appendFileSync dá EISDIR
+    const vistos: string[] = []
+    log.on('evento', (e) => vistos.push(e.texto))
+    expect(() => log.registrar({ tipo: 'caiu', texto: 'sem disco', perfilId: 'p1' })).not.toThrow()
+    expect(vistos).toEqual(['sem disco'])
+    expect(log.recentes().map((e) => e.texto)).toEqual(['sem disco'])
   })
 })

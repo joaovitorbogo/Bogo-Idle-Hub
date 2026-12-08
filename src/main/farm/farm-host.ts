@@ -56,9 +56,10 @@ export class FarmHost extends EventEmitter {
       if (m.t === 'pronto') {
         this.pronto = true
         this.tentativa = 0
-        if (this.ultimaConfig) p.postMessage(this.ultimaConfig)
         // Farm reiniciado enquanto pausado continua pausado (o estado não é do processo, é do host).
+        // A pausa vai ANTES da config: senão as contas subiriam (PubSub/Kick/ponte) só para cair em seguida.
         if (this.pausado) p.postMessage({ t: 'pausar', pausado: true })
+        if (this.ultimaConfig) p.postMessage(this.ultimaConfig)
         const fila = this.fila; this.fila = []
         for (const f of fila) p.postMessage(f)
       }

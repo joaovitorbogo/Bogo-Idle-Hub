@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ControlePausa } from '../../src/farm/pausa'
+import { ControlePausa, motivoContaParada } from '../../src/farm/pausa'
 
 describe('ControlePausa', () => {
   it('sem pausa, a config passa direto', () => {
@@ -30,5 +30,10 @@ describe('ControlePausa', () => {
     const c = new ControlePausa<string>()
     c.pausar(true)
     expect(c.pausar(false)).toEqual([])
+  })
+  it('com o farm pausado o diagnóstico diz que está pausado, não "faça login"', () => {
+    expect(motivoContaParada(true)).toMatch(/pausado/)
+    expect(motivoContaParada(true)).not.toMatch(/login/)
+    expect(motivoContaParada(false)).toMatch(/login/)
   })
 })

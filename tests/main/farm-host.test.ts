@@ -68,4 +68,15 @@ describe('FarmHost', () => {
     host.parar(); host.iniciar(); procs[2].emit('message', { t: 'pronto' })
     expect(procs[2].enviados).not.toContainEqual({ t: 'pausar', pausado: true })
   })
+  it('reinício pausado: o pausar vai antes da config (as contas não sobem à toa)', () => {
+    const r = new RelogioFalso(); const procs: Falso[] = []
+    const host = new FarmHost('x', { fork: () => { const p = new Falso(); procs.push(p); return p as any }, relogio: r })
+    host.iniciar()
+    host.enviar({ t: 'config', contas: [] })
+    host.enviar({ t: 'pausar', pausado: true })
+    procs[0].emit('message', { t: 'pronto' })
+    const tipos = procs[0].enviados.map((m: any) => m.t)
+    expect(tipos.indexOf('pausar')).toBeGreaterThanOrEqual(0)
+    expect(tipos.indexOf('pausar')).toBeLessThan(tipos.indexOf('config'))
+  })
 })

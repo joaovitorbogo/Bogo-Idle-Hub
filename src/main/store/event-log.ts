@@ -36,7 +36,10 @@ export class EventLog extends EventEmitter {
   registrar(e: Omit<EventoHub, 'ts'> & { ts?: number }): EventoHub {
     this.atualizarDia()
     const evento: EventoHub = { ...e, ts: e.ts ?? this.relogio.agora() }
-    appendFileSync(join(this.dir, `${this.dia}.jsonl`), JSON.stringify(evento) + '\n')
+    // Disco cheio, EPERM ou antivírus travando o arquivo não pode derrubar quem registra: o evento segue em memória.
+    try { appendFileSync(join(this.dir, `${this.dia}.jsonl`), JSON.stringify(evento) + '\n') } catch (e) {
+      console.warn('EventLog: não gravou o evento:', (e as Error).message)
+    }
     this.eventos.push(evento)
     if (this.eventos.length > MAX_EM_MEMORIA) this.eventos.splice(0, this.eventos.length - MAX_EM_MEMORIA)
     this.emit('evento', evento)

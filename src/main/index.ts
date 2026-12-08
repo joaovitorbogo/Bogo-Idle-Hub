@@ -51,6 +51,8 @@ const MINIMIZADO = process.argv.includes('--minimizado')
 const ARG_SCREENSHOT = process.argv.find((a) => a.startsWith('--screenshot='))?.slice('--screenshot='.length)
 const ARG_MODO = process.argv.find((a) => a.startsWith('--modo='))?.slice('--modo='.length)
 const SCREENSHOT_ESPERA_MS = 5000
+/** Limite total do --screenshot (painel que nunca carrega não pode pendurar o processo). */
+const SCREENSHOT_TIMEOUT_MS = 60_000
 /** --bench=<segundos>: liga todos os perfis, mede CPU/RAM nos 3 modos e grava bench-<data>.json. */
 const ARG_BENCH = process.argv.find((a) => a.startsWith('--bench='))?.slice('--bench='.length)
 const BENCH_SEGUNDOS = ARG_BENCH !== undefined ? Number(ARG_BENCH) : undefined
@@ -71,8 +73,8 @@ if (BENCH && ARG_BENCH_DADOS) app.setPath('userData', ARG_BENCH_DADOS)
 if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || ARG_SCREENSHOT || DEMO || (BENCH && !ARG_BENCH_DADOS)) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 // Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
 // imprime e sai 1.
-if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH) {
-  const rotulo = SMOKE ? 'SMOKE FALHOU' : SMOKE_EXT ? 'EXT FALHOU' : SMOKE_MODULOS ? 'MODULOS FALHOU' : SMOKE_COCKPIT ? 'COCKPIT FALHOU' : 'BENCH FALHOU'
+if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH || ARG_SCREENSHOT) {
+  const rotulo = ARG_SCREENSHOT ? 'SCREENSHOT FALHOU' : SMOKE ? 'SMOKE FALHOU' : SMOKE_EXT ? 'EXT FALHOU' : SMOKE_MODULOS ? 'MODULOS FALHOU' : SMOKE_COCKPIT ? 'COCKPIT FALHOU' : 'BENCH FALHOU'
   const morrer = (tipo: string) => (e: unknown) => {
     console.error(`${rotulo}: ${tipo}: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
     sairJa(1)
@@ -672,7 +674,10 @@ if (!app.requestSingleInstanceLock()) {
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`COCKPIT FALHOU: ${e.message}`); sairJa(1) })
     }
     else if (BENCH) void bench(a, BENCH_SEGUNDOS!).catch((e: Error) => { console.error(`BENCH FALHOU: ${e.message}`); sairJa(1) })
-    else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)
+    else if (ARG_SCREENSHOT) {
+      limiteSmoke = setTimeout(() => { console.error('SCREENSHOT FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SCREENSHOT_TIMEOUT_MS)
+      capturarTela(a, ARG_SCREENSHOT)
+    }
   }).catch((e) => { console.error(e); sairJa(1) })
   app.on('window-all-closed', () => app.quit())
 }

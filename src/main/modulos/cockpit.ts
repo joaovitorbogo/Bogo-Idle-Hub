@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
-import { app, BrowserWindow, ipcMain, type DownloadItem, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, type DownloadItem, type IpcMainInvokeEvent, type Session } from 'electron'
 import { CANAL_COCKPIT } from '../../shared/ipc'
 import type { ProfileStore } from '../store/profile-store'
 import type { ModulosHost } from './modulos-host'
@@ -31,6 +31,7 @@ export interface DepsCockpit {
 /** O Rotom Sniper Cockpit da extensão, uma janela por conta, falando com a view dessa conta. */
 export class Cockpit {
   private readonly janelas = new Map<string, BrowserWindow>()
+  private readonly sessoesComDownload = new WeakSet<Session>()
 
   constructor(private readonly host: ModulosHost, private readonly d: DepsCockpit) {
     host.registrarAcao('OPEN_COCKPIT', (perfilId) => { this.abrir(perfilId); return { ok: true } })
@@ -78,7 +79,11 @@ export class Cockpit {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
     wc.on('will-navigate', (ev) => ev.preventDefault())
     // Exportar a config: Blob + <a download> vira download na sessão; salva em Downloads sem diálogo.
-    wc.session.on('will-download', (_e, item) => this.salvarDownload(item))
+    // Uma vez por sessão (a sessão 'cockpit' é compartilhada entre as janelas): senão os ouvintes acumulam.
+    if (!this.sessoesComDownload.has(wc.session)) {
+      this.sessoesComDownload.add(wc.session)
+      wc.session.on('will-download', (_e, item) => this.salvarDownload(item))
+    }
     void win.loadFile(join(this.d.raiz, 'cockpit.html'), { query: { tab: aba } })
     return win
   }

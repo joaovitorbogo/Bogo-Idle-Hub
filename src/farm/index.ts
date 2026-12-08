@@ -10,7 +10,7 @@ import { ContaKick } from './kick/kick-account'
 import { KickApi } from './kick/kick-api'
 import { PontesKick } from './kick/kick-ponte'
 import { Redeemer } from './redeem/redeemer'
-import { ControlePausa } from './pausa'
+import { ControlePausa, motivoContaParada, TEXTO_FARM_PAUSADO } from './pausa'
 
 const emitir = (m: FarmParaMain) => process.parentPort.postMessage(m)
 let contas: ContaFarm[] = []
@@ -159,6 +159,8 @@ function sincronizarKick(): void {
 
 async function listarRecompensas(contaId: string, canal: string): Promise<void> {
   let recompensas: Recompensa[] = []
+  // A lista vazia não diz por quê: avisa no histórico que foi a pausa.
+  if (pausa.pausado) evento(emitir, { tipo: 'info', texto: TEXTO_FARM_PAUSADO, contaId })
   try {
     recompensas = (await (twitch.get(contaId)?.conta ?? kick.get(contaId)?.conta)?.listarRecompensas(canal)) ?? []
   } catch { /* responde vazio */ }
@@ -168,7 +170,7 @@ async function listarRecompensas(contaId: string, canal: string): Promise<void> 
 async function diagnosticar(contaId: string, canal: string, rewardId: string): Promise<void> {
   const r = redeemers.get(contaId)
   if (!r) {
-    emitir({ t: 'diagnostico:resultado', contaId, ok: false, detalhe: 'A conta não está rodando no farm (faça login nela primeiro).' })
+    emitir({ t: 'diagnostico:resultado', contaId, ok: false, detalhe: motivoContaParada(pausa.pausado) })
     return
   }
   try {
