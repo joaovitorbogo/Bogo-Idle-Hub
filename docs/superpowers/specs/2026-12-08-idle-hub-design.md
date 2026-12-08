@@ -49,9 +49,9 @@ na nuvem; plugin nativo além da API `idleHub.report`.
 
 ## 3. Stack
 
-- **Electron** (≥ 30, por causa do `WebContentsView`) + **TypeScript**, build com `electron-vite`.
+- **Electron 45** (`WebContentsView`, `contextBridge.executeInMainWorld`, `session.extensions`) + **TypeScript 5.9**, build com `electron-vite` 6 / Vite 8.
 - UI do painel em **Svelte 5** (compila para JS enxuto, sem runtime pesado).
-- `electron-chrome-extensions` para `chrome.tabs`, `chrome.action` e popups.
+- `electron-chrome-extensions` 4.10 (MIT) para `chrome.tabs`, `chrome.action` e popups.
 - Histórico em **JSONL por dia** (`events/AAAA-MM-DD.jsonl`), sem dependência nativa.
 - `electron-builder` (instalador NSIS) + `electron-updater` via GitHub Releases.
 - Testes com `vitest`.
@@ -268,10 +268,18 @@ Todo evento vai para o `EventLog`.
 3. heartbeat do jogo (`Game.heartbeat`): nenhuma requisição batendo em `urlPattern` por
    `maxSilencioMin` → considera travada e recarrega.
 
+Como cada `session` aceita um só listener por evento de `webRequest`, um
+`WebRequestHub` por sessão multiplexa os assinantes (heartbeat do Watchdog no
+`onCompleted`, modo aprender no `onBeforeRequest`).
+
 Estados: `conectada`, `sem_conexao`, `recarregando`, `voltou_sozinha`, `precisa_atencao`.
 
 **PerfGovernor** — todas as views com `backgroundThrottling: false` (o jogo nunca
-desacelera); o que muda por modo é a taxa de quadros (`webContents.setFrameRate`):
+desacelera); o que muda por modo é a taxa de quadros. Como `webContents.setFrameRate` só
+vale para renderização offscreen, o limite é aplicado por um **limitador de
+`requestAnimationFrame`** instalado no mundo da página pelo preload do jogo
+(`contextBridge.executeInMainWorld`), com o fps alvo enviado pelo main via IPC; timers e
+rede não são afetados:
 
 | Modo | Conta em destaque / sob o mouse | Demais |
 |---|---|---|
