@@ -60,7 +60,7 @@ export class Watchdog {
     this.timerTick ??= setInterval(() => {
       for (const m of this.monitores.values()) {
         // Na tela de login não há jogo rodando: silêncio ali não é queda.
-        if (!m.wc.isDestroyed() && tickValido(m.wc.getURL())) this.sinal(m, { tipo: 'tick' })
+        if (!m.wc.isDestroyed() && tickValido(m.wc.getURL(), hostBase(m.game.url))) this.sinal(m, { tipo: 'tick' })
       }
     }, TICK_MS)
   }
@@ -172,7 +172,7 @@ export class Watchdog {
   }
 
   private navegou(m: Monitor, url: string, completa: boolean): void {
-    const acao = acaoDeNavegacao(url, { jaCarregouJogo: m.jaCarregouJogo, noLogin: m.noLogin, completa })
+    const acao = acaoDeNavegacao(url, { jaCarregouJogo: m.jaCarregouJogo, noLogin: m.noLogin, completa, base: hostBase(m.game.url) })
     if (acao === 'tratar_login') this.tratarLogin(m)
     else if (acao === 'login_inicial') {
       if (m.noLogin) return

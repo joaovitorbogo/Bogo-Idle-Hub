@@ -14,13 +14,24 @@ export type AcaoNavegacao = 'tratar_login' | 'login_inicial' | 'jogo' | 'ignorar
  *  falso = mudança de rota de SPA (did-navigate-in-page). Login antes de o jogo ter carregado
  *  nunca é "sessão expirada" (login_inicial: só marca que está no login); voltar ao jogo só conta se veio de um login tratado (SPA). */
 export function acaoDeNavegacao(
-  url: string, s: { jaCarregouJogo: boolean; noLogin: boolean; completa: boolean }
+  url: string, s: { jaCarregouJogo: boolean; noLogin: boolean; completa: boolean; base?: string }
 ): AcaoNavegacao {
+  // Fora do domínio do jogo (ex.: "Login com Google" leva a view a accounts.google.com/.../signin): é alguém
+  // entrando pelo provedor, não sessão expirada. O retorno ao jogo é uma carga completa e cai em 'jogo'.
+  if (s.base && !noDominio(url, s.base)) return 'ignorar'
   if (ehUrlDeLogin(url)) return s.jaCarregouJogo ? 'tratar_login' : 'login_inicial'
   return s.completa || s.noLogin ? 'jogo' : 'ignorar'
 }
 
 /** O tick (detecção de silêncio) só vale quando a view está fora da tela de login. */
-export function tickValido(url: string): boolean {
-  return !ehUrlDeLogin(url)
+export function tickValido(url: string, base?: string): boolean {
+  return !ehUrlDeLogin(url) && (!base || noDominio(url, base))
+}
+
+/** O host é o domínio do jogo ou um subdomínio dele (pokeidle.io.evil.com não é). */
+function noDominio(url: string, base: string): boolean {
+  try {
+    const h = new URL(url).hostname
+    return h === base || h.endsWith('.' + base)
+  } catch { return false }
 }
