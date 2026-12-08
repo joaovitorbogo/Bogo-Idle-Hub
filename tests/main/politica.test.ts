@@ -30,4 +30,11 @@ describe('politica', () => {
     expect(politica('foco', [], {})).toEqual([])
     expect(politica('painel', [], {})).toEqual([])
   })
+  it('teto (Máximo de FPS das Configurações) limita todos os modos; abaixo dele nada muda', () => {
+    expect(politica('foco', ['a'], { teto: 15 })[0].fps).toBe(15)
+    expect(politica('grade', ['a', 'b'], { teto: 15 }).map((v) => v.fps)).toEqual([15, 5])
+    expect(politica('grade', ['a', 'b'], { teto: 3 }).map((v) => v.fps)).toEqual([3, 3])
+    expect(politica('painel', ['a'], { teto: 15 })[0].fps).toBe(1)
+    expect(politica('foco', ['a'], { teto: 60 })[0].fps).toBe(60)
+  })
 })

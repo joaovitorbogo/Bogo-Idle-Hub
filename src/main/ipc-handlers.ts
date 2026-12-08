@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { fpsMaximoValido } from '../shared/fps'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
 import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
@@ -159,7 +160,7 @@ export function registrarHandlers(d: DepsHandlers): void {
     if (!c || !MODOS.has(c.modo)) throw new Error('Configuração inválida')
     // Os indicadores dos segredos só mudam por notifSegredo: o painel não os controla.
     const atual = d.store.dados.config.notificacoes
-    d.store.salvarConfig({ ...c, notificacoes: {
+    d.store.salvarConfig({ ...c, fpsMaximo: fpsMaximoValido(c.fpsMaximo), notificacoes: {
       ...c.notificacoes, discordConfigurado: atual.discordConfigurado, telegramConfigurado: atual.telegramConfigurado
     } })
   })

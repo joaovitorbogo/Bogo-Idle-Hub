@@ -24,7 +24,8 @@ export class PerfGovernor extends EventEmitter {
   private readonly fpsAlvo = new Map<string, number>()
   private timer?: ReturnType<typeof setInterval>
 
-  constructor(private readonly gvm: GameViewManager) {
+  /** `teto`: o "Máximo de FPS do jogo" das Configurações (lido a cada aplicar; mudou a config, o index reaplica). */
+  constructor(private readonly gvm: GameViewManager, private readonly teto: () => number = () => 60) {
     super()
     // Recarregar a página zera o limitador (volta a 60 fps): reenvia o fps alvo a cada dom-ready.
     gvm.on('criada', (perfilId: string, view: WebContentsView) => {
@@ -41,7 +42,7 @@ export class PerfGovernor extends EventEmitter {
   aplicar(modo: ModoVisual, area: Ret, opts: OpcoesArea = {}): void {
     this.ultimo = { modo, area, opts }
     const ids = this.gvm.ids()
-    const alvos = politica(modo, ids, { focoId: opts.focoId, hoverId: opts.hoverId })
+    const alvos = politica(modo, ids, { focoId: opts.focoId, hoverId: opts.hoverId, teto: this.teto() })
     const rets: Record<string, Ret> = {}
     if (modo === 'grade') {
       const grade = layoutGrade(area, ids.length, GAP_GRADE)

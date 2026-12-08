@@ -17,9 +17,12 @@ const FPS_OCULTA = 1
 export function politica(
   modo: ModoVisual,
   perfis: string[],
-  opts: { focoId?: string; hoverId?: string }
+  opts: { focoId?: string; hoverId?: string; teto?: number }
 ): AlvoView[] {
   if (perfis.length === 0) return []
+  // Teto do usuário ("Máximo de FPS do jogo"): vale para todo modo; abaixo dele a política decide.
+  const teto = opts.teto
+  if (teto !== undefined) return politica(modo, perfis, { focoId: opts.focoId, hoverId: opts.hoverId }).map((v) => ({ ...v, fps: Math.min(v.fps, teto) }))
 
   if (modo === 'painel') {
     return perfis.map((perfilId) => ({ perfilId, visivel: false, fps: FPS_OCULTA, mudo: true }))

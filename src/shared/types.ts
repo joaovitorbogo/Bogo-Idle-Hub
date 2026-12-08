@@ -1,3 +1,4 @@
+import { FPS_PADRAO } from './fps'
 import type { ModuloPokeIdle } from './modulos'
 
 export type Plataforma = 'twitch' | 'kick'
@@ -111,6 +112,8 @@ export interface Configuracoes {
   iniciarComWindows: boolean
   fecharParaBandeja: boolean
   idioma: 'pt-BR' | 'en'
+  /** Teto de fps dos jogos (ver shared/fps.ts); config antiga sem o campo recebe o padrão do store. */
+  fpsMaximo: number
   notificacoes: RegrasNotificacao
 }
 
@@ -139,6 +142,7 @@ export const CONFIG_PADRAO: Configuracoes = {
   iniciarComWindows: false,
   fecharParaBandeja: true,
   idioma: 'pt-BR',
+  fpsMaximo: FPS_PADRAO,
   notificacoes: {
     windows: true,
     som: false,

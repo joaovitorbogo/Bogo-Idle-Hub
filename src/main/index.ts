@@ -35,6 +35,7 @@ import { FiltroNotificacao } from './notify/regras'
 import { Notifier, type Canal } from './notify/notifier'
 import { dadosParaPainel, montarCanais, migrarSegredosNotificacao } from './notify/segredos'
 import { relogioReal } from '../shared/relogio'
+import { fpsMaximoValido } from '../shared/fps'
 import type { ResultadoTeste } from '../shared/ipc'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
@@ -207,7 +208,7 @@ function iniciar(): App {
     suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
     urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
-  const governor = new PerfGovernor(gvm)
+  const governor = new PerfGovernor(gvm, () => fpsMaximoValido(store.dados.config.fpsMaximo))
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
   const farm = new FarmHost(join(aqui, 'farm.js'))
   farmAtual = farm
