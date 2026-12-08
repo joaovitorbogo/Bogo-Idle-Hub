@@ -1,31 +1,167 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BaseWindow, WebContentsView } from 'electron'
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { IPC } from '../shared/ipc'
+import type { Game } from '../shared/types'
+import { arqPerfis, arqVault, dirDados, dirEventos } from './paths'
+import { ProfileStore } from './store/profile-store'
+import { Vault, cifraSafeStorage } from './store/vault'
+import { EventLog } from './store/event-log'
+import { carregarCatalogo } from './games/catalog'
+import { GameViewManager } from './views/game-view-manager'
+import { Watchdog } from './watchdog/watchdog'
+import { PerfGovernor } from './perf/perf-governor'
+import { registrarHandlers } from './ipc-handlers'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
+const SMOKE = process.argv.includes('--smoke')
+const SMOKE_TIMEOUT_MS = 20_000
 
 app.setName('Bogo-Idle-Hub')
+// O smoke roda num userData temporário e isolado: nunca toca nos dados reais
+// (e o lock de instância única, que é por userData, não briga com a app aberta).
+if (SMOKE) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 
-let janela: BrowserWindow | null = null
+let janela: BaseWindow | null = null
 
-function criarJanela(): void {
-  janela = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    backgroundColor: '#14161b',
-    webPreferences: {
-      preload: join(aqui, '../preload/hub.cjs'),
-      contextIsolation: true,
-      sandbox: true
-    }
-  })
-  // Em dev o electron-vite expõe a URL do servidor; em produção carrega o arquivo gerado.
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void janela.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void janela.loadFile(join(aqui, '../renderer/index.html'))
+interface App {
+  janela: BaseWindow
+  painel: WebContentsView
+  store: ProfileStore
+  vault: Vault | null
+  log: EventLog
+  catalogo: Game[]
+  gvm: GameViewManager
+  governor: PerfGovernor
+}
+
+function iniciar(): App {
+  mkdirSync(dirDados(), { recursive: true })
+
+  const store = new ProfileStore(arqPerfis())
+  store.carregar()
+
+  let vault: Vault | null = null
+  try {
+    vault = new Vault(arqVault(), cifraSafeStorage())
+    vault.carregar()
+  } catch (e) {
+    // Sem cifragem do sistema não há cofre; o resto da app funciona (sem auto-relogin).
+    console.error('Cofre indisponível:', (e as Error).message)
+    vault = null
   }
-  janela.on('closed', () => { janela = null })
+
+  const log = new EventLog(dirEventos())
+  try { log.limparAntigos(30) } catch (e) { console.warn('Não foi possível apagar eventos antigos:', (e as Error).message) }
+
+  const catalogo = carregarCatalogo(app.isPackaged ? join(process.resourcesPath, 'games') : join(app.getAppPath(), 'games'))
+  if (SMOKE) {
+    catalogo.push({ id: 'smoke', nome: 'Smoke', url: 'data:text/html,<title>smoke</title><p>ok</p>', icone: '' })
+  }
+
+  const j = new BaseWindow({
+    width: 1280, height: 800, minWidth: 800, minHeight: 500,
+    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE
+  })
+  janela = j
+
+  // Painel por baixo, ocupando a janela inteira; as views de jogo ficam por cima,
+  // nos retângulos que o painel informa via IPC.areaViews.
+  const painel = new WebContentsView({
+    webPreferences: { preload: join(aqui, '../preload/hub.cjs'), contextIsolation: true, sandbox: true }
+  })
+  j.contentView.addChildView(painel)
+  const ajustarPainel = () => {
+    const { width, height } = j.getContentBounds()
+    painel.setBounds({ x: 0, y: 0, width, height })
+  }
+  ajustarPainel()
+  j.on('resize', ajustarPainel)
+  // Em dev o electron-vite expõe a URL do servidor; em produção carrega o arquivo gerado.
+  if (process.env.ELECTRON_RENDERER_URL) void painel.webContents.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void painel.webContents.loadFile(join(aqui, '../renderer/index.html'))
+
+  const enviar = (canal: string, dados: unknown) => {
+    if (!painel.webContents.isDestroyed()) painel.webContents.send(canal, dados)
+  }
+
+  const gvm = new GameViewManager(j, store, catalogo, log)
+  const watchdog = new Watchdog(gvm, store, log, vault, enviar)
+  const governor = new PerfGovernor(gvm)
+  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor })
+
+  log.on('evento', (e) => enviar(IPC.evento, e))
+  governor.on('perf', (a) => enviar(IPC.perf, a))
+  store.on('mudou', (dados) => {
+    gvm.sincronizar()
+    governor.reaplicar()
+    watchdog.emitirEstados()
+    enviar(IPC.dados, dados)
+  })
+  // Painel recarregado (F5/dev) recebe o estado atual de novo.
+  painel.webContents.on('did-finish-load', () => watchdog.emitirEstados())
+
+  gvm.sincronizar()
+  governor.reaplicar()
+  watchdog.iniciar()
+  governor.iniciar()
+
+  j.on('closed', () => {
+    janela = null
+    watchdog.parar()
+    governor.parar()
+    // Views de uma BaseWindow não fecham sozinhas com ela.
+    gvm.destruirTodas()
+    if (!painel.webContents.isDestroyed()) painel.webContents.close()
+    app.quit()
+  })
+
+  return { janela: j, painel, store, vault, log, catalogo, gvm, governor }
+}
+
+/** --smoke: perfil temporário numa página local, espera carregar (painel e jogo), confere
+ *  preload do jogo e cofre, imprime SMOKE OK e sai 0; qualquer falha ou 20 s → sai 1. */
+async function smoke(a: App): Promise<void> {
+  const falhar = (motivo: string) => { console.error(`SMOKE FALHOU: ${motivo}`); app.exit(1) }
+  const limite = setTimeout(() => falhar('tempo esgotado (20 s)'), SMOKE_TIMEOUT_MS)
+  try {
+    const carregou = (wc: Electron.WebContents) => new Promise<void>((ok, erro) => {
+      if (!wc.isLoading() && wc.getURL()) return ok()
+      wc.once('did-finish-load', () => ok())
+      wc.once('did-fail-load', (_e, cod, desc, _u, principal) => { if (principal) erro(new Error(`${desc} (${cod})`)) })
+    })
+
+    const perfil = a.store.novoPerfil('smoke', 'Smoke')
+    a.store.salvarPerfil(perfil) // dispara 'mudou' → sincronizar cria a view
+    const view = a.gvm.view(perfil.id)
+    if (!view) throw new Error('a view do perfil não foi criada')
+    await Promise.all([carregou(view.webContents), carregou(a.painel.webContents)])
+
+    const preload = await view.webContents.executeJavaScript(
+      'typeof window.idleHub + "/" + (window.idleHub && window.idleHub.versao) + "/" + typeof window.__bogoSetFps')
+    if (preload !== 'object/1/function') throw new Error(`preload do jogo não rodou: ${preload}`)
+
+    // Grade: a view entra na janela e recebe fps; a amostra de CPU/RAM acha o processo dela.
+    a.governor.aplicar('grade', { x: 0, y: 0, width: 800, height: 600 }, {})
+    if (!a.janela.contentView.children.includes(view)) throw new Error('a view não entrou na janela no modo grade')
+    const amostra = a.governor.amostrar()
+    if (!amostra.porPerfil[perfil.id] || amostra.total.ramMB <= 0) throw new Error('amostra de CPU/RAM vazia')
+
+    if (!a.vault) throw new Error('cofre indisponível (safeStorage)')
+    a.vault.set('smoke:teste', { ok: 42 })
+    const releitura = new Vault(arqVault(), cifraSafeStorage())
+    releitura.carregar()
+    if (releitura.get<{ ok: number }>('smoke:teste')?.ok !== 42) throw new Error('cofre não releu o valor gravado')
+
+    clearTimeout(limite)
+    console.log(`SMOKE OK (userData ${dirDados()}, jogos no catálogo: ${a.catalogo.map((g) => g.id).join(', ')})`)
+    app.exit(0)
+  } catch (e) {
+    clearTimeout(limite)
+    falhar((e as Error).message)
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -35,9 +171,13 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
     if (janela) {
       if (janela.isMinimized()) janela.restore()
+      janela.show()
       janela.focus()
     }
   })
-  void app.whenReady().then(criarJanela)
+  void app.whenReady().then(() => {
+    const a = iniciar()
+    if (SMOKE) void smoke(a)
+  })
   app.on('window-all-closed', () => app.quit())
 }

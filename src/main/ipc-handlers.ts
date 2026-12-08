@@ -1,0 +1,108 @@
+import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { IPC, type AreaViews, type FiltroRecentes, type PedidoAcaoPerfil } from '../shared/ipc'
+import type { Configuracoes, Game, Profile, StreamAccount } from '../shared/types'
+import type { ProfileStore } from './store/profile-store'
+import type { EventLog } from './store/event-log'
+import type { Vault } from './store/vault'
+import type { GameViewManager } from './views/game-view-manager'
+import type { PerfGovernor } from './perf/perf-governor'
+
+export interface DepsHandlers {
+  /** Só o painel pode chamar estes canais (as views de jogo também têm preload). */
+  painel: () => WebContents | undefined
+  store: ProfileStore
+  log: EventLog
+  vault: Vault | null
+  catalogo: Game[]
+  gvm: GameViewManager
+  governor: PerfGovernor
+}
+
+const MODOS = new Set(['grade', 'foco', 'painel'])
+
+function ehTexto(v: unknown): v is string { return typeof v === 'string' && v !== '' }
+
+function ehRet(v: unknown): boolean {
+  const r = v as Record<string, unknown> | null
+  return !!r && ['x', 'y', 'width', 'height'].every((k) => typeof r[k] === 'number' && Number.isFinite(r[k]))
+}
+
+export function registrarHandlers(d: DepsHandlers): void {
+  const doPainel = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => e.sender === d.painel()
+
+  const handle = <A extends unknown[], R>(canal: string, fn: (...a: A) => R) => {
+    ipcMain.handle(canal, (e, ...a) => {
+      if (!doPainel(e)) throw new Error(`Canal ${canal} recusado: remetente não é o painel`)
+      return fn(...(a as A))
+    })
+  }
+
+  handle(IPC.dados, () => d.store.dados)
+  handle(IPC.jogos, () => d.catalogo)
+
+  handle(IPC.salvarPerfil, (p: Profile) => {
+    if (!p || !ehTexto(p.id) || !ehTexto(p.gameId) || !ehTexto(p.partition)) throw new Error('Perfil inválido')
+    d.store.salvarPerfil(p)
+  })
+  handle(IPC.removerPerfil, (id: string) => {
+    if (!ehTexto(id)) throw new Error('Id inválido')
+    d.store.removerPerfil(id)
+    // Credenciais do auto-relogin não ficam órfãs no cofre.
+    if (d.vault?.get(`game:${id}`) !== undefined) d.vault.apagar(`game:${id}`)
+  })
+  handle(IPC.salvarConta, (c: StreamAccount) => {
+    if (!c || !ehTexto(c.id) || (c.plataforma !== 'twitch' && c.plataforma !== 'kick')) throw new Error('Conta inválida')
+    d.store.salvarConta(c)
+  })
+  handle(IPC.removerConta, (id: string) => {
+    if (!ehTexto(id)) throw new Error('Id inválido')
+    d.store.removerConta(id)
+  })
+  handle(IPC.salvarConfig, (c: Configuracoes) => {
+    if (!c || !MODOS.has(c.modo)) throw new Error('Configuração inválida')
+    d.store.salvarConfig(c)
+  })
+
+  ipcMain.on(IPC.areaViews, (e, a: AreaViews) => {
+    if (!doPainel(e) || !a || !MODOS.has(a.modo) || !ehRet(a.area)) return
+    const celulas = a.celulas && Object.values(a.celulas).every(ehRet) ? a.celulas : undefined
+    d.governor.aplicar(a.modo, a.area, { hoverId: a.hoverId, focoId: a.focoId, celulas })
+  })
+
+  handle(IPC.acaoPerfil, ({ perfilId, acao, arg }: PedidoAcaoPerfil) => {
+    const perfil = d.store.dados.perfis.find((p) => p.id === perfilId)
+    if (!perfil) throw new Error('Perfil não encontrado')
+    switch (acao) {
+      case 'recarregar':
+        d.log.registrar({ tipo: 'recarregou', texto: 'Recarregada pelo usuário', perfilId })
+        d.gvm.recarregar(perfilId)
+        return
+      case 'ligar':
+      case 'desligar':
+        // O 'mudou' do store faz o GameViewManager criar/destruir a view.
+        d.store.salvarPerfil({ ...perfil, ligado: acao === 'ligar' })
+        return
+      case 'devtools':
+        d.gvm.abrirDevTools(perfilId)
+        return
+      case 'abrirVinculo': {
+        if (arg !== 'twitch' && arg !== 'kick') throw new Error('Vínculo inválido')
+        const url = d.catalogo.find((g) => g.id === perfil.gameId)?.urlVinculo?.[arg]
+        if (!url) throw new Error('Este jogo não tem página de vínculo')
+        d.gvm.abrirJanela(perfilId, url, `${perfil.apelido} — vincular ${arg === 'twitch' ? 'Twitch' : 'Kick'}`)
+        return
+      }
+      case 'abrirAba': {
+        const aba = perfil.abasExtras[Number(arg)]
+        if (!aba) throw new Error('Aba não encontrada')
+        d.gvm.abrirJanela(perfilId, aba.url, `${perfil.apelido} — ${aba.titulo}`)
+        return
+      }
+      default:
+        throw new Error(`Ação desconhecida: ${String(acao)}`)
+    }
+  })
+
+  handle(IPC.recentes, (filtro?: FiltroRecentes) => d.log.recentes(filtro ?? {}))
+  handle(IPC.resumo, () => d.log.resumoDoDia())
+}
