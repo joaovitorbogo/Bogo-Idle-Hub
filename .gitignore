@@ -4,3 +4,5 @@ out/
 dist/
 *.log
 .superpowers/
+out/
+release/

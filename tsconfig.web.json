@@ -1,0 +1,5 @@
+{
+  "extends": "@tsconfig/svelte/tsconfig.json",
+  "compilerOptions": { "strict": true, "composite": true, "noEmit": true, "target": "ES2023", "moduleResolution": "Bundler" },
+  "include": ["src/renderer/**/*", "src/shared/**/*"]
+}
