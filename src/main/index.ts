@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, Notification, WebContentsView } from 'electron'
+import { app, BaseWindow, BrowserWindow, Notification, WebContentsView, dialog } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -7,7 +7,7 @@ import { IPC } from '../shared/ipc'
 import type { Game, EstadoStream, CanalStatus, MoldeTroca, Recompensa } from '../shared/types'
 import type { ContaFarm } from '../shared/farm-protocol'
 import { FarmHost } from './farm/farm-host'
-import { arqPerfis, arqVault, dirDados, dirEventos } from './paths'
+import { arqPerfis, arqVault, dirDados, dirEventos, dirExtensoes } from './paths'
 import { ProfileStore } from './store/profile-store'
 import { Vault, cifraSafeStorage } from './store/vault'
 import { EventLog } from './store/event-log'
@@ -19,10 +19,14 @@ import { registrarHandlers } from './ipc-handlers'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
+import { ExtensionHost } from './extensions/extension-host'
+import { prepararSmokeExt, smokeExt } from './smoke-ext'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
 const SMOKE = process.argv.includes('--smoke')
 const SMOKE_TIMEOUT_MS = 20_000
+const SMOKE_EXT = process.argv.includes('--smoke-ext')
+const SMOKE_EXT_TIMEOUT_MS = 90_000
 const DEMO = process.argv.includes('--demo')
 const ARG_SCREENSHOT = process.argv.find((a) => a.startsWith('--screenshot='))?.slice('--screenshot='.length)
 const ARG_MODO = process.argv.find((a) => a.startsWith('--modo='))?.slice('--modo='.length)
@@ -31,8 +35,19 @@ const SCREENSHOT_ESPERA_MS = 5000
 app.setName('Bogo-Idle-Hub')
 // O smoke roda num userData temporário e isolado: nunca toca nos dados reais
 // (e o lock de instância única, que é por userData, não briga com a app aberta).
-// --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
-if (SMOKE || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
+// --smoke-ext, --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
+if (SMOKE || SMOKE_EXT || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
+// Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
+// imprime e sai 1.
+if (SMOKE || SMOKE_EXT) {
+  const rotulo = SMOKE ? 'SMOKE FALHOU' : 'EXT FALHOU'
+  const morrer = (tipo: string) => (e: unknown) => {
+    console.error(`${rotulo}: ${tipo}: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
+    app.exit(1)
+  }
+  process.on('uncaughtException', morrer('exceção não tratada'))
+  process.on('unhandledRejection', morrer('promessa rejeitada sem tratamento'))
+}
 
 let janela: BaseWindow | null = null
 let limiteSmoke: ReturnType<typeof setTimeout> | undefined
@@ -45,6 +60,7 @@ interface App {
   log: EventLog
   catalogo: Game[]
   gvm: GameViewManager
+  ext: ExtensionHost
   governor: PerfGovernor
   farm: FarmHost
   farmPronto: Promise<void>
@@ -74,11 +90,13 @@ function iniciar(): App {
     catalogo.push({ id: 'smoke', nome: 'Smoke', url: 'data:text/html,<title>smoke</title><p>ok</p>', icone: '' })
   }
 
+  if (SMOKE_EXT) catalogo.push(prepararSmokeExt(join(dirDados(), 'smoke-ext')))
+
   if (DEMO) semearDemo(store, log, catalogo)
 
   const j = new BaseWindow({
     width: 1280, height: 800, minWidth: 800, minHeight: 500,
-    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE
+    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT
   })
   janela = j
 
@@ -102,7 +120,11 @@ function iniciar(): App {
     if (!painel.webContents.isDestroyed()) painel.webContents.send(canal, dados)
   }
 
-  const gvm = new GameViewManager(j, store, catalogo, log)
+  // Extensões MV3: carregadas na sessão do perfil antes do primeiro loadURL da view.
+  const ext = new ExtensionHost(store, dirExtensoes())
+  ext.on('erro', (perfilId: string, texto: string) => log.registrar({ tipo: 'erro', texto, perfilId }))
+  const gvm = new GameViewManager(j, store, catalogo, log, (perfil, wc) => ext.aplicar(perfil, wc, j))
+  gvm.on('destruida', (perfilId: string) => ext.soltar(perfilId))
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   const governor = new PerfGovernor(gvm)
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
@@ -269,12 +291,24 @@ function iniciar(): App {
       let host = ''
       try { host = new URL(m.url).host } catch { /* molde estranho */ }
       return { tem: true, metodo: m.method, host, integridade: exigeIntegridade(m) }
+    },
+    ext,
+    escolherExtensao: async (zip) => {
+      const r = await dialog.showOpenDialog(j, zip
+        ? { title: 'Instalar extensão (.zip)', properties: ['openFile'], filters: [{ name: 'Extensão compactada', extensions: ['zip'] }] }
+        : { title: 'Instalar extensão (pasta com manifest.json)', properties: ['openDirectory'] })
+      return r.canceled ? undefined : r.filePaths[0]
+    },
+    avisar: (texto, perfilId) => {
+      const apelido = store.dados.perfis.find((p) => p.id === perfilId)?.apelido
+      avisar(apelido ? `${apelido}: ${texto}` : texto)
     } })
 
   log.on('evento', (e) => enviar(IPC.evento, e))
   governor.on('perf', (a) => enviar(IPC.perf, a))
   store.on('mudou', (dados) => {
     gvm.sincronizar()
+    ext.atualizarEnergia()
     governor.reaplicar()
     watchdog.emitirEstados()
     enviar(IPC.dados, dados)
@@ -302,7 +336,7 @@ function iniciar(): App {
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, governor, farm, farmPronto }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, governor, farm, farmPronto }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -404,8 +438,14 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     // O limite do smoke vale desde antes da inicialização: init que falha ou trava sai 1, não pendura.
     if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); app.exit(1) }, SMOKE_TIMEOUT_MS)
+    if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); app.exit(1) }, SMOKE_EXT_TIMEOUT_MS)
     const a = iniciar()
     if (SMOKE) void smoke(a)
+    else if (SMOKE_EXT) {
+      void smokeExt(a, join(dirDados(), 'smoke-ext'))
+        .then((r) => { clearTimeout(limiteSmoke); console.log(`EXT OK (${r})`); app.exit(0) })
+        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); app.exit(1) })
+    }
     else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)
   }).catch((e) => { console.error(e); app.exit(1) })
   app.on('window-all-closed', () => app.quit())

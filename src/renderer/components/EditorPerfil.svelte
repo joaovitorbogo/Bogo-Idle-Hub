@@ -94,8 +94,11 @@
     if (!novo && !atual) { erro = $t('editor.removido'); return }
     const final: Profile = atual
       ? { ...atual, apelido: editado.apelido, cor: editado.cor, ligado: editado.ligado, twitchId: editado.twitchId, kickId: editado.kickId,
-          vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras }
+          vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras, extensoes: editado.extensoes }
       : editado
+    // Extensão removida com o editor aberto não volta para o perfil.
+    const instaladas = new Set(get(dados)?.extensoes.map((x) => x.id))
+    final.extensoes = final.extensoes.filter((x) => instaladas.has(x))
     try { await salvarPerfil(final); salvo = true; onfechar() } catch (e) { erro = (e as Error).message }
   }
   async function remover() {
@@ -167,8 +170,11 @@
     <fieldset>
       <legend>{$t('editor.extensoes')}</legend>
       {#each $dados?.extensoes ?? [] as x (x.id)}
-        <label class="check"><input type="checkbox" disabled title={$t('em_breve')} checked={rascunho.extensoes.includes(x.id)} /> {x.nome}</label>
-      {:else}<span class="mudo">{$t('editor.sem_extensoes')} ({$t('em_breve')})</span>{/each}
+        <label class="check"><input type="checkbox" checked={rascunho.extensoes.includes(x.id)}
+          onchange={(e) => { rascunho.extensoes = e.currentTarget.checked ? [...rascunho.extensoes, x.id] : rascunho.extensoes.filter((id) => id !== x.id) }} />
+          {x.nome} <span class="mudo">v{x.versao}</span></label>
+      {:else}<span class="mudo">{$t('editor.sem_extensoes')}</span>{/each}
+      {#if !novo && ($dados?.extensoes.length ?? 0) > 0}<span class="mudo">{$t('editor.ext_recarrega')}</span>{/if}
     </fieldset>
 
     <fieldset>

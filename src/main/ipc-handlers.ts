@@ -1,6 +1,7 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
-import type { Configuracoes, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
+import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
+import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
+import type { ExtensionHost } from './extensions/extension-host'
 import type { ProfileStore } from './store/profile-store'
 import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
@@ -35,7 +36,15 @@ export interface DepsHandlers {
   aprender?: (conta: StreamAccount, p: PedidoAprender) => void
   /** Metadados do molde / apagar o molde da conta. */
   molde?: (contaId: string, acao: 'info' | 'apagar') => InfoMolde
+  /** Extensões MV3 (instalar/remover/ações/popup). */
+  ext?: ExtensionHost
+  /** Seletor nativo: pasta com manifest.json, ou arquivo .zip. undefined = cancelou. */
+  escolherExtensao?: (zip: boolean) => Promise<string | undefined>
+  /** Aviso do Windows para um report 'alerta' de extensão. */
+  avisar?: (texto: string, perfilId: string) => void
 }
+
+const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
 
 /** Canal da Twitch/Kick: letras, números, _ . - (vai para URLs). */
 const CANAL_OK = /^[A-Za-z0-9_.-]{1,40}$/
@@ -175,6 +184,39 @@ export function registrarHandlers(d: DepsHandlers): void {
       default:
         throw new Error(`Ação desconhecida: ${String(acao)}`)
     }
+  })
+
+  const ext = (): ExtensionHost => {
+    if (!d.ext) throw new Error('Extensões indisponíveis')
+    return d.ext
+  }
+  handle(IPC.extInstalar, async (p?: { zip?: boolean }): Promise<ExtensaoInfo | null> => {
+    const origem = await d.escolherExtensao?.(p?.zip === true)
+    if (!origem) return null
+    const info = await ext().instalar(origem)
+    // Atualização: as contas que já usam a extensão reabrem com a versão nova.
+    for (const perfil of d.store.dados.perfis) if (perfil.extensoes.includes(info.id)) d.gvm.recriar(perfil.id)
+    return info
+  })
+  handle(IPC.extRemover, (id: string) => {
+    if (!ehTexto(id)) throw new Error('Id inválido')
+    ext().remover(id) // o 'mudou' do store recria as views que a usavam
+  })
+  handle(IPC.extAcoes, (perfilId: string) => (ehTexto(perfilId) ? ext().acoes(perfilId) : []))
+  handle(IPC.extPopup, (p: PedidoPopup) => {
+    if (!p || !ehTexto(p.perfilId) || !ehTexto(p.extId) || !ehRet(p.ancora)) throw new Error('Pedido de popup inválido')
+    ext().abrirPopup(p.perfilId, p.extId, p.ancora)
+  })
+
+  // window.idleHub.report das views de jogo: o perfil vem do webContents remetente, nunca do conteúdo.
+  ipcMain.on(CANAL_REPORT, (e, r: { tipo?: unknown; texto?: unknown; valor?: unknown }) => {
+    const perfilId = d.gvm.ids().find((id) => d.gvm.view(id)?.webContents === e.sender)
+    if (!perfilId || !r || !TIPOS_REPORT.has(r.tipo as string) || typeof r.texto !== 'string') return
+    const texto = r.texto.trim().slice(0, 500)
+    if (!texto) return
+    const valor = typeof r.valor === 'number' && Number.isFinite(r.valor) ? r.valor : undefined
+    d.log.registrar({ tipo: 'ext', perfilId, texto, ...(valor !== undefined ? { valor } : {}) })
+    if (r.tipo === 'alerta' && d.store.dados.config.notificacoes.tipos.ext) d.avisar?.(texto, perfilId)
   })
 
   handle(IPC.recentes, (filtro?: FiltroRecentes) => d.log.recentes(filtro ?? {}))

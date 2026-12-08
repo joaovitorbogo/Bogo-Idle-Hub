@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { CANAL_REPORT, type ReportExtensao } from '../shared/ipc'
 // Limitador de rAF no mundo da página: fps controlado pelo main.
 // A função é serializada para o mundo da página: não pode usar nada de fora dela.
 contextBridge.executeInMainWorld({
@@ -26,8 +27,12 @@ contextBridge.executeInMainWorld({
 ipcRenderer.on('perf:fps', (_e, fps: number) => {
   contextBridge.executeInMainWorld({ func: (n: number) => (window as any).__bogoSetFps?.(n), args: [fps] })
 })
-// window.idleHub para extensões (Task 17 completa o report)
+// window.idleHub para extensões e content scripts (inclusive world MAIN): report vira evento 'ext' no Histórico.
+// Só campos simples atravessam (nada de objetos da página); o main valida de novo.
 contextBridge.exposeInMainWorld('idleHub', {
   versao: 1,
-  report: (r: { tipo: 'info' | 'conquista' | 'alerta'; texto: string; valor?: number }) => ipcRenderer.send('idleHub:report', r)
+  report: (r: ReportExtensao) => {
+    const valor = typeof r?.valor === 'number' && Number.isFinite(r.valor) ? r.valor : undefined
+    ipcRenderer.send(CANAL_REPORT, { tipo: String(r?.tipo ?? ''), texto: String(r?.texto ?? '').slice(0, 500), valor })
+  }
 })

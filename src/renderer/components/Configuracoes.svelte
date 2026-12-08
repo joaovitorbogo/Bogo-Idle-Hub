@@ -6,6 +6,7 @@
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import Diagnostico from './Diagnostico.svelte'
+  import Extensoes from './Extensoes.svelte'
 
   let { onfechar }: { onfechar: () => void } = $props()
 
@@ -59,7 +60,7 @@
     </fieldset>
     <fieldset>
       <legend>{$t('cfg.extensoes')}</legend>
-      <div class="botoes"><button disabled title={soon()}>{$t('cfg.instalar_ext')}</button></div>
+      <Extensoes />
     </fieldset>
     <fieldset>
       <legend>{$t('cfg.dados')}</legend>

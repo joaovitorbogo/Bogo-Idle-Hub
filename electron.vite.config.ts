@@ -20,7 +20,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           hub: resolve('src/preload/hub.ts'),
-          game: resolve('src/preload/game.ts')
+          game: resolve('src/preload/game.ts'),
+          'power-shim': resolve('src/preload/power-shim.ts')
         },
         output: { format: 'cjs', entryFileNames: '[name].cjs' }
       }

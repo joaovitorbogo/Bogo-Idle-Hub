@@ -1,6 +1,6 @@
 // Funções tipadas finas sobre window.hub.
-import { IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoDiagnostico } from '../../shared/ipc'
-import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
+import { IPC, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoDiagnostico } from '../../shared/ipc'
+import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 
 export const hub = (): HubApi => window.hub
@@ -27,4 +27,8 @@ export const listarRecompensas = (contaId: string, canal: string): Promise<Recom
 export const diagnosticar = (p: PedidoDiagnostico): Promise<ResultadoDiagnostico> => hub().invoke(IPC.diagnostico, p)
 export const aprenderTroca = (p: PedidoAprender): Promise<void> => hub().invoke(IPC.aprender, p)
 export const infoMolde = (contaId: string): Promise<InfoMolde> => hub().invoke(IPC.molde, { contaId, acao: 'info' })
+export const instalarExtensao = (zip: boolean): Promise<ExtensaoInfo | null> => hub().invoke(IPC.extInstalar, { zip })
+export const removerExtensao = (id: string): Promise<void> => hub().invoke(IPC.extRemover, id)
+export const acoesExtensao = (perfilId: string): Promise<AcaoExtensao[]> => hub().invoke(IPC.extAcoes, perfilId)
+export const abrirPopupExtensao = (p: PedidoPopup): Promise<void> => hub().invoke(IPC.extPopup, p)
 export const apagarMolde = (contaId: string): Promise<InfoMolde> => hub().invoke(IPC.molde, { contaId, acao: 'apagar' })

@@ -63,6 +63,13 @@ export class ProfileStore extends EventEmitter {
 
   salvarExtensoes(e: ExtensaoInfo[]): void { this.d.extensoes = e; this.gravar() }
 
+  /** Tira a extensão da lista e desliga dos perfis que a usavam (uma gravação só). */
+  removerExtensao(id: string): void {
+    this.d.extensoes = this.d.extensoes.filter((e) => e.id !== id)
+    for (const p of this.d.perfis) p.extensoes = p.extensoes.filter((x) => x !== id)
+    this.gravar()
+  }
+
   novoPerfil(gameId: string, apelido: string): Profile {
     return {
       id: randomUUID(), gameId, apelido, cor: '#7c5cff',

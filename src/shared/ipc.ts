@@ -27,8 +27,21 @@ export const IPC = {
   aprender: 'hub:aprender',        // invoke PedidoAprender: abre a janela do modo aprender
   aprendeu: 'hub:aprendeu',        // evento → EventoAprender (janela do modo aprender fechou)
   molde: 'hub:molde',              // invoke {contaId, acao: 'info'|'apagar'} → InfoMolde (nunca o molde em si)
+  extInstalar: 'hub:extInstalar',  // invoke {zip: boolean}: abre o seletor (pasta ou .zip) e instala → ExtensaoInfo | null (cancelou)
+  extRemover: 'hub:extRemover',    // invoke id: descarrega, apaga e desliga dos perfis
+  extAcoes: 'hub:extAcoes',        // invoke perfilId → AcaoExtensao[] (botões da BarraConta)
+  extPopup: 'hub:extPopup',        // invoke PedidoPopup: abre o popup da extensão ancorado no botão
   // Tasks seguintes acrescentam: twitchLogin, kickLogin, recompensas, diagnostico, extensoes, exportar, importar, cofreLogin
 } as const
+
+/** Botão de extensão na BarraConta (manifest "action"); ícone como data: URL. */
+export interface AcaoExtensao { extId: string; titulo: string; icone?: string }
+/** ancora: retângulo do botão em coordenadas do painel (= área de conteúdo da janela). */
+export interface PedidoPopup { perfilId: string; extId: string; ancora: Ret }
+
+/** Canal do window.idleHub.report (preload do jogo → main); fora do prefixo "hub:" de propósito. */
+export const CANAL_REPORT = 'idleHub:report'
+export interface ReportExtensao { tipo: 'info' | 'conquista' | 'alerta'; texto: string; valor?: number }
 
 export interface PedidoRecompensas { contaId: string; canal: string }
 export interface PedidoDiagnostico { contaId: string; canal: string; rewardId: string }

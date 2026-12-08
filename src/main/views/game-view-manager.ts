@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BrowserWindow, WebContentsView, shell, type BaseWindow } from 'electron'
+import { BrowserWindow, WebContentsView, shell, type BaseWindow, type WebContents } from 'electron'
 import type { Game, Profile } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
 import type { EventLog } from '../store/event-log'
@@ -24,6 +24,15 @@ export function hostBase(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' }
 }
 
+/** Mesmo conjunto de extensões (a ordem não importa). */
+export function mesmasExtensoes(a: string[], b: string[]): boolean {
+  const sa = new Set(a)
+  return sa.size === new Set(b).size && b.every((x) => sa.has(x))
+}
+
+/** Preparo da view antes do primeiro loadURL (ex.: carregar as extensões do perfil na sessão). */
+export type PrepararView = (perfil: Profile, wc: WebContents) => Promise<void>
+
 export function mesmoDominio(url: string, base: string): boolean {
   if (!base) return false
   try {
@@ -45,7 +54,8 @@ export class GameViewManager extends EventEmitter {
     private readonly janela: BaseWindow,
     private readonly store: ProfileStore,
     catalogo: Game[],
-    private readonly log: EventLog
+    private readonly log: EventLog,
+    private readonly preparar?: PrepararView
   ) {
     super()
     this.jogos = new Map(catalogo.map((g) => [g.id, g]))
@@ -65,7 +75,7 @@ export class GameViewManager extends EventEmitter {
   }
 
   /** Cria views dos perfis ligados que ainda não têm, destrói as de perfis removidos/desligados
-   *  e recria as que trocaram de jogo ou de partition. */
+   *  e recria as que trocaram de jogo, de partition ou de extensões (content scripts só entram numa página nova). */
   sincronizar(): void {
     const desejados = new Map<string, { perfil: Profile; game: Game }>()
     for (const perfil of this.store.dados.perfis) {
@@ -79,12 +89,19 @@ export class GameViewManager extends EventEmitter {
     }
     for (const [id, e] of [...this.entradas]) {
       const d = desejados.get(id)
-      if (!d || d.perfil.partition !== e.perfil.partition || d.game.id !== e.game.id) this.destruir(id)
+      if (!d || d.perfil.partition !== e.perfil.partition || d.game.id !== e.game.id ||
+        !mesmasExtensoes(d.perfil.extensoes, e.perfil.extensoes)) this.destruir(id)
       else e.perfil = d.perfil
     }
     for (const [id, { perfil, game }] of desejados) {
       if (!this.entradas.has(id)) this.criar(perfil, game)
     }
+  }
+
+  /** Fecha e reabre a view do perfil (ex.: extensão atualizada). */
+  recriar(perfilId: string): void {
+    this.destruir(perfilId)
+    this.sincronizar()
   }
 
   /** Mostra as views visíveis nos retângulos dados; as invisíveis saem da janela (sem destruir). */
@@ -169,7 +186,14 @@ export class GameViewManager extends EventEmitter {
     })
     const entrada: Entrada = { view, perfil, game, naJanela: false }
     this.entradas.set(perfil.id, entrada)
-    void wc.loadURL(game.url).catch(() => { /* o did-fail-load já avisa o Watchdog */ })
+    const carregar = () => {
+      if (!wc.isDestroyed()) void wc.loadURL(game.url).catch(() => { /* o did-fail-load já avisa o Watchdog */ })
+    }
+    if (this.preparar) {
+      this.preparar(perfil, wc).catch((e: Error) => {
+        this.log.registrar({ tipo: 'erro', texto: `Falha ao preparar a conta: ${e.message}`, perfilId: perfil.id })
+      }).finally(carregar)
+    } else carregar()
     this.log.registrar({ tipo: 'info', texto: `Abrindo ${game.nome} (${perfil.apelido})`, perfilId: perfil.id })
     this.emit('criada', perfil.id, view, perfil, game)
   }
