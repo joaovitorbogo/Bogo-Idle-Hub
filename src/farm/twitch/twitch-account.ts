@@ -48,14 +48,15 @@ export function mapearRecompensa(r: any, agora: number): Recompensa {
 
 const MAX_BRUTO = 4000
 /** Erros de GQL que indicam que o formato da troca não serve (pede o modo aprender). */
-const ERRO_PROTOCOLO = /persistedquerynotfound|persisted query not found|integrity|unknown operation|operation not found|cannot query field|unknown type|unauthorized/i
+const ERRO_PROTOCOLO = /persistedquerynotfound|persisted query not found|integrity|unknown operation|operation not found|cannot query field|unknown type/i
 
 /** Classifica a resposta de RedeemCustomReward: erro de protocolo (molde) x erro comum (regra do canal, rede...). */
 export function classificarTrocaTwitch(status: number, texto: string): ResultadoTroca {
   const bruto = `HTTP ${status}
 ${(texto ?? '').slice(0, MAX_BRUTO)}`
   if (status === 400) return { ok: false, erro: 'HTTP 400', protocolo: true, bruto }
-  if (status === 401 || status === 403) return { ok: false, erro: `HTTP ${status} (a Twitch recusou o token para a troca)`, protocolo: true, bruto }
+  // 401/403 é autenticação (relogar), não formato da troca: não pede o modo aprender.
+  if (status === 401 || status === 403) return { ok: false, erro: `HTTP ${status} (a Twitch recusou o token: relogue a conta)`, protocolo: false, bruto, transitorio: true }
   if (status === 429) return { ok: false, erro: 'HTTP 429 (limite de requisições)', protocolo: false, bruto, transitorio: true }
   if (status !== 200) return { ok: false, erro: `HTTP ${status}`, protocolo: false, bruto, transitorio: status === 0 || status >= 500 }
   let j: any

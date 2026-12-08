@@ -3,6 +3,7 @@
 // novo em gql.twitch.tv/integrity (com o fetch do próprio site, que leva os headers anti-bot) e manda o molde.
 import { BrowserWindow } from 'electron'
 import type { StreamAccount } from '../../shared/types'
+import { relogioReal, type Relogio } from '../../shared/relogio'
 
 export interface PedidoPagina { method: string; url: string; headers: Record<string, string>; body?: string }
 export interface RespostaPagina { ok: boolean; status: number; corpo: string; erro?: string; nota?: string }
@@ -17,6 +18,7 @@ export interface OpcoesPagina {
   esperaMs?: number
   ociosaMs?: number
   timeoutMs?: number
+  relogio?: Relogio
 }
 
 const CANAL_OK = /^[A-Za-z0-9_]{1,40}$/
@@ -55,7 +57,7 @@ export function scriptTroca(p: PedidoPagina): string {
   })()`
 }
 
-interface Pagina { w: JanelaOculta; pronta: Promise<void>; timer?: ReturnType<typeof setTimeout>; fila: Promise<unknown> }
+interface Pagina { w: JanelaOculta; pronta: Promise<void>; ocioso?: AbortController; fila: Promise<unknown> }
 
 export class PaginaTwitch {
   private readonly paginas = new Map<string, Pagina>()
@@ -63,12 +65,14 @@ export class PaginaTwitch {
   private readonly esperaMs: number
   private readonly ociosaMs: number
   private readonly timeoutMs: number
+  private readonly relogio: Relogio
 
   constructor(opts: OpcoesPagina = {}) {
     this.janela = opts.janela ?? janelaPadrao
     this.esperaMs = opts.esperaMs ?? 5_000
     this.ociosaMs = opts.ociosaMs ?? 120_000
     this.timeoutMs = opts.timeoutMs ?? 50_000
+    this.relogio = opts.relogio ?? relogioReal
   }
 
   /** Uma troca por vez por conta; a página fica aberta 2 min depois da última troca e fecha sozinha. */
@@ -89,7 +93,7 @@ export class PaginaTwitch {
     const pg = this.paginas.get(contaId)
     if (!pg) return
     this.paginas.delete(contaId)
-    clearTimeout(pg.timer)
+    pg.ocioso?.abort()
     if (!pg.w.isDestroyed()) pg.w.close()
   }
 
@@ -99,19 +103,19 @@ export class PaginaTwitch {
     const w = this.janela(partition)
     try { w.webContents.setAudioMuted(true) } catch { /* sem áudio */ }
     const pronta = w.loadURL(`https://www.twitch.tv/${canal}`)
-      .then(() => new Promise<void>((ok) => setTimeout(ok, this.esperaMs)))
+      .then(() => this.relogio.esperar(this.esperaMs))
     pronta.catch(() => {})
     const pg: Pagina = { w, pronta, fila: Promise.resolve() }
-    w.on('closed', () => { if (this.paginas.get(contaId) === pg) { clearTimeout(pg.timer); this.paginas.delete(contaId) } })
+    w.on('closed', () => { if (this.paginas.get(contaId) === pg) { pg.ocioso?.abort(); this.paginas.delete(contaId) } })
     this.paginas.set(contaId, pg)
     return pg
   }
 
   private async rodar(contaId: string, pg: Pagina, p: PedidoPagina): Promise<RespostaPagina> {
-    clearTimeout(pg.timer)
-    let limite: ReturnType<typeof setTimeout> | undefined
+    pg.ocioso?.abort()
+    const limite = new AbortController()
     try {
-      const tempo = new Promise<never>((_ok, falha) => { limite = setTimeout(() => falha(new Error('tempo esgotado na página oculta da Twitch')), this.timeoutMs) })
+      const tempo = this.relogio.esperar(this.timeoutMs, limite.signal).then((): never => { throw new Error('tempo esgotado na página oculta da Twitch') })
       const r = await Promise.race([
         pg.pronta.then(() => {
           if (pg.w.isDestroyed() || pg.w.webContents.isDestroyed()) throw new Error('página oculta fechada')
@@ -127,8 +131,12 @@ export class PaginaTwitch {
       for (const v of Object.values(p.headers)) if (v && v.length >= 8) erro = erro.split(v).join('***')
       return { ok: false, status: 0, corpo: '', erro }
     } finally {
-      clearTimeout(limite)
-      if (this.paginas.get(contaId) === pg) pg.timer = setTimeout(() => this.fechar(contaId), this.ociosaMs)
+      limite.abort()
+      if (this.paginas.get(contaId) === pg) {
+        const ocioso = new AbortController()
+        pg.ocioso = ocioso
+        this.relogio.esperar(this.ociosaMs, ocioso.signal).then(() => this.fechar(contaId), () => {})
+      }
     }
   }
 }

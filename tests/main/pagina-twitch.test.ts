@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('electron', () => ({}))
 import { PaginaTwitch, scriptTroca } from '../../src/main/redeem/pagina-twitch'
+import { RelogioFalso } from '../../src/shared/relogio'
 
 const conta = { id: 'c1', plataforma: 'twitch' as const, partition: 'persist:twitch-x' }
 function janelaFalsa(exec: any) {
@@ -19,12 +20,16 @@ function janelaFalsa(exec: any) {
 describe('PaginaTwitch', () => {
   it('abre twitch.tv/<canal> oculta e mudo, executa o script e devolve status/corpo/nota', async () => {
     const w = janelaFalsa(async () => ({ status: 200, corpo: '{"ok":1}', integridade: 'token novo obtido' }))
-    const p = new PaginaTwitch({ janela: () => w, esperaMs: 0, ociosaMs: 10 })
-    const r = await p.executar(conta, 'pokeidle', { method: 'POST', url: 'https://gql.twitch.tv/gql', headers: {}, body: '{}' })
+    const relogio = new RelogioFalso()
+    const p = new PaginaTwitch({ janela: () => w, esperaMs: 0, ociosaMs: 10, relogio })
+    const pendente = p.executar(conta, 'pokeidle', { method: 'POST', url: 'https://gql.twitch.tv/gql', headers: {}, body: '{}' })
+    await relogio.avancar(0); await relogio.avancar(0) // libera a espera pós-load (0 ms) no relógio falso
+    const r = await pendente
     expect(w.url).toBe('https://www.twitch.tv/pokeidle')
     expect(w.webContents.setAudioMuted).toHaveBeenCalledWith(true)
     expect(r).toEqual({ ok: true, status: 200, corpo: '{"ok":1}', nota: 'página oculta; Client-Integrity: token novo obtido' })
-    await new Promise((ok) => setTimeout(ok, 30))
+    expect(w.close).not.toHaveBeenCalled()
+    await relogio.avancar(10)
     expect(w.close).toHaveBeenCalled() // fecha sozinha quando fica ociosa
   })
   it('recusa URL fora de gql.twitch.tv e conta que não é Twitch', async () => {

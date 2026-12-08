@@ -82,6 +82,11 @@ describe('Redeemer — extras', () => {
     t.red.gatilho(); await t.r.avancar(30000)
     expect(t.trocador.trocar).toHaveBeenCalledTimes(1)
   })
+  it('trocas seguidas com saldo que a plataforma não atualiza respeitam a reserva (acumula o desconto)', async () => {
+    const t = montar2({ saldo: 3500, trocar: async () => ({ ok: true }), regras: [{ ...regra, modo: 'manter_reserva', reserva: 1500 }] }) // saldo real nunca muda
+    t.red.gatilho(); await t.r.avancar(60000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(2)
+  })
   it('sem vínculo confirmado não troca', async () => {
     const t = montar2({ podeTrocar: false })
     t.red.gatilho(); await t.r.avancar(30000)

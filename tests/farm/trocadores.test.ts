@@ -26,6 +26,11 @@ describe('classificarTrocaTwitch', () => {
   ])('protocolo: HTTP %i %s', (status, corpo) => {
     expect(classificarTrocaTwitch(status, corpo)).toMatchObject({ ok: false, protocolo: true })
   })
+  it('401/403 e GQL unauthorized não são protocolo (levam a relogar, não ao modo aprender)', () => {
+    expect(classificarTrocaTwitch(401, '{}')).toMatchObject({ ok: false, protocolo: false, transitorio: true })
+    expect(classificarTrocaTwitch(403, '')).toMatchObject({ ok: false, protocolo: false, transitorio: true })
+    expect(classificarTrocaTwitch(200, '{"errors":[{"message":"unauthorized"}]}')).toMatchObject({ ok: false, protocolo: false })
+  })
   it('429 e 5xx são falhas comuns; bruto vem junto', () => {
     expect(classificarTrocaTwitch(429, '')).toMatchObject({ ok: false, protocolo: false })
     expect(classificarTrocaTwitch(503, 'x')).toMatchObject({ ok: false, protocolo: false, bruto: expect.stringContaining('503') })

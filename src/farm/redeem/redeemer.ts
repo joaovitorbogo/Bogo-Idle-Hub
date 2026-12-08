@@ -192,7 +192,8 @@ export class Redeemer {
         try { await this.d.relogio.esperar(falta, this.ac.signal) } catch { return }
         continue
       }
-      const antes = this.saldo(canal)
+      const antesEstimado = this.saldo(canal)
+      const antesReal = this.d.saldo(canal)
       const r = await this.executar(canal, rec!)
       if (this.parado) return
       if (r.ok) {
@@ -202,7 +203,11 @@ export class Redeemer {
         const dia = this.dia()
         this.hoje.set(regra.id, { dia, n: h && h.dia === dia ? h.n + 1 : 1 })
         const real = this.d.saldo(canal)
-        if (real !== undefined) this.pendente.set(canal, { antes: real, estimado: real === antes ? antes - rec!.custo : real })
+        // Compara real com real: se a plataforma ainda não refletiu, acumula o desconto na estimativa; senão a descarta.
+        if (real !== undefined) {
+          if (real === antesReal) this.pendente.set(canal, { antes: real, estimado: antesEstimado - rec!.custo })
+          else this.pendente.delete(canal)
+        }
         evento(this.d.emitir, { tipo: 'troca_ok', texto: `${rec!.titulo} · −${rec!.custo}`, valor: rec!.custo, contaId: this.d.contaId, canal })
         continue
       }
