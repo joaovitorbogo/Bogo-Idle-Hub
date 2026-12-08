@@ -31,4 +31,27 @@ describe('FarmHost', () => {
     p.emit('message', { t: 'evento', evento: { ts: 1, tipo: 'info', texto: 'oi' } })
     expect(cb).toHaveBeenCalledWith({ t: 'evento', evento: { ts: 1, tipo: 'info', texto: 'oi' } })
   })
+  it('enfileira mensagens não-config durante o reinício e entrega após pronto', async () => {
+    const r = new RelogioFalso(); const procs: Falso[] = []
+    const host = new FarmHost('x', { fork: () => { const p = new Falso(); procs.push(p); return p as any }, relogio: r })
+    host.iniciar(); procs[0].emit('message', { t: 'pronto' })
+    procs[0].emit('exit', 1)
+    host.enviar({ t: 'twitch:login', contaId: 'a' } as any)
+    await r.avancar(1000)
+    expect(procs[1].enviados).toHaveLength(0)
+    procs[1].emit('message', { t: 'pronto' })
+    expect(procs[1].enviados).toContainEqual({ t: 'twitch:login', contaId: 'a' })
+  })
+  it('mantém só a última config durante o reinício, entregue uma vez', async () => {
+    const r = new RelogioFalso(); const procs: Falso[] = []
+    const host = new FarmHost('x', { fork: () => { const p = new Falso(); procs.push(p); return p as any }, relogio: r })
+    host.iniciar(); procs[0].emit('message', { t: 'pronto' })
+    procs[0].emit('exit', 1)
+    host.enviar({ t: 'config', contas: [{ id: '1' }] } as any)
+    host.enviar({ t: 'config', contas: [{ id: '2' }] } as any)
+    await r.avancar(1000)
+    procs[1].emit('message', { t: 'pronto' })
+    const cfgs = procs[1].enviados.filter((m) => m.t === 'config')
+    expect(cfgs).toEqual([{ t: 'config', contas: [{ id: '2' }] }])
+  })
 })

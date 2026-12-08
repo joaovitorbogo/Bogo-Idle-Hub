@@ -135,6 +135,13 @@ function iniciar(): App {
     void w.loadURL('https://www.twitch.tv/activate')
   }
   const enviarConfig = () => farm.enviar({ t: 'config', contas: montarContas() })
+  // Farm caiu: nada está farmando; limpa o "farmando" velho da UI.
+  farm.on('caiu', () => {
+    for (const id of Object.keys(estadosStream)) {
+      estadosStream[id] = { estado: 'parado', canais: estadosStream[id].canais.map((c) => ({ ...c, assistindo: false })) }
+    }
+    enviar(IPC.estadosStream, { ...estadosStream })
+  })
   farm.on('mensagem', (m) => {
     if (m.t === 'pronto') { console.log('farm pronto'); marcarPronto() }
     else if (m.t === 'evento') log.registrar(m.evento)
@@ -153,7 +160,7 @@ function iniciar(): App {
       enviar(IPC.twitchCodigo, { tipo: 'falhou', contaId: m.contaId, erro: m.erro })
     } else if (m.t === 'estado') {
       estadosStream[m.contaId] = { estado: m.estado, canais: m.canais }
-      enviar(IPC.estadosStream, { [m.contaId]: estadosStream[m.contaId] })
+      enviar(IPC.estadosStream, { ...estadosStream })
     }
   })
   registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog, estadosStream: () => estadosStream,
