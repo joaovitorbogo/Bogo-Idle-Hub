@@ -11,6 +11,25 @@ function urlHttps(v: unknown): v is string {
   try { return new URL(v).protocol === 'https:' } catch { return false }
 }
 
+function opcionaisValidos(b: Partial<Game>): string | null {
+  const h = b.heartbeat as unknown
+  if (h !== undefined) {
+    const o = h as { urlPattern?: unknown; maxSilencioMin?: unknown }
+    if (!h || typeof h !== 'object' || typeof o.urlPattern !== 'string' ||
+        typeof o.maxSilencioMin !== 'number' || !(o.maxSilencioMin > 0)) {
+      return '"heartbeat" precisa de urlPattern (texto) e maxSilencioMin (número > 0)'
+    }
+  }
+  const l = b.login as unknown
+  if (l !== undefined) {
+    const o = l as Record<string, unknown>
+    if (!l || typeof l !== 'object' || ['email', 'senha', 'botao'].some((k) => typeof o[k] !== 'string')) {
+      return '"login" precisa de email, senha e botao (texto)'
+    }
+  }
+  return null
+}
+
 /** Lê games/*.json. Arquivo inválido (JSON quebrado, sem id/nome ou url não https) é
  *  ignorado com console.warn — um jogo ruim nunca impede os outros de carregar. */
 export function carregarCatalogo(dir: string): Game[] {
@@ -35,6 +54,11 @@ export function carregarCatalogo(dir: string): Game[] {
     }
     if (!urlHttps(bruto.url)) {
       console.warn(`Jogo ignorado (${nome}): "url" precisa ser https`)
+      continue
+    }
+    const invalido = opcionaisValidos(bruto)
+    if (invalido) {
+      console.warn(`Jogo ignorado (${nome}): ${invalido}`)
       continue
     }
     if (vistos.has(bruto.id)) {

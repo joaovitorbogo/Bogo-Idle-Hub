@@ -3,6 +3,7 @@ import type { EstadoConta, Game } from '../../shared/types'
 import { IPC } from '../../shared/ipc'
 import { type Relogio, relogioReal } from '../../shared/relogio'
 import { MaquinaWatchdog, type ResultadoWatchdog, type SinalWatchdog } from './maquina'
+import { ehUrlDeLogin, acaoDeNavegacao, tickValido } from './login'
 import { WebRequestHub } from '../web-request-hub'
 import { mesmoDominio, hostBase, type GameViewManager } from '../views/game-view-manager'
 import type { ProfileStore } from '../store/profile-store'
@@ -15,7 +16,6 @@ const ESPERA_LOGIN_MS = 30_000
 const ATRASO_PREENCHER_MS = 2_000
 /** ERR_ABORTED: navegação substituída por outra (redirecionamento, clique); não é queda. */
 const ERR_ABORTED = -3
-const RE_LOGIN = /login|signin|entrar/i
 
 export interface CredencialJogo { email: string; senha: string }
 
@@ -33,14 +33,6 @@ interface Monitor {
   falhouNav: boolean
   /** Está numa página de login tratada (tentando relogar ou esperando o usuário). */
   noLogin: boolean
-}
-
-/** Só o caminho entra no teste de login, para um domínio com "login" no nome não disparar. */
-function ehUrlDeLogin(url: string): boolean {
-  try {
-    const u = new URL(url)
-    return RE_LOGIN.test(u.pathname + u.search + u.hash)
-  } catch { return false }
 }
 
 /** Liga os sinais do webContents e o heartbeat de rede a uma MaquinaWatchdog por perfil
@@ -64,7 +56,10 @@ export class Watchdog {
 
   iniciar(): void {
     this.timerTick ??= setInterval(() => {
-      for (const m of this.monitores.values()) this.sinal(m, { tipo: 'tick' })
+      for (const m of this.monitores.values()) {
+        // Na tela de login não há jogo rodando: silêncio ali não é queda.
+        if (!m.wc.isDestroyed() && tickValido(m.wc.getURL())) this.sinal(m, { tipo: 'tick' })
+      }
     }, TICK_MS)
   }
 
@@ -104,15 +99,11 @@ export class Watchdog {
     })
     ouvir('did-finish-load', () => {
       if (m.falhouNav) return
-      const url = wc.getURL()
-      if (ehUrlDeLogin(url) && m.jaCarregouJogo) { this.tratarLogin(m); return }
-      if (!ehUrlDeLogin(url)) { m.jaCarregouJogo = true; this.saiuDoLogin(m) }
-      this.sinal(m, { tipo: 'carregou' })
+      this.navegou(m, wc.getURL(), true)
     })
     ouvir('did-navigate-in-page', (_e: unknown, url: string, isMainFrame: boolean) => {
       if (!isMainFrame) return
-      if (ehUrlDeLogin(url)) { if (m.jaCarregouJogo) this.tratarLogin(m) }
-      else if (m.noLogin) { m.jaCarregouJogo = true; this.saiuDoLogin(m); this.sinal(m, { tipo: 'carregou' }) }
+      this.navegou(m, url, false)
     })
     ouvir('did-fail-load', (_e: unknown, codigo: number, descricao: string, _url: string, isMainFrame: boolean) => {
       if (!isMainFrame || codigo === ERR_ABORTED) return
@@ -125,7 +116,9 @@ export class Watchdog {
 
     const padrao = game.heartbeat?.urlPattern
     if (padrao) {
-      m.desligar.push(WebRequestHub.de(wc.session).aoCompletar([padrao], () => {
+      m.desligar.push(WebRequestHub.de(wc.session).aoCompletar([padrao], (d) => {
+        // Abas/popups do mesmo domínio não podem manter a view principal "viva".
+        if (d.webContentsId !== undefined && d.webContentsId !== wc.id) return
         // Chamado a cada requisição do jogo: só o estado interno muda, sem emitir nada.
         if (this.monitores.get(perfilId) === m) this.sinal(m, { tipo: 'heartbeat' })
       }))
@@ -166,6 +159,16 @@ export class Watchdog {
           this.log.registrar({ tipo: 'precisa_atencao', texto: a.texto, perfilId: m.perfilId })
         }
       }
+    }
+  }
+
+  private navegou(m: Monitor, url: string, completa: boolean): void {
+    const acao = acaoDeNavegacao(url, { jaCarregouJogo: m.jaCarregouJogo, noLogin: m.noLogin, completa })
+    if (acao === 'tratar_login') this.tratarLogin(m)
+    else if (acao === 'jogo') {
+      m.jaCarregouJogo = true
+      this.saiuDoLogin(m)
+      this.sinal(m, { tipo: 'carregou' })
     }
   }
 

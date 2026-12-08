@@ -1,6 +1,6 @@
 import type { OnBeforeRequestListenerDetails, OnCompletedListenerDetails, Session } from 'electron'
 
-/** Casa uma URL com um padrão estilo match pattern: `*` vale qualquer trecho e
+/** Casa uma URL com um padrão estilo match pattern: `*` no host não atravessa `/`, no caminho vale qualquer trecho, e
  *  `*://` no começo aceita http e https. O padrão inteiro é ancorado (^…$). */
 export function casaPadrao(url: string, padrao: string): boolean {
   return regexDe(padrao).test(url)
@@ -14,7 +14,13 @@ function regexDe(padrao: string): RegExp {
   let esquema = ''
   let resto = padrao
   if (resto.startsWith('*://')) { esquema = 'https?://'; resto = resto.slice(4) }
-  const corpo = resto.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\/]/g, '\\$&')).join('.*')
+  // `*` no host (até a primeira `/`) não atravessa `/`; no caminho vale qualquer trecho.
+  const barra = resto.indexOf('/')
+  const host = barra === -1 ? resto : resto.slice(0, barra)
+  const caminho = barra === -1 ? '' : resto.slice(barra)
+  const esc = (t: string, curinga: string) =>
+    t.split('*').map((p) => p.replace(/[.+?^${}()|[]\/]/g, '\$&')).join(curinga)
+  const corpo = esc(host, '[^/]*') + esc(caminho, '.*')
   re = new RegExp(`^${esquema}${corpo}$`)
   cacheRegex.set(padrao, re)
   return re
@@ -67,8 +73,10 @@ export class WebRequestHub {
 
   private repassar<D extends { url: string }>(lista: Set<Assinante<D>>, d: D): void {
     for (const a of [...lista]) {
-      if (!a.filtro.some((p) => casaPadrao(d.url, p))) continue
-      try { a.cb(d) } catch (e) { console.error('Erro num assinante do WebRequestHub:', e) }
+      try {
+        if (!a.filtro.some((p) => casaPadrao(d.url, p))) continue
+        a.cb(d)
+      } catch (e) { console.error('Erro num assinante do WebRequestHub:', e) }
     }
   }
 }

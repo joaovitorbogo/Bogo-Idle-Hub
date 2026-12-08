@@ -25,6 +25,18 @@ describe('catálogo', () => {
     aviso.mockRestore()
   })
 
+  it('ignora heartbeat ou login com formato inválido', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalogo-'))
+    const b = { nome: 'N', url: 'https://n.io/' }
+    writeFileSync(join(dir, 'a.json'), JSON.stringify({ ...b, id: 'a', heartbeat: { urlPattern: 'x', maxSilencioMin: 0 } }))
+    writeFileSync(join(dir, 'b.json'), JSON.stringify({ ...b, id: 'b', login: { email: 'e' } }))
+    writeFileSync(join(dir, 'c.json'), JSON.stringify({ ...b, id: 'c', heartbeat: { urlPattern: '*://n.io/*', maxSilencioMin: 5 } }))
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(carregarCatalogo(dir).map((j) => j.id)).toEqual(['c'])
+    expect(aviso).toHaveBeenCalledTimes(2)
+    aviso.mockRestore()
+  })
+
   it('pasta inexistente devolve lista vazia', () => {
     const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(carregarCatalogo(join(tmpdir(), 'nao-existe-' + Date.now()))).toEqual([])
