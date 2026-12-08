@@ -20,6 +20,7 @@ import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
 import { limparConta } from './limpeza-conta'
+import { fecharVaiParaBandeja } from './fechar-janela'
 import { ExtensionHost } from './extensions/extension-host'
 import { prepararSmokeExt, smokeExt } from './smoke-ext'
 import { prepararSmokeModulos, smokeModulos, urlVotoSmoke } from './smoke-modulos'
@@ -432,7 +433,8 @@ function iniciar(): App {
   if (!semAvisos) aplicarAutostart(autostart)
   // Fechar a janela esconde na bandeja (as views continuam vivas); "Sair" e app.quit() fecham de verdade.
   j.on('close', (ev) => {
-    if (saindo || !store.dados.config.fecharParaBandeja) return
+    // Sem bandeja (--demo, --screenshot...) não há como reabrir a janela: fechar sai de verdade.
+    if (!fecharVaiParaBandeja({ saindo, temBandeja: !!bandeja, fecharParaBandeja: store.dados.config.fecharParaBandeja })) return
     ev.preventDefault()
     j.hide()
   })
