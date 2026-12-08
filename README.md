@@ -110,6 +110,8 @@ npm run dist         # instalador em release/
 npx electron . --smoke        # fumaça do app
 npx electron . --smoke-ext    # fumaça das extensões
 node scripts/bench.mjs 1800   # benchmark (30 min)
+# contas reais: node scripts/bench.mjs 1800 --dados="%APPDATA%/Bogo-Idle-Hub" (app fechado)
+# o bench-<data>.json fica na raiz do projeto
 ```
 
 ## Licença

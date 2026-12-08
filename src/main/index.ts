@@ -45,6 +45,8 @@ const BENCH_SEGUNDOS = ARG_BENCH !== undefined ? Number(ARG_BENCH) : undefined
 const BENCH = BENCH_SEGUNDOS !== undefined && Number.isFinite(BENCH_SEGUNDOS) && BENCH_SEGUNDOS > 0
 /** Opcional: roda o bench num userData à parte (ex.: perfis de teste), sem tocar nos dados reais. */
 const ARG_BENCH_DADOS = process.argv.find((a) => a.startsWith('--bench-dados='))?.slice('--bench-dados='.length)
+/** Pasta do bench-<data>.json (o scripts/bench.mjs passa a raiz do projeto). */
+const ARG_BENCH_SAIDA = process.argv.find((a) => a.startsWith('--bench-saida='))?.slice('--bench-saida='.length)
 /** Auto-update só no app instalado e nunca nos modos de teste. */
 const SEM_UPDATE = SMOKE || SMOKE_EXT || DEMO || !!ARG_SCREENSHOT || BENCH
 
@@ -52,8 +54,9 @@ app.setName('Bogo-Idle-Hub')
 // O smoke roda num userData temporário e isolado: nunca toca nos dados reais
 // (e o lock de instância única, que é por userData, não briga com a app aberta).
 // --smoke-ext, --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
+// --bench: userData temporário por padrão; dados reais só com --bench-dados=<pasta> explícito.
 if (BENCH && ARG_BENCH_DADOS) app.setPath('userData', ARG_BENCH_DADOS)
-if (SMOKE || SMOKE_EXT || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
+if (SMOKE || SMOKE_EXT || ARG_SCREENSHOT || DEMO || (BENCH && !ARG_BENCH_DADOS)) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 // Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
 // imprime e sai 1.
 if (SMOKE || SMOKE_EXT || BENCH) {
@@ -495,9 +498,17 @@ const pico = (v: number[]) => (v.length ? Math.round(Math.max(...v) * 10) / 10 :
 /** --bench=<s>: liga todos os perfis, alterna painel/foco/grade (1/3 do tempo cada), amostra CPU/RAM
  *  e grava bench-<data>.json no diretório atual. Sai 0 ao terminar, 1 em qualquer falha. */
 async function bench(a: App, segundos: number): Promise<void> {
+  // Sem --bench-dados o userData é temporário e vazio: semeia 2 perfis de teste (descartados com a pasta).
+  if (!ARG_BENCH_DADOS && a.store.dados.perfis.length === 0) {
+    const gameId = a.catalogo.find((g) => g.id === 'pokeidle')?.id ?? a.catalogo[0]?.id
+    if (gameId) for (const n of ['Bench A', 'Bench B']) a.store.salvarPerfil(a.store.novoPerfil(gameId, n))
+  }
   const perfis = a.store.dados.perfis
   if (perfis.length === 0) throw new Error('nenhum perfil para medir')
-  for (const p of [...perfis]) if (!p.ligado) a.store.salvarPerfil({ ...p, ligado: true })
+  // Liga só em memória (nada de salvarPerfil: o 'ligado' real do usuário nunca é gravado) e restaura ao sair.
+  const antes = perfis.map((p) => [p, p.ligado] as const)
+  for (const p of perfis) p.ligado = true
+  a.gvm.sincronizar()
   const modos = ['painel', 'foco', 'grade'] as const
   const terco = (segundos * 1000) / 3
   const intervalo = Math.min(10_000, Math.max(200, terco / 3))
@@ -526,7 +537,9 @@ async function bench(a: App, segundos: number): Promise<void> {
       cpuMediaPct: media(medidas[m].cpu), cpuPicoPct: pico(medidas[m].cpu)
     }]))
   }
-  const arquivo = join(process.cwd(), `bench-${resultado.data.slice(0, 19).replace(/[:T]/g, '-')}.json`)
+  for (const [p, l] of antes) p.ligado = l
+  const pastaSaida = ARG_BENCH_SAIDA ?? ARG_BENCH_DADOS ?? process.cwd()
+  const arquivo = join(pastaSaida, `bench-${resultado.data.slice(0, 19).replace(/[:T]/g, '-')}.json`)
   writeFileSync(arquivo, JSON.stringify(resultado, null, 2))
   console.log(`BENCH OK ${arquivo}`)
   console.log(`BENCH_JSON ${JSON.stringify(resultado)}`)
