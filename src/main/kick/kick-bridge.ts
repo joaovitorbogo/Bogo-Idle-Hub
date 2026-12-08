@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events'
 import type { StreamAccount } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
 import { WebRequestHub } from '../web-request-hub'
+import { uaChrome } from '../ua'
 
 export interface PedidoKick { method: string; url: string; headers: Record<string, string>; body?: string }
 export interface RespostaKick { ok: boolean; status: number; corpo: string; erro?: string }
@@ -25,10 +26,7 @@ const PREFIXO = 'X-Bogo-Ponte-'
 /** Headers que o fetch do Chromium recusa (ERR_FAILED/ERR_BLOCKED_BY_CLIENT): vão disfarçados e voltam no onBeforeSendHeaders. */
 const PROIBIDO = /^(origin|referer|sec-fetch-[a-z-]+)$/i
 
-/** User-Agent de Chrome puro: tira "Electron/x" e o "<app>/x" que o Electron acrescenta. */
-export function uaChrome(ua: string): string {
-  return ua.replace(/ (?!Mozilla\/|AppleWebKit\/|Chrome\/|Safari\/)[^\s()]+\/[^\s()]+/g, '')
-}
+export { uaChrome }
 
 export function embrulharHeaders(h: Record<string, string>): Record<string, string> {
   const r: Record<string, string> = {}
