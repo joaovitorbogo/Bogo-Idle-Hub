@@ -8,15 +8,15 @@ export function ehUrlDeLogin(url: string): boolean {
   } catch { return false }
 }
 
-export type AcaoNavegacao = 'tratar_login' | 'jogo' | 'ignorar'
+export type AcaoNavegacao = 'tratar_login' | 'login_inicial' | 'jogo' | 'ignorar'
 
 /** Decide o que uma navegação principal significa. `completa` = carga inteira (did-finish-load);
  *  falso = mudança de rota de SPA (did-navigate-in-page). Login antes de o jogo ter carregado
- *  nunca é "sessão expirada"; voltar ao jogo só conta se veio de um login tratado (SPA). */
+ *  nunca é "sessão expirada" (login_inicial: só marca que está no login); voltar ao jogo só conta se veio de um login tratado (SPA). */
 export function acaoDeNavegacao(
   url: string, s: { jaCarregouJogo: boolean; noLogin: boolean; completa: boolean }
 ): AcaoNavegacao {
-  if (ehUrlDeLogin(url)) return s.jaCarregouJogo ? 'tratar_login' : 'ignorar'
+  if (ehUrlDeLogin(url)) return s.jaCarregouJogo ? 'tratar_login' : 'login_inicial'
   return s.completa || s.noLogin ? 'jogo' : 'ignorar'
 }
 

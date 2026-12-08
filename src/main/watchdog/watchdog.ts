@@ -174,7 +174,11 @@ export class Watchdog {
   private navegou(m: Monitor, url: string, completa: boolean): void {
     const acao = acaoDeNavegacao(url, { jaCarregouJogo: m.jaCarregouJogo, noLogin: m.noLogin, completa })
     if (acao === 'tratar_login') this.tratarLogin(m)
-    else if (acao === 'jogo') {
+    else if (acao === 'login_inicial') {
+      if (m.noLogin) return
+      m.noLogin = true
+      this.sinal(m, { tipo: 'carregou' })
+    } else if (acao === 'jogo') {
       m.jaCarregouJogo = true
       this.saiuDoLogin(m)
       this.sinal(m, { tipo: 'carregou' })

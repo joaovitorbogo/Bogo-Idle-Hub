@@ -4,8 +4,15 @@ import { acaoDeNavegacao, tickValido } from '../../src/main/watchdog/login'
 const base = { jaCarregouJogo: false, noLogin: false, completa: true }
 
 describe('acaoDeNavegacao', () => {
-  it('login antes de o jogo carregar é ignorado', () => {
-    expect(acaoDeNavegacao('https://x.com/login', base)).toBe('ignorar')
+  it('login antes de o jogo carregar não é sessão expirada (login_inicial)', () => {
+    expect(acaoDeNavegacao('https://x.com/login', base)).toBe('login_inicial')
+  })
+  it('perfil novo: login ignorado, depois rota SPA para o jogo dá jogo', () => {
+    expect(acaoDeNavegacao('https://x.com/login', { ...base, completa: false })).toBe('login_inicial')
+    expect(acaoDeNavegacao('https://x.com/play', { jaCarregouJogo: false, noLogin: true, completa: false })).toBe('jogo')
+  })
+  it('perfil novo: carga completa no login é login_inicial', () => {
+    expect(acaoDeNavegacao('https://x.com/signin', { ...base, completa: true })).toBe('login_inicial')
   })
   it('login depois do jogo carregado é sessão expirada', () => {
     expect(acaoDeNavegacao('https://x.com/login', { ...base, jaCarregouJogo: true })).toBe('tratar_login')
