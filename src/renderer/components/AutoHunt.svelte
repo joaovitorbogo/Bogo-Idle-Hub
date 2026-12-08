@@ -5,7 +5,9 @@
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
 
-  let { perfilId }: { perfilId: string } = $props()
+  // `onrascunho`: perfil ainda não salvo (o main recusa storage de perfil inexistente). Nada é lido nem gravado aqui;
+  // cada mudança vai para o editor, que grava tudo junto ao salvar o perfil.
+  let { perfilId, onrascunho }: { perfilId: string; onrascunho?: (campos: Partial<AutoHuntCfg>) => void } = $props()
 
   let cfg = $state<AutoHuntCfg>(normalizarAutoHunt({}))
   let loja = $state<ItemLoja[]>([])
@@ -14,6 +16,7 @@
   const grupos = $derived([...new Set(loja.map((i) => i.grupo))].map((g) => ({ nome: g, itens: loja.filter((i) => i.grupo === g) })))
 
   function carregar() {
+    if (onrascunho) { pronto = true; return }
     void lerModulos(perfilId, { [CHAVE_AUTO_HUNT]: null, [CHAVE_AUTO_LOJA]: [] }).then((r) => {
       if (r[CHAVE_AUTO_HUNT]) cfg = normalizarAutoHunt(r[CHAVE_AUTO_HUNT])
       loja = Array.isArray(r[CHAVE_AUTO_LOJA]) ? (r[CHAVE_AUTO_LOJA] as ItemLoja[]) : []
@@ -34,7 +37,8 @@
   /** Grava só o que mudou: o main funde por campo (e por item em `regras`), então nunca apaga o que o jogo gravou. */
   function salvar(campos: Partial<AutoHuntCfg>) {
     cfg = normalizarAutoHunt({ ...cfg, ...campos, regras: { ...cfg.regras, ...campos.regras } })
-    void gravarModulos(perfilId, { [CHAVE_AUTO_HUNT]: campos })
+    if (onrascunho) onrascunho(campos)
+    else void gravarModulos(perfilId, { [CHAVE_AUTO_HUNT]: campos })
   }
   function regra(chave: string, campo: 'min' | 'alvo', valor: string) {
     const r = { ...(cfg.regras[chave] ?? { min: 0, alvo: 0 }) }

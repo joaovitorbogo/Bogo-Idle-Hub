@@ -5,7 +5,8 @@
   import { onDestroy } from 'svelte'
   import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
   import { acaoPerfil, gravarLoginJogo, gravarModulos, kickLogin, lerModulos, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
-  import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
+  import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, jogosNaOrdem, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
+  import { CHAVE_AUTO_HUNT, mesclarAutoHunt, type AutoHuntCfg } from '../../shared/auto-hunt'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import StatusModulos from './StatusModulos.svelte'
@@ -17,7 +18,7 @@
   const existente = $dados?.perfis.find((p) => p.id === id)
   const novo = !existente
   const rascunho: Profile = $state(existente ? structuredClone($state.snapshot(existente)) : {
-    id: crypto.randomUUID(), gameId: $jogos[0]?.id ?? '', apelido: '', cor: '#7c5cff',
+    id: crypto.randomUUID(), gameId: jogosNaOrdem($jogos)[0]?.id ?? '', apelido: '', cor: '#7c5cff',
     partition: `persist:game-${crypto.randomUUID()}`, extensoes: [], abasExtras: [],
     vinculoConfirmado: { twitch: false, kick: false }, autoRelogin: false, ligado: true
   })
@@ -117,6 +118,8 @@
       // Mesma regra do popup da extensão: max(150, n || 800).
       const ms = Math.max(150, Number(intervalo) || INTERVALO_PADRAO)
       if (final.gameId === JOGO_POKEIDLE && ms !== intervaloLido) await gravarModulos(final.id, { intervalMs: ms })
+      // Perfil novo: o Auto Hunt configurado no rascunho só vai para o storage agora, junto com o perfil.
+      if (novo && final.gameId === JOGO_POKEIDLE && autoHuntPendente) await gravarModulos(final.id, { [CHAVE_AUTO_HUNT]: autoHuntPendente })
       salvo = true; onfechar()
     } catch (e) { erro = (e as Error).message }
   }
@@ -135,6 +138,9 @@
     const v = Number(r.intervalMs); intervalo = intervaloLido = Number.isFinite(v) ? v : INTERVALO_PADRAO
   }).catch(() => {})
   function mudarModulo(id: ModuloPokeIdle, ligado: boolean) { rascunho.modulos = { ...rascunho.modulos, [id]: ligado } }
+  // Perfil novo ainda não tem storage: o Auto Hunt acumula o que mudou e grava ao salvar (cancelar não deixa nada no disco).
+  let autoHuntPendente: Partial<AutoHuntCfg> | null = null
+  const acumularAutoHunt = (campos: Partial<AutoHuntCfg>) => { autoHuntPendente = mesclarAutoHunt(autoHuntPendente, campos) }
   const abrirVinculo = (p: 'twitch' | 'kick') => void acaoPerfil({ perfilId: rascunho.id, acao: 'abrirVinculo', arg: p }).catch((e) => { erro = (e as Error).message })
 </script>
 
@@ -143,7 +149,7 @@
     <div class="linha2">
       <label>{$t('editor.jogo')}
         <select bind:value={rascunho.gameId} disabled={!novo}>
-          {#each $jogos as j (j.id)}<option value={j.id}>{j.nome}</option>{/each}
+          {#each jogosNaOrdem($jogos) as j (j.id)}<option value={j.id}>{j.nome}</option>{/each}
         </select>
       </label>
       <label>{$t('editor.apelido')} <!-- svelte-ignore a11y_autofocus --><input bind:value={rascunho.apelido} autofocus maxlength="40" /></label>
@@ -215,7 +221,9 @@
           <label class="check modulo"><input type="checkbox" role="switch" checked={flags[m.id]}
             onchange={(e) => mudarModulo(m.id, e.currentTarget.checked)} />
             <span><strong>{m.titulo}</strong><span class="mudo">{m.descricao}</span></span></label>
-          {#if m.id === 'ondeCacar' && flags.ondeCacar && existente && !extPokeIdle}<AutoHunt perfilId={existente.id} />{/if}
+          {#if m.id === 'ondeCacar' && flags.ondeCacar && !extPokeIdle}
+            {#if existente}<AutoHunt perfilId={existente.id} />{:else}<AutoHunt perfilId={rascunho.id} onrascunho={acumularAutoHunt} />{/if}
+          {/if}
         {/each}
         <label>{$t('modulos.intervalo')}
           <input type="number" min="150" step="50" bind:value={intervalo} disabled={!flags.autoCaptura} /></label>

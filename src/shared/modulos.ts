@@ -19,6 +19,11 @@ export type FlagsModulos = Record<ModuloPokeIdle, boolean>
 
 /** Jogo do catálogo que recebe os módulos. */
 export const JOGO_POKEIDLE = 'pokeidle'
+
+/** O catálogo com o PokeIdle primeiro (é o jogo padrão de um perfil novo); os outros mantêm a ordem. */
+export function jogosNaOrdem<T extends { id: string }>(jogos: T[]): T[] {
+  return [...jogos.filter((j) => j.id === JOGO_POKEIDLE), ...jogos.filter((j) => j.id !== JOGO_POKEIDLE)]
+}
 /** Nome do manifesto da extensão original: ligada no perfil, o Hub não injeta os módulos (ela já faz isso). */
 export const NOME_EXTENSAO_POKEIDLE = 'PokeIdle Hub'
 /** O chrome.runtime.id que os scripts dos módulos veem (content_script.js só confere se existe). */

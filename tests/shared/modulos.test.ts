@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { MODULOS_POKEIDLE, flagsDoPerfil, flagsEfetivas, planoDeMudanca, type ModuloPokeIdle } from '../../src/shared/modulos'
+import { MODULOS_POKEIDLE, jogosNaOrdem, flagsDoPerfil, flagsEfetivas, planoDeMudanca, type ModuloPokeIdle } from '../../src/shared/modulos'
 import type { ExtensaoInfo, Profile } from '../../src/shared/types'
 
 const nenhum = () => Object.fromEntries(MODULOS_POKEIDLE.map((m) => [m.id, false])) as Record<ModuloPokeIdle, boolean>
@@ -79,5 +79,20 @@ describe('flagsDoPerfil', () => {
   })
   it('outro jogo: nenhum módulo', () => {
     expect(Object.values(flagsDoPerfil(perfil({ gameId: 'oneidlepiece', modulos: { rate: true } }), ext)).some(Boolean)).toBe(false)
+  })
+})
+
+describe('jogosNaOrdem (PokeIdle é o jogo padrão)', () => {
+  const j = (id: string) => ({ id, nome: id })
+  it('põe o PokeIdle primeiro e mantém a ordem dos outros', () => {
+    expect(jogosNaOrdem([j('oneidlepiece'), j('pokeidle'), j('zeta')]).map((x) => x.id)).toEqual(['pokeidle', 'oneidlepiece', 'zeta'])
+  })
+  it('sem PokeIdle no catálogo, devolve a mesma ordem', () => {
+    expect(jogosNaOrdem([j('b'), j('a')]).map((x) => x.id)).toEqual(['b', 'a'])
+  })
+  it('não muta a lista recebida', () => {
+    const l = [j('oneidlepiece'), j('pokeidle')]
+    jogosNaOrdem(l)
+    expect(l.map((x) => x.id)).toEqual(['oneidlepiece', 'pokeidle'])
   })
 })
