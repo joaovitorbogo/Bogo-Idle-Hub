@@ -4,7 +4,7 @@
   import { dados, jogos } from '../lib/stores'
   import { onDestroy } from 'svelte'
   import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
-  import { acaoPerfil, ouvir, removerPerfil, salvarConta, salvarPerfil, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { acaoPerfil, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, twitchLogin, twitchLoginCancelar } from '../lib/api'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
 
@@ -40,7 +40,12 @@
   onDestroy(() => {
     clearInterval(relogio); parar()
     if (login && rascunho.twitchId) void twitchLoginCancelar(rascunho.twitchId).catch(() => {})
+    // Contas criadas nesta sessão e não usadas pelo perfil salvo viram órfãs: remove.
+    for (const cid of criadas) if (!salvo || cid !== rascunho.twitchId) void removerConta(cid).catch(() => {})
   })
+  let criadas: string[] = []
+  let salvo = false
+  let criando = $state(false)
   const contaTwitch = $derived($dados?.contas.find((c) => c.id === rascunho.twitchId))
   async function conectarTwitch() {
     if (!rascunho.twitchId) return
@@ -54,7 +59,9 @@
   async function novaContaTwitch() {
     const c = { id: crypto.randomUUID(), plataforma: 'twitch' as const, usuario: $t('twitch.nova_nome'),
       partition: `persist:twitch-${crypto.randomUUID()}`, canais: [], regras: [] }
-    try { await salvarConta(c); rascunho.twitchId = c.id } catch (e) { erro = (e as Error).message }
+    if (criando) return
+    criando = true
+    try { await salvarConta(c); criadas.push(c.id); rascunho.twitchId = c.id } catch (e) { erro = (e as Error).message } finally { criando = false }
   }
   async function copiar() {
     try { await navigator.clipboard.writeText(login?.userCode ?? ''); copiado = true; setTimeout(() => { copiado = false }, 1500) } catch { /* sem permissão de área de transferência */ }
@@ -72,7 +79,7 @@
       ? { ...atual, apelido: editado.apelido, cor: editado.cor, ligado: editado.ligado, twitchId: editado.twitchId, kickId: editado.kickId,
           vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras }
       : editado
-    try { await salvarPerfil(final); onfechar() } catch (e) { erro = (e as Error).message }
+    try { await salvarPerfil(final); salvo = true; onfechar() } catch (e) { erro = (e as Error).message }
   }
   async function remover() {
     if (!confirmando) { confirmando = true; return }
@@ -104,7 +111,7 @@
             {#each contas(plat) as c (c.id)}<option value={c.id}>{c.usuario}</option>{/each}
           </select>
           {#if plat === 'twitch'}
-            <button type="button" onclick={novaContaTwitch}>{$t('editor.nova_conta')}</button>
+            <button type="button" disabled={criando} onclick={novaContaTwitch}>{$t('editor.nova_conta')}</button>
           {:else}
             <button type="button" disabled title={$t('em_breve')}>{$t('editor.nova_conta')}</button>
           {/if}

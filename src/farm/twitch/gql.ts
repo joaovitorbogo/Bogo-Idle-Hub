@@ -6,6 +6,7 @@ export class ErroAuth extends Error { constructor(m = 'Token da Twitch recusado'
 export class ErroRateLimit extends Error { constructor(m = 'Twitch limitou as requisições (429)') { super(m); this.name = 'ErroRateLimit' } }
 
 const CACHE_VERSAO_MS = 3_600_000
+const RETRY_VERSAO_MS = 300_000
 
 /** Cliente GQL no mesmo formato do post_gql_request do TCPMv2. */
 export class TwitchGql {
@@ -13,6 +14,7 @@ export class TwitchGql {
   private readonly agora: () => number
   private versao = CLIENT_VERSION_PADRAO
   private versaoEm = -Infinity
+  private versaoTtl = CACHE_VERSAO_MS
 
   constructor(
     private readonly http: Http,
@@ -25,11 +27,12 @@ export class TwitchGql {
 
   /** Lê window.__twilightBuildID da home (cache de 1 h); falha → versão anterior/padrão. */
   async versaoCliente(): Promise<string> {
-    if (this.agora() - this.versaoEm < CACHE_VERSAO_MS) return this.versao
+    if (this.agora() - this.versaoEm < this.versaoTtl) return this.versao
+    this.versaoTtl = RETRY_VERSAO_MS
     try {
       const r = await this.http.request({ method: 'GET', url: URL_SITE })
-      const m = r.status === 200 ? /window\.__twilightBuildID\s*=\s*"([0-9A-Fa-f-]+)"/.exec(r.text) : null
-      if (m) this.versao = m[1]
+      const m = r.status === 200 ? /window\.__twilightBuildID\s*=\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"/.exec(r.text) : null
+      if (m) { this.versao = m[1]; this.versaoTtl = CACHE_VERSAO_MS }
     } catch { /* mantém a versão atual */ }
     this.versaoEm = this.agora()
     return this.versao
@@ -44,6 +47,7 @@ export class TwitchGql {
     const r = await this.http.request({
       method: 'POST', url: GQL_URL, body: JSON.stringify(json),
       headers: {
+        'Content-Type': 'application/json',
         Authorization: `OAuth ${this.sessao.token}`,
         'Client-Id': CLIENT_ID_TV,
         'Client-Session-Id': this.sessaoId,

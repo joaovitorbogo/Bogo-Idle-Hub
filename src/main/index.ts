@@ -150,11 +150,13 @@ function iniciar(): App {
       enviar(IPC.twitchCodigo, { tipo: 'codigo', contaId: m.contaId, userCode: m.userCode, verificationUri: m.verificationUri, expiraEm: m.expiraEm })
     } else if (m.t === 'twitch:ok') {
       fecharAtivacao(m.contaId)
-      vault?.set(`twitch:${m.contaId}`, { token: m.token, deviceId: m.deviceId, userId: m.userId })
       const c = store.dados.contas.find((x) => x.id === m.contaId)
-      if (c) store.salvarConta({ ...c, usuario: m.usuario, userId: m.userId }) // 'mudou' reenvia a config ao farm
-      else enviarConfig()
-      enviar(IPC.twitchCodigo, { tipo: 'ok', contaId: m.contaId, usuario: m.usuario })
+      if (!vault) enviar(IPC.twitchCodigo, { tipo: 'falhou', contaId: m.contaId, erro: 'Cofre indisponível' })
+      else if (c) {
+        vault.set(`twitch:${m.contaId}`, { token: m.token, deviceId: m.deviceId, userId: m.userId })
+        store.salvarConta({ ...c, usuario: m.usuario, userId: m.userId }) // 'mudou' reenvia a config ao farm
+        enviar(IPC.twitchCodigo, { tipo: 'ok', contaId: m.contaId, usuario: m.usuario })
+      } // conta removida durante o login: não grava segredo órfão
     } else if (m.t === 'twitch:falhou') {
       fecharAtivacao(m.contaId)
       enviar(IPC.twitchCodigo, { tipo: 'falhou', contaId: m.contaId, erro: m.erro })

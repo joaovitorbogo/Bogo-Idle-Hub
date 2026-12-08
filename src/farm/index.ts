@@ -17,7 +17,9 @@ async function loginTwitch(contaId: string): Promise<void> {
     const token = await loginDeviceCode(httpFetch, deviceId, {
       codigo: (userCode, verificationUri, expiraEm) => emitir({ t: 'twitch:codigo', contaId, userCode, verificationUri, expiraEm })
     }, relogioReal, ac.signal)
+    if (ac.signal.aborted) return
     const u = await usuarioDoToken(httpFetch, token)
+    if (ac.signal.aborted) return
     emitir({ t: 'twitch:ok', contaId, token, deviceId, userId: u.userId, usuario: u.login })
   } catch (e) {
     if (!ac.signal.aborted) emitir({ t: 'twitch:falhou', contaId, erro: (e as Error).message })

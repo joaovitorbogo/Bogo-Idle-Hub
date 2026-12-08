@@ -41,7 +41,12 @@ export async function loginDeviceCode(
     await relogio.esperar(d.interval * 1000, sinal)
     if (sinal?.aborted) throw new Error('Login cancelado')
     if (relogio.agora() >= expiraEm) throw new Error('Código expirou')
-    const t = await http.request({ method: 'POST', url: 'https://id.twitch.tv/oauth2/token', headers, body: corpo })
+    let t: Awaited<ReturnType<Http['request']>>
+    try { t = await http.request({ method: 'POST', url: 'https://id.twitch.tv/oauth2/token', headers, body: corpo }) } catch {
+      if (sinal?.aborted) throw new Error('Login cancelado')
+      continue // timeout/rede: segue tentando até expirar
+    }
+    if (sinal?.aborted) throw new Error('Login cancelado')
     if (t.status === 200) {
       const token = (JSON.parse(t.text) as { access_token?: string }).access_token
       if (token) return token
