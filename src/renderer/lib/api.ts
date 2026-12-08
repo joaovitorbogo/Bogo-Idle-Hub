@@ -1,12 +1,15 @@
 // Funções tipadas finas sobre window.hub.
 import { IPC, type AreaViews, type FiltroRecentes, type PedidoAcaoPerfil } from '../../shared/ipc'
-import type { Configuracoes, EventoHub, Game, HubData, Profile, StreamAccount } from '../../shared/types'
+import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, Profile, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 
 export const hub = (): HubApi => window.hub
 
 export const dados = (): Promise<HubData> => hub().invoke(IPC.dados)
 export const jogos = (): Promise<Game[]> => hub().invoke(IPC.jogos)
+export const estadosAtuais = (): Promise<Record<string, EstadoConta>> => hub().invoke(IPC.estadosAtuais)
+export const estadosStreamAtuais = (): Promise<Record<string, { estado: EstadoStream; canais: CanalStatus[] }>> => hub().invoke(IPC.estadosStreamAtuais)
+export const ligadoDesdeAtual = (): Promise<Record<string, number>> => hub().invoke(IPC.ligadoDesde)
 export const salvarPerfil = (p: Profile): Promise<void> => hub().invoke(IPC.salvarPerfil, p)
 export const removerPerfil = (id: string): Promise<void> => hub().invoke(IPC.removerPerfil, id)
 export const salvarConta = (c: StreamAccount): Promise<void> => hub().invoke(IPC.salvarConta, c)

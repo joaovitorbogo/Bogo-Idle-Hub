@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Configuracoes } from '../../shared/types'
+  import { get } from 'svelte/store'
   import { dados } from '../lib/stores'
   import { salvarConfig } from '../lib/api'
   import { t } from '../lib/i18n'
@@ -8,8 +9,22 @@
   let { onfechar }: { onfechar: () => void } = $props()
 
   const cfg: Configuracoes = $state(structuredClone($state.snapshot($dados!.config)))
-  // Cada mudança é gravada na hora (o main devolve os dados novos).
-  const gravar = () => void salvarConfig($state.snapshot(cfg) as Configuracoes).catch((e) => console.error(e))
+  // Cada mudança é gravada na hora, aplicada sobre a config MAIS RECENTE da store (modo/foco podem ter mudado
+  // enquanto o modal estava aberto); só os campos editados aqui entram.
+  function gravar() {
+    const q = Math.max(1, Math.round(Number(cfg.notificacoes.quedasPorHora)) || 1)
+    cfg.notificacoes.quedasPorHora = q
+    const atual = get(dados)?.config
+    if (!atual) return
+    const novo: Configuracoes = {
+      ...atual,
+      idioma: cfg.idioma,
+      iniciarComWindows: cfg.iniciarComWindows,
+      fecharParaBandeja: cfg.fecharParaBandeja,
+      notificacoes: { ...atual.notificacoes, windows: cfg.notificacoes.windows, som: cfg.notificacoes.som, quedasPorHora: q }
+    }
+    void salvarConfig(novo).catch((e) => console.error(e))
+  }
   const soon = () => $t('em_breve')
 </script>
 

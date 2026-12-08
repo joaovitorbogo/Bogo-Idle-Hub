@@ -30,6 +30,7 @@ app.setName('Bogo-Idle-Hub')
 if (SMOKE || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 
 let janela: BaseWindow | null = null
+let limiteSmoke: ReturnType<typeof setTimeout> | undefined
 
 interface App {
   janela: BaseWindow
@@ -97,7 +98,7 @@ function iniciar(): App {
   const gvm = new GameViewManager(j, store, catalogo, log)
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   const governor = new PerfGovernor(gvm)
-  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor })
+  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog })
 
   log.on('evento', (e) => enviar(IPC.evento, e))
   governor.on('perf', (a) => enviar(IPC.perf, a))
@@ -152,8 +153,16 @@ function semearDemo(store: ProfileStore, log: EventLog, catalogo: Game[]): void 
 /** --screenshot=<arquivo>: 5 s depois de carregar, salva o PNG do painel e sai. */
 function capturarTela(a: App, arquivo: string): void {
   const salvar = () => setTimeout(() => {
-    a.painel.webContents.capturePage().then((img) => {
+    a.painel.webContents.capturePage().then(async (img) => {
       writeFileSync(arquivo, img.toPNG())
+      // O capturePage do painel não inclui as views nativas dos jogos: salva cada uma à parte, com os bounds.
+      for (const id of a.gvm.ids()) {
+        const v = a.gvm.view(id)
+        if (!v || v.webContents.isDestroyed()) continue
+        console.log(`VIEW ${id} bounds ${JSON.stringify(v.getBounds())} visivel ${a.janela.contentView.children.includes(v)}`)
+        const vi = await v.webContents.capturePage()
+        writeFileSync(arquivo.replace(/\.png$/i, '') + `-view-${id.slice(0, 6)}.png`, vi.toPNG())
+      }
       console.log(`SCREENSHOT OK (${arquivo})`)
       app.exit(0)
     }).catch((e: Error) => { console.error(`SCREENSHOT FALHOU: ${e.message}`); app.exit(1) })
@@ -165,7 +174,6 @@ function capturarTela(a: App, arquivo: string): void {
  *  preload do jogo e cofre, imprime SMOKE OK e sai 0; qualquer falha ou 20 s → sai 1. */
 async function smoke(a: App): Promise<void> {
   const falhar = (motivo: string) => { console.error(`SMOKE FALHOU: ${motivo}`); app.exit(1) }
-  const limite = setTimeout(() => falhar('tempo esgotado (20 s)'), SMOKE_TIMEOUT_MS)
   try {
     const carregou = (wc: Electron.WebContents) => new Promise<void>((ok, erro) => {
       if (!wc.isLoading() && wc.getURL()) return ok()
@@ -195,11 +203,11 @@ async function smoke(a: App): Promise<void> {
     releitura.carregar()
     if (releitura.get<{ ok: number }>('smoke:teste')?.ok !== 42) throw new Error('cofre não releu o valor gravado')
 
-    clearTimeout(limite)
+    clearTimeout(limiteSmoke)
     console.log(`SMOKE OK (userData ${dirDados()}, jogos no catálogo: ${a.catalogo.map((g) => g.id).join(', ')})`)
     app.exit(0)
   } catch (e) {
-    clearTimeout(limite)
+    clearTimeout(limiteSmoke)
     falhar((e as Error).message)
   }
 }
@@ -216,9 +224,11 @@ if (!app.requestSingleInstanceLock()) {
     }
   })
   void app.whenReady().then(() => {
+    // O limite do smoke vale desde antes da inicialização: init que falha ou trava sai 1, não pendura.
+    if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); app.exit(1) }, SMOKE_TIMEOUT_MS)
     const a = iniciar()
     if (SMOKE) void smoke(a)
     else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)
-  })
+  }).catch((e) => { console.error(e); app.exit(1) })
   app.on('window-all-closed', () => app.quit())
 }

@@ -11,6 +11,9 @@ export const IPC = {
   acaoPerfil: 'hub:acaoPerfil',    // invoke {perfilId, acao: 'recarregar'|'ligar'|'desligar'|'devtools'|'abrirVinculo'|'abrirAba', arg?}
   estados: 'hub:estados',          // evento → Record<perfilId, EstadoConta>
   estadosStream: 'hub:estadosStream', // evento → Record<contaId, {estado: EstadoStream; canais: CanalStatus[]}>
+  estadosAtuais: 'hub:estadosAtuais',             // invoke → Record<perfilId, EstadoConta> (estado inicial/F5)
+  estadosStreamAtuais: 'hub:estadosStreamAtuais', // invoke → Record<contaId, {estado, canais}> ({} até a Task 10)
+  ligadoDesde: 'hub:ligadoDesde',  // invoke → Record<perfilId, number> (ms epoch em que o perfil foi ligado); o main também envia neste canal quando muda
   evento: 'hub:evento',            // evento → EventoHub
   recentes: 'hub:recentes', resumo: 'hub:resumo',
   perf: 'hub:perf',                // evento → { total: {ramMB, cpu}, porPerfil: Record<perfilId,{ramMB,cpu}> }

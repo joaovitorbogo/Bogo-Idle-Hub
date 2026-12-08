@@ -25,8 +25,9 @@
   )
 </script>
 
-<article style:--cor={perfil.cor} class:desligada={est === 'desligada'}>
-  <button class="corpo" onclick={() => focar(perfil.id)}>
+<div class="cartao" role="button" tabindex="0" style:--cor={perfil.cor} class:desligada={est === 'desligada'}
+  onclick={() => focar(perfil.id)}
+  onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); focar(perfil.id) } }}>
     <header>
       <span class="dot" style:background={corEstadoConta[est]}></span>
       <strong>{perfil.apelido}</strong>
@@ -36,7 +37,7 @@
 
     <div class="metricas">
       <span>{desde ? $t('perfil.ligado', { tempo: duracao(agora - desde) }) : $t('perfil.desligado')}</span>
-      <span class:alerta={quedas > 0}>{$t('perfil.quedas', { n: quedas })}</span>
+      <span class:alerta={quedas > 0}>{$t(quedas === 1 ? 'perfil.queda_um' : 'perfil.quedas', { n: quedas })}</span>
       <span>{uso ? `${uso.ramMB} MB · ${uso.cpu}%` : '—'}</span>
     </div>
 
@@ -64,14 +65,13 @@
         <div class="ev mudo">{$t('perfil.sem_eventos')}</div>
       {/each}
     </div>
-  </button>
-</article>
+</div>
 
 <style>
-  article { background: var(--painel); border: 1px solid var(--borda); border-top: 3px solid var(--cor); border-radius: 8px; min-width: 0; }
-  article:hover { border-color: var(--borda2); border-top-color: var(--cor); }
-  article.desligada { opacity: 0.65; }
-  .corpo { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 12px; background: none; border: none; color: var(--texto); text-align: left; }
+  .cartao { display: flex; flex-direction: column; gap: 10px; padding: 12px; color: var(--texto); cursor: pointer; background: var(--painel); border: 1px solid var(--borda); border-top: 3px solid var(--cor); border-radius: 8px; min-width: 0; }
+  .cartao:hover { border-color: var(--borda2); border-top-color: var(--cor); }
+  .cartao.desligada { opacity: 0.65; }
+  .cartao:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
   header { display: flex; align-items: center; gap: 8px; }
   header strong { font-size: 14px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }

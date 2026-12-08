@@ -19,7 +19,7 @@ export const modo = writable<ModoVisual>('painel')
 export const focoId = writable<string | undefined>(undefined)
 /** Perfil destacado na Grade (clique na barra lateral): ganha som e fps cheio. */
 export const destaqueId = writable<string | undefined>(undefined)
-/** Quando o painel (renderer) viu cada perfil ficar ligado; base de "ligada há X". */
+/** Quando o main ligou cada perfil (ms epoch); fonte de "ligada há X" (sobrevive ao reload do painel). */
 export const ligadoDesde = writable<Record<string, number>>({})
 
 /** Modais: 'novo' | id do perfil | undefined. */
@@ -44,28 +44,15 @@ function aplicarDados(d: HubData): void {
   idioma.set(d.config.idioma)
 }
 
-/** Carrega o estado inicial e assina os eventos do main. Devolve a função que cancela tudo. */
+/** Assina os eventos do main PRIMEIRO e só então busca o estado inicial (dados, estados, "ligada desde"…):
+ *  um evento emitido durante o carregamento não se perde, e o painel recarregado (F5) já nasce com o estado atual.
+ *  Devolve a função que cancela tudo. */
 export async function iniciarStores(): Promise<() => void> {
-  const [d, j, ev] = await Promise.all([api.dados(), api.jogos(), api.recentes({ limite: MAX_EVENTOS })])
-  aplicarDados(d)
-  jogos.set(j)
-  eventos.set(ev)
-  modo.set(d.config.modo)
-  focoId.set(d.config.focoPerfilId)
-  atualizarResumo()
-
   const cancelar = [
     api.ouvir(IPC.dados, (novo: HubData) => aplicarDados(novo)),
-    api.ouvir(IPC.estados, (e: Record<string, EstadoConta>) => {
-      estados.set(e)
-      ligadoDesde.update((antes) => {
-        const agora = Date.now()
-        const depois: Record<string, number> = {}
-        for (const [id, est] of Object.entries(e)) if (est !== 'desligada') depois[id] = antes[id] ?? agora
-        return depois
-      })
-    }),
+    api.ouvir(IPC.estados, (e: Record<string, EstadoConta>) => estados.set(e)),
     api.ouvir(IPC.estadosStream, (e: EstadosStream) => estadosStream.set(e)),
+    api.ouvir(IPC.ligadoDesde, (e: Record<string, number>) => ligadoDesde.set(e)),
     api.ouvir(IPC.evento, (e: EventoHub) => {
       eventos.update((l) => [e, ...l].slice(0, MAX_EVENTOS))
       atualizarResumo()
@@ -73,7 +60,26 @@ export async function iniciarStores(): Promise<() => void> {
     api.ouvir(IPC.perf, (a: AmostraPerf) => perf.set(a))
   ]
   const timer = setInterval(atualizarResumo, 30_000)
-  return () => { cancelar.forEach((f) => f()); clearInterval(timer) }
+  const parar = () => { cancelar.forEach((f) => f()); clearInterval(timer) }
+  try {
+    const [d, j, ev, est, estStream, desde] = await Promise.all([
+      api.dados(), api.jogos(), api.recentes({ limite: MAX_EVENTOS }),
+      api.estadosAtuais(), api.estadosStreamAtuais(), api.ligadoDesdeAtual()
+    ])
+    aplicarDados(d)
+    jogos.set(j)
+    eventos.set(ev)
+    estados.set(est)
+    estadosStream.set(estStream)
+    ligadoDesde.set(desde)
+    modo.set(d.config.modo)
+    focoId.set(d.config.focoPerfilId)
+    atualizarResumo()
+  } catch (e) {
+    parar()
+    throw e
+  }
+  return parar
 }
 
 /** Grava modo/foco na configuração (sem esperar a resposta). */

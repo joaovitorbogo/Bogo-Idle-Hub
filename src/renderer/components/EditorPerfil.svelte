@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Profile } from '../../shared/types'
+  import { get } from 'svelte/store'
   import { dados, jogos } from '../lib/stores'
   import { acaoPerfil, removerPerfil, salvarPerfil } from '../lib/api'
   import { t } from '../lib/i18n'
@@ -24,7 +25,15 @@
     if (!rascunho.apelido.trim()) { erro = $t('editor.apelido_obrigatorio'); return }
     rascunho.apelido = rascunho.apelido.trim()
     rascunho.abasExtras = rascunho.abasExtras.filter((a) => a.url.trim())
-    try { await salvarPerfil($state.snapshot(rascunho) as Profile); onfechar() } catch (e) { erro = (e as Error).message }
+    const editado = $state.snapshot(rascunho) as Profile
+    // Existente: aplica só os campos editados sobre o perfil MAIS RECENTE da store (não sobre o instantâneo da abertura).
+    const atual = novo ? undefined : get(dados)?.perfis.find((p) => p.id === editado.id)
+    if (!novo && !atual) { erro = $t('editor.removido'); return }
+    const final: Profile = atual
+      ? { ...atual, apelido: editado.apelido, cor: editado.cor, ligado: editado.ligado, twitchId: editado.twitchId, kickId: editado.kickId,
+          vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras }
+      : editado
+    try { await salvarPerfil(final); onfechar() } catch (e) { erro = (e as Error).message }
   }
   async function remover() {
     if (!confirmando) { confirmando = true; return }

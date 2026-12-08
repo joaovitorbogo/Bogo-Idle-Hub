@@ -40,6 +40,8 @@ interface Monitor {
 export class Watchdog {
   private readonly monitores = new Map<string, Monitor>()
   private timerTick?: ReturnType<typeof setInterval>
+  /** Quando cada perfil ligado (monitor anexado) foi ligado; fonte de "ligada há X" no painel. */
+  private readonly desde = new Map<string, number>()
 
   constructor(
     private readonly gvm: GameViewManager,
@@ -75,8 +77,13 @@ export class Watchdog {
     return r
   }
 
+  ligadoDesde(): Record<string, number> {
+    return Object.fromEntries(this.desde)
+  }
+
   emitirEstados(): void {
     this.enviar(IPC.estados, this.estados())
+    this.enviar(IPC.ligadoDesde, this.ligadoDesde())
   }
 
   private anexar(perfilId: string, wc: WebContents, game: Game): void {
@@ -87,6 +94,7 @@ export class Watchdog {
       desligar: [], timersLogin: [], jaCarregouJogo: false, falhouNav: false, noLogin: false
     }
     this.monitores.set(perfilId, m)
+    this.desde.set(perfilId, this.relogio.agora())
 
     const ouvir = <A extends unknown[]>(ev: string, fn: (...a: A) => void) => {
       const f = fn as (...a: unknown[]) => void
@@ -130,6 +138,7 @@ export class Watchdog {
     const m = this.monitores.get(perfilId)
     if (!m) return
     this.monitores.delete(perfilId)
+    this.desde.delete(perfilId)
     for (const f of m.desligar) f()
     if (m.timerRecarga) clearTimeout(m.timerRecarga)
     for (const t of m.timersLogin) clearTimeout(t)

@@ -8,6 +8,8 @@
 
   const ligadas = $derived(Object.values($estados).filter((e) => e !== 'desligada').length)
   const total = $derived($dados?.perfis.length ?? 0)
+  // Aproximação no painel: soma de (agora − ligadoDesde) dos perfis ligados agora (o main só guarda o instante em que
+  // cada um foi ligado, não o histórico do dia). Perfis desligados e religados no mesmo dia contam só desde a última vez.
   const tempo = $derived(Object.values($ligadoDesde).reduce((s, desde) => s + (agora - desde), 0))
   const itens = $derived([
     { rot: 'resumo.ligadas', val: `${ligadas}/${total}` },

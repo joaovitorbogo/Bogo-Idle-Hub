@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import type { ModoVisual } from '../shared/types'
   import type { Ret } from '../shared/ipc'
   import { dados, perf, modo, focoId, destaqueId, editor, historicoAberto, configAberta, iniciarStores, mudarModo } from './lib/stores'
@@ -14,7 +14,7 @@
   import Configuracoes from './components/Configuracoes.svelte'
 
   let pronto = $state(false)
-  let area = $state<{ modo: ModoVisual; ret: Ret } | undefined>()
+  let area = $state.raw<{ modo: ModoVisual; ret: Ret } | undefined>()
 
   onMount(() => {
     let parar: (() => void) | undefined
@@ -39,7 +39,20 @@
         hoverId: modoEfetivo === 'grade' ? $destaqueId : undefined,
         focoId: modoEfetivo === 'foco' ? focoEfetivo : undefined
       })
+    } else {
+      // Modo novo ainda sem medida: esconde as views (retângulo zero) em vez de deixar o layout do modo anterior.
+      enviarAreaViews({ modo: 'painel', area: { x: 0, y: 0, width: 0, height: 0 } })
     }
+  })
+
+  // Ao fechar um modal a área é medida de novo (a medida em cache pode estar velha): esquece a medida e remonta o modo,
+  // cuja action medirArea mede e informa na hora. Até lá o main recebe o retângulo zero.
+  let remedir = $state(0)
+  let modalAntes = false
+  $effect(() => {
+    const aberto = modalAberto
+    if (modalAntes && !aberto) untrack(() => { area = undefined; remedir += 1 })
+    modalAntes = aberto
   })
 
   const medido = (m: ModoVisual) => (ret: Ret) => { area = { modo: m, ret } }
@@ -64,9 +77,11 @@
         <button onclick={() => configAberta.set(true)}>⚙ {$t('topo.config')}</button>
       </header>
       <main>
-        {#if $modo === 'painel'}<ModoPainel />
-        {:else if $modo === 'grade'}<ModoGrade onarea={medido('grade')} />
-        {:else}<ModoFoco onarea={medido('foco')} />{/if}
+        {#key remedir}
+          {#if $modo === 'painel'}<ModoPainel />
+          {:else if $modo === 'grade'}<ModoGrade onarea={medido('grade')} />
+          {:else}<ModoFoco onarea={medido('foco')} />{/if}
+        {/key}
       </main>
     </div>
   </div>
