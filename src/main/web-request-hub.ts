@@ -15,11 +15,13 @@ function regexDe(padrao: string): RegExp {
   let resto = padrao
   if (resto.startsWith('*://')) { esquema = 'https?://'; resto = resto.slice(4) }
   // `*` no host (até a primeira `/`) não atravessa `/`; no caminho vale qualquer trecho.
-  const barra = resto.indexOf('/')
+  const esq = resto.indexOf('://')
+  const ini = esq === -1 ? 0 : esq + 3
+  const barra = resto.indexOf('/', ini)
   const host = barra === -1 ? resto : resto.slice(0, barra)
   const caminho = barra === -1 ? '' : resto.slice(barra)
   const esc = (t: string, curinga: string) =>
-    t.split('*').map((p) => p.replace(/[.+?^${}()|[]\/]/g, '\$&')).join(curinga)
+    t.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\/]/g, '\\$&')).join(curinga)
   const corpo = esc(host, '[^/]*') + esc(caminho, '.*')
   re = new RegExp(`^${esquema}${corpo}$`)
   cacheRegex.set(padrao, re)
