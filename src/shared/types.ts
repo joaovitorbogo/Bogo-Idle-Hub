@@ -1,0 +1,137 @@
+export type Plataforma = 'twitch' | 'kick'
+
+export interface Game {
+  id: string
+  nome: string
+  url: string
+  icone: string
+  heartbeat?: { urlPattern: string; maxSilencioMin: number }
+  urlVinculo?: { twitch?: string; kick?: string }
+  login?: { email: string; senha: string; botao: string } // seletores CSS
+}
+
+export interface AbaExtra { titulo: string; url: string }
+
+export interface Profile {
+  id: string
+  gameId: string
+  apelido: string
+  cor: string
+  partition: string // "persist:game-<uuid>"
+  twitchId?: string
+  kickId?: string
+  extensoes: string[]
+  abasExtras: AbaExtra[]
+  vinculoConfirmado: { twitch: boolean; kick: boolean }
+  autoRelogin: boolean
+  ligado: boolean
+}
+
+export interface CanalFarm { slug: string; ativo: boolean }
+
+export interface RegraTroca {
+  id: string
+  canal: string
+  rewardId: string
+  rewardTitulo: string
+  modo: 'sempre' | 'manter_reserva'
+  reserva?: number
+  maxPorDia?: number
+  ativa: boolean
+}
+
+export interface StreamAccount {
+  id: string
+  plataforma: Plataforma
+  usuario: string
+  userId?: string
+  partition: string // "persist:twitch-<uuid>" | "persist:kick-<uuid>"
+  canais: CanalFarm[] // ordem = prioridade
+  regras: RegraTroca[]
+}
+
+export type EstadoConta = 'desligada' | 'conectada' | 'sem_conexao' | 'recarregando' | 'voltou_sozinha' | 'precisa_atencao'
+export type EstadoStream = 'parado' | 'farmando' | 'sem_live' | 'relogar' | 'precisa_atencao'
+
+export type TipoEvento =
+  | 'conectada' | 'caiu' | 'recarregou' | 'voltou' | 'precisa_atencao'
+  | 'pontos' | 'bonus' | 'raid' | 'troca_ok' | 'troca_falhou' | 'troca_pulada'
+  | 'relogar' | 'ext' | 'info' | 'erro'
+
+export interface EventoHub {
+  ts: number
+  tipo: TipoEvento
+  texto: string
+  perfilId?: string
+  contaId?: string
+  canal?: string
+  valor?: number
+}
+
+export interface Recompensa {
+  id: string
+  titulo: string
+  custo: number
+  ativa: boolean
+  pausada: boolean
+  emEstoque: boolean
+  cooldownAte?: number // epoch ms
+  maxPorStream?: number
+  maxPorUsuarioPorStream?: number
+  resgatadasNoStream?: number
+  resgatadasPorMimNoStream?: number
+  pedeTexto: boolean
+}
+
+export interface CanalStatus { slug: string; aoVivo: boolean; assistindo: boolean; saldo?: number }
+
+export type ModoVisual = 'grade' | 'foco' | 'painel'
+
+export interface RegrasNotificacao {
+  windows: boolean
+  som: boolean
+  discordWebhook?: string
+  telegram?: { botToken: string; chatId: string }
+  tipos: Partial<Record<TipoEvento, boolean>>
+  quedasPorHora: number // avisa quando uma conta cai >= N vezes em 1 h
+}
+
+export interface Configuracoes {
+  modo: ModoVisual
+  focoPerfilId?: string
+  iniciarComWindows: boolean
+  fecharParaBandeja: boolean
+  idioma: 'pt-BR' | 'en'
+  notificacoes: RegrasNotificacao
+}
+
+export interface ExtensaoInfo { id: string; nome: string; versao: string; pasta: string }
+
+export interface HubData {
+  versao: 1
+  perfis: Profile[]
+  contas: StreamAccount[]
+  extensoes: ExtensaoInfo[]
+  config: Configuracoes
+}
+
+export interface MoldeTroca {
+  plataforma: Plataforma
+  method: string
+  url: string
+  headers: Record<string, string>
+  body: string // com marcadores {{rewardId}} {{cost}} {{transactionId}} {{channelId}} {{title}}
+}
+
+export const CONFIG_PADRAO: Configuracoes = {
+  modo: 'painel',
+  iniciarComWindows: false,
+  fecharParaBandeja: true,
+  idioma: 'pt-BR',
+  notificacoes: {
+    windows: true,
+    som: false,
+    tipos: { precisa_atencao: true, relogar: true, troca_falhou: true },
+    quedasPorHora: 3
+  }
+}
