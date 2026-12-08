@@ -1,0 +1,683 @@
+import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, session } from 'electron'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { IPC } from '../shared/ipc'
+import type { Game, EstadoStream, CanalStatus, MoldeTroca, Recompensa } from '../shared/types'
+import type { ContaFarm } from '../shared/farm-protocol'
+import { FarmHost } from './farm/farm-host'
+import { arqPerfis, arqVault, dirDados, dirEventos, dirExtensoes, dirModulos, raizModulosPokeIdle } from './paths'
+import { ProfileStore } from './store/profile-store'
+import { Vault, cifraSafeStorage } from './store/vault'
+import { EventLog } from './store/event-log'
+import { carregarCatalogo } from './games/catalog'
+import { GameViewManager } from './views/game-view-manager'
+import { Watchdog } from './watchdog/watchdog'
+import { PerfGovernor } from './perf/perf-governor'
+import { registrarHandlers } from './ipc-handlers'
+import { KickBridge } from './kick/kick-bridge'
+import { ModoAprender, exigeIntegridade } from './redeem/aprender'
+import { PaginaTwitch } from './redeem/pagina-twitch'
+import { limparConta } from './limpeza-conta'
+import { fecharVaiParaBandeja } from './fechar-janela'
+import { ExtensionHost } from './extensions/extension-host'
+import { prepararSmokeExt, smokeExt } from './smoke-ext'
+import { prepararSmokeModulos, smokeModulos, urlVotoSmoke } from './smoke-modulos'
+import { smokeCockpit } from './smoke-cockpit'
+import { StoreModulos } from './modulos/store-modulos'
+import { ModulosHost } from './modulos/modulos-host'
+import { Cockpit } from './modulos/cockpit'
+import { ServicoVoto } from './modulos/voto'
+import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
+import { FiltroNotificacao } from './notify/regras'
+import { Notifier, type Canal } from './notify/notifier'
+import { dadosParaPainel, montarCanais, migrarSegredosNotificacao } from './notify/segredos'
+import { relogioReal } from '../shared/relogio'
+import type { ResultadoTeste } from '../shared/ipc'
+
+const aqui = dirname(fileURLToPath(import.meta.url))
+const SMOKE = process.argv.includes('--smoke')
+const SMOKE_TIMEOUT_MS = 20_000
+const SMOKE_EXT = process.argv.includes('--smoke-ext')
+const SMOKE_EXT_TIMEOUT_MS = 90_000
+const SMOKE_MODULOS = process.argv.includes('--smoke-modulos')
+const SMOKE_MODULOS_TIMEOUT_MS = 60_000
+const SMOKE_COCKPIT = process.argv.includes('--smoke-cockpit')
+const SMOKE_COCKPIT_TIMEOUT_MS = 60_000
+const DEMO = process.argv.includes('--demo')
+/** Iniciado pelo Windows no login: a janela começa escondida (só a bandeja). */
+const MINIMIZADO = process.argv.includes('--minimizado')
+const ARG_SCREENSHOT = process.argv.find((a) => a.startsWith('--screenshot='))?.slice('--screenshot='.length)
+const ARG_MODO = process.argv.find((a) => a.startsWith('--modo='))?.slice('--modo='.length)
+const SCREENSHOT_ESPERA_MS = 5000
+/** Limite total do --screenshot (painel que nunca carrega não pode pendurar o processo). */
+const SCREENSHOT_TIMEOUT_MS = 60_000
+/** --bench=<segundos>: liga todos os perfis, mede CPU/RAM nos 3 modos e grava bench-<data>.json. */
+const ARG_BENCH = process.argv.find((a) => a.startsWith('--bench='))?.slice('--bench='.length)
+const BENCH_SEGUNDOS = ARG_BENCH !== undefined ? Number(ARG_BENCH) : undefined
+const BENCH = BENCH_SEGUNDOS !== undefined && Number.isFinite(BENCH_SEGUNDOS) && BENCH_SEGUNDOS > 0
+/** Opcional: roda o bench num userData à parte (ex.: perfis de teste), sem tocar nos dados reais. */
+const ARG_BENCH_DADOS = process.argv.find((a) => a.startsWith('--bench-dados='))?.slice('--bench-dados='.length)
+/** Pasta do bench-<data>.json (o scripts/bench.mjs passa a raiz do projeto). */
+const ARG_BENCH_SAIDA = process.argv.find((a) => a.startsWith('--bench-saida='))?.slice('--bench-saida='.length)
+/** Auto-update só no app instalado e nunca nos modos de teste. */
+const SEM_UPDATE = SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH
+
+app.setName('Bogo-Idle-Hub')
+// O smoke roda num userData temporário e isolado: nunca toca nos dados reais
+// (e o lock de instância única, que é por userData, não briga com a app aberta).
+// --smoke-ext, --smoke-modulos, --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
+// --bench: userData temporário por padrão; dados reais só com --bench-dados=<pasta> explícito.
+if (BENCH && ARG_BENCH_DADOS) app.setPath('userData', ARG_BENCH_DADOS)
+if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || ARG_SCREENSHOT || DEMO || (BENCH && !ARG_BENCH_DADOS)) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
+// Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
+// imprime e sai 1.
+if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH || ARG_SCREENSHOT) {
+  const rotulo = ARG_SCREENSHOT ? 'SCREENSHOT FALHOU' : SMOKE ? 'SMOKE FALHOU' : SMOKE_EXT ? 'EXT FALHOU' : SMOKE_MODULOS ? 'MODULOS FALHOU' : SMOKE_COCKPIT ? 'COCKPIT FALHOU' : 'BENCH FALHOU'
+  const morrer = (tipo: string) => (e: unknown) => {
+    console.error(`${rotulo}: ${tipo}: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
+    sairJa(1)
+  }
+  process.on('uncaughtException', morrer('exceção não tratada'))
+  process.on('unhandledRejection', morrer('promessa rejeitada sem tratamento'))
+}
+
+let janela: BaseWindow | null = null
+let limiteSmoke: ReturnType<typeof setTimeout> | undefined
+/** true a partir do app.quit(): aí fechar a janela é para valer (senão vai para a bandeja). */
+let saindo = false
+let bandejaAtual: BandejaHub | null = null
+let farmAtual: FarmHost | null = null
+/** app.exit não emite before-quit/closed: destrói a bandeja antes, para o ícone não ficar órfão na área de notificação. */
+function sairJa(codigo: number): void {
+  if (bandejaAtual && !bandejaAtual.isDestroyed()) bandejaAtual.destroy()
+  try { farmAtual?.parar() } catch { /* já parado */ } // senão o utilityProcess do farm fica órfão
+  app.exit(codigo)
+}
+app.on('before-quit', () => { saindo = true })
+
+/** Registra/remove a app no início do Windows. Só instalada: em dev o executável seria o electron.exe puro. */
+function aplicarAutostart(ligado: boolean): void {
+  if (!app.isPackaged) return
+  try { app.setLoginItemSettings({ openAtLogin: ligado, args: ['--minimizado'] }) } catch (e) { console.warn('Não foi possível ajustar o início com o Windows:', (e as Error).message) }
+}
+
+interface App {
+  janela: BaseWindow
+  painel: WebContentsView
+  store: ProfileStore
+  vault: Vault | null
+  log: EventLog
+  catalogo: Game[]
+  gvm: GameViewManager
+  ext: ExtensionHost
+  modulos: ModulosHost
+  cockpit: Cockpit
+  voto: ServicoVoto
+  storeModulos: StoreModulos
+  governor: PerfGovernor
+  farm: FarmHost
+  farmPronto: Promise<void>
+  bandeja: BandejaHub | null
+}
+
+function iniciar(): App {
+  mkdirSync(dirDados(), { recursive: true })
+
+  const store = new ProfileStore(arqPerfis())
+  store.carregar()
+
+  let vault: Vault | null = null
+  try {
+    vault = new Vault(arqVault(), cifraSafeStorage())
+    vault.carregar()
+  } catch (e) {
+    // Sem cifragem do sistema não há cofre; o resto da app funciona (sem auto-relogin).
+    console.error('Cofre indisponível:', (e as Error).message)
+    vault = null
+  }
+  // Instalações antigas guardavam webhook/token em profiles.json: move para o cofre.
+  if (vault) migrarSegredosNotificacao(store, vault)
+
+  const log = new EventLog(dirEventos())
+  try { log.limparAntigos(30) } catch (e) { console.warn('Não foi possível apagar eventos antigos:', (e as Error).message) }
+
+  const catalogo = carregarCatalogo(app.isPackaged ? join(process.resourcesPath, 'games') : join(app.getAppPath(), 'games'))
+  if (SMOKE) {
+    catalogo.push({ id: 'smoke', nome: 'Smoke', url: 'data:text/html,<title>smoke</title><p>ok</p>', icone: '' })
+  }
+
+  if (SMOKE_EXT) catalogo.push(prepararSmokeExt(join(dirDados(), 'smoke-ext')))
+  if (SMOKE_MODULOS || SMOKE_COCKPIT) prepararSmokeModulos(catalogo)
+
+  if (DEMO) semearDemo(store, log, catalogo)
+
+  const j = new BaseWindow({
+    width: 1280, height: 800, minWidth: 800, minHeight: 500,
+    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !SMOKE_MODULOS && !SMOKE_COCKPIT && !BENCH && !MINIMIZADO
+  })
+  janela = j
+
+  // Painel por baixo, ocupando a janela inteira; as views de jogo ficam por cima,
+  // nos retângulos que o painel informa via IPC.areaViews.
+  const painel = new WebContentsView({
+    webPreferences: { preload: join(aqui, '../preload/hub.cjs'), contextIsolation: true, sandbox: true }
+  })
+  j.contentView.addChildView(painel)
+  const ajustarPainel = () => {
+    const { width, height } = j.getContentBounds()
+    painel.setBounds({ x: 0, y: 0, width, height })
+  }
+  ajustarPainel()
+  j.on('resize', ajustarPainel)
+  // Em dev o electron-vite expõe a URL do servidor; em produção carrega o arquivo gerado.
+  if (process.env.ELECTRON_RENDERER_URL) void painel.webContents.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void painel.webContents.loadFile(join(aqui, '../renderer/index.html'))
+
+  const enviar = (canal: string, dados: unknown) => {
+    if (!painel.webContents.isDestroyed()) painel.webContents.send(canal, dados)
+  }
+
+  // Extensões MV3: carregadas na sessão do perfil antes do primeiro loadURL da view.
+  const ext = new ExtensionHost(store, dirExtensoes())
+  ext.on('erro', (perfilId: string, texto: string) => log.registrar({ tipo: 'erro', texto, perfilId }))
+  const gvm = new GameViewManager(j, store, catalogo, log, (perfil, wc) => ext.aplicar(perfil, wc, j))
+  gvm.on('destruida', (perfilId: string) => ext.soltar(perfilId))
+  // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
+  const storeModulos = new StoreModulos(dirModulos())
+  const modulos = new ModulosHost({ store, gvm, modulos: storeModulos, raiz: raizModulosPokeIdle(),
+    urlAceita: SMOKE_MODULOS || SMOKE_COCKPIT ? (u) => u.startsWith('data:') : undefined })
+  const cockpit = new Cockpit(modulos, { store, raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/cockpit.cjs'), mostrar: !(SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH),
+    pastaDownloads: SMOKE_COCKPIT ? () => dirDados() : undefined })
+  // Voto automático no IdleHub: nos modos de fumaça a janela de voto nunca aparece.
+  const voto = new ServicoVoto({ store, modulos: storeModulos, registrarAcao: (a, f) => modulos.registrarAcao(a, f), log,
+    raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/idlehub.cjs'),
+    suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
+    urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined })
+  const watchdog = new Watchdog(gvm, store, log, vault, enviar)
+  const governor = new PerfGovernor(gvm)
+  // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
+  const farm = new FarmHost(join(aqui, 'farm.js'))
+  farmAtual = farm
+  const estadosStream: Record<string, { estado: EstadoStream; canais: CanalStatus[] }> = {}
+  let marcarPronto: () => void = () => {}
+  const farmPronto = new Promise<void>((ok) => { marcarPronto = ok })
+  const montarContas = (): ContaFarm[] => store.dados.contas.map((c) => {
+    const podeTrocar = store.dados.perfis.some((p) =>
+      p.ligado && (c.plataforma === 'twitch' ? p.twitchId : p.kickId) === c.id && p.vinculoConfirmado[c.plataforma])
+    return {
+      id: c.id, plataforma: c.plataforma, usuario: c.usuario, canais: c.canais, regras: c.regras, podeTrocar,
+      twitch: c.plataforma === 'twitch' ? vault?.get<{ token: string; deviceId: string; userId: string }>(`twitch:${c.id}`) : undefined,
+      kick: c.plataforma === 'kick' && c.userId ? { userId: c.userId } : undefined,
+      molde: vault?.get<MoldeTroca>(`molde:${c.id}`),
+      trocasHoje: log.trocasHoje(c.id)
+    }
+  })
+  // Janela de ativação (twitch.tv/activate) na partition da conta, sem preload.
+  const ativacoes = new Map<string, BrowserWindow>()
+  const fecharAtivacao = (contaId: string) => {
+    const w = ativacoes.get(contaId); ativacoes.delete(contaId)
+    if (w && !w.isDestroyed()) w.close()
+  }
+  const abrirAtivacao = (contaId: string) => {
+    const conta = store.dados.contas.find((c) => c.id === contaId)
+    if (!conta) return
+    fecharAtivacao(contaId)
+    const w = new BrowserWindow({
+      width: 500, height: 700, title: 'Ativar Twitch', autoHideMenuBar: true,
+      webPreferences: { partition: conta.partition, contextIsolation: true, sandbox: true, nodeIntegration: false }
+    })
+    ativacoes.set(contaId, w)
+    w.on('closed', () => { if (ativacoes.get(contaId) === w) ativacoes.delete(contaId) })
+    void w.loadURL('https://www.twitch.tv/activate')
+  }
+  const enviarConfig = () => farm.enviar({ t: 'config', contas: montarContas() })
+  // Kick: REST dentro da sessão Chromium da conta; a janela de login/"Resolver" reenvia a config ao fechar
+  // (o farm acorda a conta que estava em relogar/precisa_atencao).
+  const kick = new KickBridge(store)
+  kick.on('fechou', (contaId: string) => { enviarConfig(); enviar(IPC.kickFechou, { contaId }) })
+  // Troca automática: página oculta da Twitch (molde com Client-Integrity), modo aprender e pedidos ao farm
+  // que o painel espera (lista de recompensas, diagnóstico).
+  const paginaTwitch = new PaginaTwitch()
+  const aprender = new ModoAprender()
+  const pedidosRecompensas = new Map<string, ((r: Recompensa[]) => void)[]>()
+  const pedidosDiagnostico = new Map<string, ((r: { ok: boolean; detalhe: string }) => void)[]>()
+  const esperarFarm = <T>(mapa: Map<string, ((r: T) => void)[]>, chave: string, ms: number, vazio: T, pedir: () => void): Promise<T> =>
+    new Promise<T>((ok) => {
+      const fila = mapa.get(chave) ?? []
+      let feito = false
+      const cb = (r: T) => { if (feito) return; feito = true; clearTimeout(t); ok(r) }
+      const t = setTimeout(() => {
+        const f = mapa.get(chave); const i = f?.indexOf(cb) ?? -1
+        if (f && i >= 0) f.splice(i, 1)
+        cb(vazio)
+      }, ms)
+      fila.push(cb)
+      mapa.set(chave, fila)
+      pedir()
+    })
+  const responderFarm = <T>(mapa: Map<string, ((r: T) => void)[]>, chave: string, r: T) => {
+    const f = mapa.get(chave); mapa.delete(chave)
+    for (const cb of f ?? []) cb(r)
+  }
+  // Notificações: Windows (se ligado), Discord (se webhook) e Telegram (se token + chat). As regras vêm da config atual.
+  // Nas fumaças/demo nada é enviado (nem toast na tela do usuário).
+  const semAvisos = SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH
+  const canaisNomeados = (): { nome: ResultadoTeste['canal']; canal: Canal }[] => {
+    return montarCanais(store.dados.config.notificacoes, vault)
+  }
+  const filtroNotif = new FiltroNotificacao(store.dados.config.notificacoes, () => relogioReal.agora())
+  const notifier = new Notifier(filtroNotif, () => canaisNomeados().map((c) => c.canal))
+  const apelidoDe = (id?: string) => store.dados.perfis.find((p) => p.id === id)?.apelido
+  const avisar = (texto: string, perfilId: string) => {
+    if (semAvisos) return
+    void notifier.aoEvento({ ts: relogioReal.agora(), tipo: 'ext', texto, perfilId }, apelidoDe(perfilId))
+  }
+  const testarNotificacao = async (): Promise<ResultadoTeste[]> =>
+    Promise.all(canaisNomeados().map(async ({ nome, canal }): Promise<ResultadoTeste> => {
+      try { await canal.enviar('Bogo-Idle-Hub', 'Aviso de teste: as notificações estão funcionando.'); return { canal: nome, ok: true } }
+      catch (e) { return { canal: nome, ok: false, erro: (e as Error).message } }
+    }))
+  // Respostas da ponte só valem para o processo do farm que pediu (reqId recomeça quando ele reinicia).
+  let geracaoFarm = 0
+  // Farm caiu: nada está farmando; limpa o "farmando" velho da UI.
+  farm.on('caiu', () => {
+    geracaoFarm++
+    for (const id of Object.keys(estadosStream)) {
+      estadosStream[id] = { estado: 'parado', canais: estadosStream[id].canais.map((c) => ({ ...c, assistindo: false })) }
+    }
+    enviar(IPC.estadosStream, { ...estadosStream })
+    atualizarTooltip()
+  })
+  farm.on('mensagem', (m) => {
+    if (m.t === 'pronto') {
+      console.log('farm pronto'); marcarPronto()
+      // O host reenvia a última config (com a contagem de trocas do dia de antes da queda): manda a atual por cima.
+      enviarConfig()
+    }
+    else if (m.t === 'evento') log.registrar(m.evento)
+    else if (m.t === 'twitch:codigo') {
+      abrirAtivacao(m.contaId)
+      enviar(IPC.twitchCodigo, { tipo: 'codigo', contaId: m.contaId, userCode: m.userCode, verificationUri: m.verificationUri, expiraEm: m.expiraEm })
+    } else if (m.t === 'twitch:ok') {
+      fecharAtivacao(m.contaId)
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      if (!vault) enviar(IPC.twitchCodigo, { tipo: 'falhou', contaId: m.contaId, erro: 'Cofre indisponível' })
+      else if (c) {
+        vault.set(`twitch:${m.contaId}`, { token: m.token, deviceId: m.deviceId, userId: m.userId })
+        store.salvarConta({ ...c, usuario: m.usuario, userId: m.userId }) // 'mudou' reenvia a config ao farm
+        enviar(IPC.twitchCodigo, { tipo: 'ok', contaId: m.contaId, usuario: m.usuario })
+      } // conta removida durante o login: não grava segredo órfão
+    } else if (m.t === 'twitch:falhou') {
+      fecharAtivacao(m.contaId)
+      enviar(IPC.twitchCodigo, { tipo: 'falhou', contaId: m.contaId, erro: m.erro })
+    } else if (m.t === 'estado') {
+      estadosStream[m.contaId] = { estado: m.estado, canais: m.canais }
+      enviar(IPC.estadosStream, { ...estadosStream })
+      atualizarTooltip()
+    } else if (m.t === 'recompensas') {
+      responderFarm(pedidosRecompensas, `${m.contaId}|${m.canal}`, m.recompensas)
+    } else if (m.t === 'diagnostico:resultado') {
+      responderFarm(pedidosDiagnostico, m.contaId, { ok: m.ok, detalhe: m.detalhe })
+    } else if (m.t === 'precisa_molde') {
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      const nome = c ? `${c.plataforma === 'twitch' ? 'Twitch' : 'Kick'} ${c.usuario}` : 'conta'
+      log.registrar({ tipo: 'precisa_atencao', texto: `Ensine a troca uma vez (${nome}): a troca automática não funcionou (${m.motivo}). Use "Ensinar a troca" no diagnóstico.`, contaId: m.contaId })
+    } else if (m.t === 'regra:desativar') {
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      if (c && c.regras.some((r) => r.id === m.regraId && r.ativa)) {
+        store.salvarConta({ ...c, regras: c.regras.map((r) => (r.id === m.regraId ? { ...r, ativa: false } : r)) })
+      }
+    } else if (m.t === 'twitch:pagina') {
+      const g = geracaoFarm
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      const r = c ? paginaTwitch.executar(c, m.canal, { method: m.method, url: m.url, headers: m.headers, body: m.body })
+        : Promise.resolve({ ok: false, status: 0, corpo: '', erro: 'conta não encontrada' } as { ok: boolean; status: number; corpo: string; erro?: string; nota?: string })
+      void r.then((x) => {
+        if (g !== geracaoFarm) return
+        farm.enviar({ t: 'twitch:pagina:resposta', reqId: m.reqId, ok: x.ok, status: x.status, corpo: x.corpo,
+          ...(x.erro !== undefined ? { erro: x.erro } : {}), ...(x.nota !== undefined ? { nota: x.nota } : {}) })
+      })
+    } else if (m.t === 'kick:requisicao') {
+      const g = geracaoFarm
+      void kick.executar(m.contaId, { method: m.method, url: m.url, headers: m.headers, body: m.body }).then((r) => {
+        if (g !== geracaoFarm) return
+        farm.enviar({ t: 'kick:resposta', reqId: m.reqId, ok: r.ok, status: r.status, corpo: r.corpo, ...(r.erro !== undefined ? { erro: r.erro } : {}) })
+      }).catch((e) => {
+        if (g !== geracaoFarm) return
+        farm.enviar({ t: 'kick:resposta', reqId: m.reqId, ok: false, status: 0, corpo: '', erro: String((e as Error)?.message ?? e) })
+      })
+    }
+  })
+  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog, estadosStream: () => estadosStream,
+    twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
+    twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
+    kickLogin: (contaId) => { kick.abrirLogin(contaId) },
+    contaRemovida: (c) => limparConta(c, {
+      apagarSegredo: (k) => { if (vault?.get(k) !== undefined) vault.apagar(k) },
+      fecharAtivacao, cancelarLogin: (id) => farm.enviar({ t: 'twitch:login:cancelar', contaId: id }),
+      cancelarAprender: (id) => aprender.cancelar(id), fecharPaginaTwitch: (id) => paginaTwitch.fechar(id),
+      descartarKick: (x) => { void kick.descartar(x) },
+      limparSessao: (p) => { void session.fromPartition(p).clearStorageData().catch(() => {}) },
+      esquecerEstado: (id) => {
+        delete estadosStream[id]
+        enviar(IPC.estadosStream, { ...estadosStream })
+        atualizarTooltip()
+      }
+    }),
+    recompensas: (contaId, canal) => esperarFarm<Recompensa[]>(pedidosRecompensas, `${contaId}|${canal}`, 30_000, [],
+      () => farm.enviar({ t: 'recompensas:listar', contaId, canal })),
+    diagnostico: (p) => esperarFarm(pedidosDiagnostico, p.contaId, 120_000, { ok: false, detalhe: 'O farm não respondeu em 2 min.' },
+      () => farm.enviar({ t: 'diagnostico:trocar', contaId: p.contaId, canal: p.canal, rewardId: p.rewardId })),
+    aprender: (c, p) => {
+      if (!vault) throw new Error('Cofre indisponível: o molde não teria onde ficar')
+      aprender.iniciar(c, { canal: p.canal, rewardId: p.rewardId, cost: p.custo, title: p.titulo }, (molde) => {
+        if (!store.dados.contas.some((x) => x.id === c.id)) return // conta removida durante o aprender: nada de molde órfão
+        vault.set(`molde:${c.id}`, molde)
+        enviarConfig()
+        log.registrar({ tipo: 'info', texto: `Troca aprendida para ${c.usuario}${exigeIntegridade(molde) ? ' (com Client-Integrity: a troca roda numa página oculta da Twitch)' : ''}`, contaId: c.id })
+        enviar(IPC.aprendeu, { contaId: c.id, ok: true, integridade: exigeIntegridade(molde) })
+      }, (capturou) => { if (!capturou) enviar(IPC.aprendeu, { contaId: c.id, ok: false }) })
+    },
+    molde: (contaId, acao) => {
+      const m = vault?.get<MoldeTroca>(`molde:${contaId}`)
+      if (acao === 'apagar') {
+        if (m) { vault!.apagar(`molde:${contaId}`); enviarConfig() }
+        return { tem: false }
+      }
+      if (!m) return { tem: false }
+      let host = ''
+      try { host = new URL(m.url).host } catch { /* molde estranho */ }
+      return { tem: true, metodo: m.method, host, integridade: exigeIntegridade(m) }
+    },
+    ext,
+    escolherExtensao: async (zip) => {
+      const r = await dialog.showOpenDialog(j, zip
+        ? { title: 'Instalar extensão (.zip)', properties: ['openFile'], filters: [{ name: 'Extensão compactada', extensions: ['zip'] }] }
+        : { title: 'Instalar extensão (pasta com manifest.json)', properties: ['openDirectory'] })
+      return r.canceled ? undefined : r.filePaths[0]
+    },
+    escolherArquivo: async (modo) => {
+      const filtros = [{ name: 'Bogo-Idle-Hub (JSON)', extensions: ['json'] }]
+      if (modo === 'salvar') {
+        const r = await dialog.showSaveDialog(j, { title: 'Exportar perfis e contas', defaultPath: 'bogo-idle-hub.json', filters: filtros })
+        return r.canceled ? undefined : r.filePath
+      }
+      const r = await dialog.showOpenDialog(j, { title: 'Importar perfis e contas', properties: ['openFile'], filters: filtros })
+      return r.canceled ? undefined : r.filePaths[0]
+    },
+    testarNotificacao,
+    avisar,
+    modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
+    entrarIdlehub: (id) => voto.entrar(id) })
+
+  log.on('evento', (e) => {
+    enviar(IPC.evento, e)
+    // 'ext' (relatos das extensões) só avisa pelo 'alerta' (handler do report); info/conquista não viram notificação.
+    if (!semAvisos && e.tipo !== 'ext') void notifier.aoEvento(e, apelidoDe(e.perfilId))
+  })
+  governor.on('perf', (a) => enviar(IPC.perf, a))
+  // Bandeja: menu, tooltip com contas ligadas e farmando.
+  // Nos modos de fumaça/demo/screenshot nada aparece na tela do usuário: sem bandeja.
+  const bandeja: BandejaHub | null = semAvisos ? null : criarBandeja({
+    janela: j, icone: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', 'tray.png'),
+    // Ao retomar, a config fresca (com as trocas do dia) entra antes: o farm guardou a de antes da pausa.
+    pausarFarm: (pausado) => { if (!pausado) enviarConfig(); farm.enviar({ t: 'pausar', pausado }) },
+    sair: () => app.quit()
+  })
+  const atualizarTooltip = () => bandeja?.atualizarTooltip(
+    store.dados.perfis.filter((p) => p.ligado).length,
+    Object.values(estadosStream).filter((s) => s.estado === 'farmando').length)
+  bandejaAtual = bandeja
+  atualizarTooltip()
+  let autostart = store.dados.config.iniciarComWindows
+  if (!semAvisos) aplicarAutostart(autostart)
+  // Fechar a janela esconde na bandeja (as views continuam vivas); "Sair" e app.quit() fecham de verdade.
+  j.on('close', (ev) => {
+    // Sem bandeja (--demo, --screenshot...) não há como reabrir a janela: fechar sai de verdade.
+    if (!fecharVaiParaBandeja({ saindo, temBandeja: !!bandeja, fecharParaBandeja: store.dados.config.fecharParaBandeja })) return
+    ev.preventDefault()
+    j.hide()
+  })
+  store.on('mudou', (dados) => {
+    filtroNotif.atualizar(dados.config.notificacoes)
+    if (dados.config.iniciarComWindows !== autostart) {
+      autostart = dados.config.iniciarComWindows
+      if (!semAvisos) aplicarAutostart(autostart)
+    }
+    atualizarTooltip()
+    gvm.sincronizar()
+    modulos.sincronizar()
+    ext.atualizarEnergia()
+    governor.reaplicar()
+    watchdog.emitirEstados()
+    enviar(IPC.dados, dadosParaPainel(dados, vault))
+    enviarConfig()
+  })
+  // Painel recarregado (F5/dev) recebe o estado atual de novo.
+  painel.webContents.on('did-finish-load', () => watchdog.emitirEstados())
+
+  gvm.sincronizar()
+  governor.reaplicar()
+  watchdog.iniciar()
+  governor.iniciar()
+  enviarConfig()
+  farm.iniciar()
+
+  j.on('closed', () => {
+    janela = null
+    bandeja?.destroy()
+    watchdog.parar()
+    governor.parar()
+    farm.parar()
+    paginaTwitch.fecharTodas()
+    voto.encerrar()
+    // Views de uma BaseWindow não fecham sozinhas com ela.
+    gvm.destruirTodas()
+    if (!painel.webContents.isDestroyed()) painel.webContents.close()
+    app.quit()
+  })
+
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, voto, storeModulos, governor, farm, farmPronto, bandeja }
+}
+
+/** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
+function semearDemo(store: ProfileStore, log: EventLog, catalogo: Game[]): void {
+  const gameId = catalogo.find((g) => g.id === 'pokeidle')?.id ?? catalogo[0]?.id
+  if (!gameId) return
+  const a = { ...store.novoPerfil(gameId, 'Principal'), cor: '#7c5cff' }
+  const b = { ...store.novoPerfil(gameId, 'Alt Kick'), cor: '#3ddc84' }
+  const conta = store.novaConta('twitch', 'bogo_tv')
+  conta.canais = [{ slug: 'canal_a', ativo: true }]
+  store.salvarConta(conta)
+  store.salvarPerfil({ ...a, twitchId: conta.id })
+  store.salvarPerfil(b)
+  if (ARG_MODO === 'grade' || ARG_MODO === 'foco' || ARG_MODO === 'painel') {
+    store.salvarConfig({ ...store.dados.config, modo: ARG_MODO, focoPerfilId: a.id })
+  }
+  log.registrar({ tipo: 'conectada', texto: 'Conectada', perfilId: a.id })
+  log.registrar({ tipo: 'caiu', texto: 'Sem heartbeat há 10 min', perfilId: a.id })
+  log.registrar({ tipo: 'recarregou', texto: 'Recarregada pelo watchdog', perfilId: a.id })
+  log.registrar({ tipo: 'voltou', texto: 'Voltou sozinha', perfilId: a.id })
+  log.registrar({ tipo: 'conectada', texto: 'Conectada', perfilId: b.id })
+}
+
+/** --screenshot=<arquivo>: 5 s depois de carregar, salva o PNG do painel e sai. */
+function capturarTela(a: App, arquivo: string): void {
+  const salvar = () => setTimeout(() => {
+    a.painel.webContents.capturePage().then(async (img) => {
+      writeFileSync(arquivo, img.toPNG())
+      // O capturePage do painel não inclui as views nativas dos jogos: salva cada uma à parte, com os bounds.
+      for (const id of a.gvm.ids()) {
+        const v = a.gvm.view(id)
+        if (!v || v.webContents.isDestroyed()) continue
+        console.log(`VIEW ${id} bounds ${JSON.stringify(v.getBounds())} visivel ${a.janela.contentView.children.includes(v)}`)
+        const vi = await v.webContents.capturePage()
+        writeFileSync(arquivo.replace(/\.png$/i, '') + `-view-${id.slice(0, 6)}.png`, vi.toPNG())
+      }
+      console.log(`SCREENSHOT OK (${arquivo})`)
+      sairJa(0)
+    }).catch((e: Error) => { console.error(`SCREENSHOT FALHOU: ${e.message}`); sairJa(1) })
+  }, SCREENSHOT_ESPERA_MS)
+  if (a.painel.webContents.isLoading()) a.painel.webContents.once('did-finish-load', salvar); else salvar()
+}
+
+/** Checa atualização 30 s depois do boot e a cada 6 h. Só no app instalado e fora dos modos de teste. */
+function iniciarAutoUpdate(): void {
+  if (!app.isPackaged || SEM_UPDATE) return
+  // electron-updater é CommonJS: import dinâmico (nunca estático, senão um erro de carga escapa dos tratadores).
+  const checar = () => {
+    void import('electron-updater')
+      .then((m) => {
+        const upd = (m as unknown as { autoUpdater?: typeof import('electron-updater').autoUpdater; default?: { autoUpdater: typeof import('electron-updater').autoUpdater } })
+        const au = upd.autoUpdater ?? upd.default?.autoUpdater
+        return au?.checkForUpdatesAndNotify()
+      })
+      .catch((e: Error) => console.warn('Falha ao checar atualização:', e.message))
+  }
+  setTimeout(checar, 30_000)
+  setInterval(checar, 6 * 60 * 60 * 1000)
+}
+
+interface Medida { ramMB: number[]; cpu: number[] }
+const media = (v: number[]) => (v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : 0)
+const pico = (v: number[]) => (v.length ? Math.round(Math.max(...v) * 10) / 10 : 0)
+
+/** --bench=<s>: liga todos os perfis, alterna painel/foco/grade (1/3 do tempo cada), amostra CPU/RAM
+ *  e grava bench-<data>.json no diretório atual. Sai 0 ao terminar, 1 em qualquer falha. */
+async function bench(a: App, segundos: number): Promise<void> {
+  // Sem --bench-dados o userData é temporário e vazio: semeia 2 perfis de teste (descartados com a pasta).
+  if (!ARG_BENCH_DADOS && a.store.dados.perfis.length === 0) {
+    const gameId = a.catalogo.find((g) => g.id === 'pokeidle')?.id ?? a.catalogo[0]?.id
+    if (gameId) for (const n of ['Bench A', 'Bench B']) a.store.salvarPerfil(a.store.novoPerfil(gameId, n))
+  }
+  const perfis = a.store.dados.perfis
+  if (perfis.length === 0) throw new Error('nenhum perfil para medir')
+  // Liga só em memória (nada de salvarPerfil: o 'ligado' real do usuário nunca é gravado) e restaura ao sair.
+  const antes = perfis.map((p) => [p, p.ligado] as const)
+  for (const p of perfis) p.ligado = true
+  a.gvm.sincronizar()
+  const modos = ['painel', 'foco', 'grade'] as const
+  const terco = (segundos * 1000) / 3
+  const intervalo = Math.min(10_000, Math.max(200, terco / 3))
+  const medidas: Record<string, Medida> = Object.fromEntries(modos.map((m) => [m, { ramMB: [], cpu: [] }]))
+  const area = () => { const { width, height } = a.janela.getContentBounds(); return { x: 0, y: 0, width, height } }
+  const foco = a.gvm.ids()[0]
+  let atual = -1
+  const inicio = Date.now()
+  await new Promise<void>((ok) => {
+    const passo = () => {
+      const i = Math.min(2, Math.floor((Date.now() - inicio) / terco))
+      if (i !== atual) { atual = i; a.governor.aplicar(modos[i], area(), { focoId: foco }) }
+      const am = a.governor.amostrar()
+      medidas[modos[i]].ramMB.push(am.total.ramMB)
+      medidas[modos[i]].cpu.push(am.total.cpu)
+      if (Date.now() - inicio >= segundos * 1000) { clearInterval(t); ok() }
+    }
+    const t = setInterval(passo, intervalo)
+    passo()
+  })
+  const resultado = {
+    data: new Date().toISOString(), segundos, perfis: perfis.length,
+    modos: Object.fromEntries(modos.map((m) => [m, {
+      amostras: medidas[m].ramMB.length,
+      ramMediaMB: media(medidas[m].ramMB), ramPicoMB: pico(medidas[m].ramMB),
+      cpuMediaPct: media(medidas[m].cpu), cpuPicoPct: pico(medidas[m].cpu)
+    }]))
+  }
+  for (const [p, l] of antes) p.ligado = l
+  const pastaSaida = ARG_BENCH_SAIDA ?? ARG_BENCH_DADOS ?? process.cwd()
+  const arquivo = join(pastaSaida, `bench-${resultado.data.slice(0, 19).replace(/[:T]/g, '-')}.json`)
+  writeFileSync(arquivo, JSON.stringify(resultado, null, 2))
+  console.log(`BENCH OK ${arquivo}`)
+  console.log(`BENCH_JSON ${JSON.stringify(resultado)}`)
+  sairJa(0)
+}
+
+/** --smoke: perfil temporário numa página local, espera carregar (painel e jogo), confere
+ *  preload do jogo e cofre, imprime SMOKE OK e sai 0; qualquer falha ou 20 s → sai 1. */
+async function smoke(a: App): Promise<void> {
+  const falhar = (motivo: string) => { console.error(`SMOKE FALHOU: ${motivo}`); sairJa(1) }
+  try {
+    const carregou = (wc: Electron.WebContents) => new Promise<void>((ok, erro) => {
+      if (!wc.isLoading() && wc.getURL()) return ok()
+      wc.once('did-finish-load', () => ok())
+      wc.once('did-fail-load', (_e, cod, desc, _u, principal) => { if (principal) erro(new Error(`${desc} (${cod})`)) })
+    })
+
+    const perfil = a.store.novoPerfil('smoke', 'Smoke')
+    a.store.salvarPerfil(perfil) // dispara 'mudou' → sincronizar cria a view
+    const view = a.gvm.view(perfil.id)
+    if (!view) throw new Error('a view do perfil não foi criada')
+    await Promise.all([carregou(view.webContents), carregou(a.painel.webContents)])
+
+    const preload = await view.webContents.executeJavaScript(
+      'typeof window.idleHub + "/" + (window.idleHub && window.idleHub.versao) + "/" + typeof window.__bogoSetFps')
+    if (preload !== 'object/1/function') throw new Error(`preload do jogo não rodou: ${preload}`)
+
+    // Grade: a view entra na janela e recebe fps; a amostra de CPU/RAM acha o processo dela.
+    a.governor.aplicar('grade', { x: 0, y: 0, width: 800, height: 600 }, {})
+    if (!a.janela.contentView.children.includes(view)) throw new Error('a view não entrou na janela no modo grade')
+    const amostra = a.governor.amostrar()
+    if (!amostra.porPerfil[perfil.id] || amostra.total.ramMB <= 0) throw new Error('amostra de CPU/RAM vazia')
+
+    if (!a.vault) throw new Error('cofre indisponível (safeStorage)')
+    a.vault.set('smoke:teste', { ok: 42 })
+    const releitura = new Vault(arqVault(), cifraSafeStorage())
+    releitura.carregar()
+    if (releitura.get<{ ok: number }>('smoke:teste')?.ok !== 42) throw new Error('cofre não releu o valor gravado')
+
+    if (a.bandeja) throw new Error('a bandeja não deveria existir no smoke')
+    await a.farmPronto // o limite de 20 s do smoke cobre a espera
+
+    clearTimeout(limiteSmoke)
+    console.log(`SMOKE OK (userData ${dirDados()}, jogos no catálogo: ${a.catalogo.map((g) => g.id).join(', ')})`)
+    sairJa(0)
+  } catch (e) {
+    clearTimeout(limiteSmoke)
+    falhar((e as Error).message)
+  }
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  // Segunda instância: foca a janela já aberta.
+  app.on('second-instance', () => {
+    if (janela) {
+      mostrarJanela(janela)
+    }
+  })
+  void app.whenReady().then(() => {
+    // O limite do smoke vale desde antes da inicialização: init que falha ou trava sai 1, não pendura.
+    if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); sairJa(1) }, SMOKE_TIMEOUT_MS)
+    if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); sairJa(1) }, SMOKE_EXT_TIMEOUT_MS)
+    if (SMOKE_MODULOS) limiteSmoke = setTimeout(() => { console.error('MODULOS FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_MODULOS_TIMEOUT_MS)
+    if (SMOKE_COCKPIT) limiteSmoke = setTimeout(() => { console.error('COCKPIT FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_COCKPIT_TIMEOUT_MS)
+    const a = iniciar()
+    iniciarAutoUpdate()
+    if (SMOKE) void smoke(a)
+    else if (SMOKE_EXT) {
+      void smokeExt(a, join(dirDados(), 'smoke-ext'))
+        .then((r) => { clearTimeout(limiteSmoke); console.log(`EXT OK (${r})`); sairJa(0) })
+        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); sairJa(1) })
+    }
+    else if (SMOKE_MODULOS) {
+      void smokeModulos({ store: a.store, gvm: a.gvm, modulos: a.modulos, voto: a.voto, storeModulos: a.storeModulos, dirModulos: dirModulos() })
+        .then((r) => { clearTimeout(limiteSmoke); console.log(`MODULOS OK (${r})`); sairJa(0) })
+        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`MODULOS FALHOU: ${e.message}`); sairJa(1) })
+    }
+    else if (SMOKE_COCKPIT) {
+      void smokeCockpit({ store: a.store, gvm: a.gvm, modulos: a.modulos, storeModulos: a.storeModulos, cockpit: a.cockpit, dirDownloads: dirDados() })
+        .then((r) => { clearTimeout(limiteSmoke); console.log(`COCKPIT OK (${r})`); sairJa(0) })
+        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`COCKPIT FALHOU: ${e.message}`); sairJa(1) })
+    }
+    else if (BENCH) void bench(a, BENCH_SEGUNDOS!).catch((e: Error) => { console.error(`BENCH FALHOU: ${e.message}`); sairJa(1) })
+    else if (ARG_SCREENSHOT) {
+      limiteSmoke = setTimeout(() => { console.error('SCREENSHOT FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SCREENSHOT_TIMEOUT_MS)
+      capturarTela(a, ARG_SCREENSHOT)
+    }
+  }).catch((e) => { console.error(e); sairJa(1) })
+  app.on('window-all-closed', () => app.quit())
+}

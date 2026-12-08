@@ -1976,3 +1976,97 @@ describe('lerManifesto', () => {
 - **Cobertura do spec:** §1 metas → Tasks 8/19 (bench); §4 arquitetura → 8/10; §5 perfis/login/vínculo/export → 3/9/11/15/18; §6.1 → 11–14; §6.2 → 15; §6.3 + modo aprender → 16; §6.4 erros → 14/15/16; §7 watchdog/perf → 5/6/8; §8 extensões → 17; §9 painel/notificações/idiomas → 7/9/18; §10 testes → todas + 19; §11 open source → 1/19.
 - **Tipos consistentes:** `ContaFarm`, `MainParaFarm`, `FarmParaMain` (Task 10) usados em 11–16; `regra:desativar` acrescentado ao `FarmParaMain` na Task 16 (o implementador da Task 16 edita `farm-protocol.ts`). `Recompensa` (Task 2) usada em 14–16. `TwitchPubSub.aoMensagem` precisa ser propriedade pública atribuível (nota na Task 14).
 - **Riscos assumidos:** hash do `RedeemCustomReward` e endpoint de troca da Kick não vêm das referências → validados pelo diagnóstico e cobertos pelo modo aprender (Task 16). WebSocket da Kick pelo Node pode ser recusado → spec prevê transporte trocável; se acontecer no teste manual, abrir tarefa extra para o `webContents` oculto.
+
+
+---
+
+## Adendo (2026-12-08): recursos da `pokeidle-hub` nativos no Hub
+
+Pedido do usuário: tudo o que existe na extensão `../pokeidle-hub` (v1.0.4) passa a ser **nativo** do Bogo-Idle-Hub, com liga/desliga **por conta**, sem instalar a extensão. Ordem de execução: **Tasks 20, 21 e 22 antes da Task 19** (o instalador já sai com os módulos). Inventário completo da extensão (fonte de verdade para detalhes, com arquivo:linha): `.superpowers/sdd/pokeidle-hub-inventario.md` — cada implementador deve lê-lo.
+
+**Decisões de arquitetura (valem para as 3 tasks):**
+- O código da extensão é do próprio usuário. Ele é copiado ("vendorizado") para `modulos/pokeidle-hub/` no repositório, **sem reescrever os motores**; só patches mínimos listados em `modulos/pokeidle-hub/PATCHES.md`. Empacotado como `extraResources` (como `games/`).
+- Um **shim `chrome`** (subconjunto: `storage.local.get/set/remove` com callback **e** Promise, `storage.onChanged`, `runtime.sendMessage`, `runtime.onMessage`, `runtime.getURL`, `runtime.id`, `runtime.lastError`) é exposto pelo preload do jogo no mundo da página e apoiado por IPC num **store por perfil** no main (`modulos/<perfilId>.json` em `%APPDATA%`, sem segredos). Todos os scripts (inclusive os que eram "isolados") rodam no mundo da página com esse shim — o inventário mostra que só usam DOM, `postMessage` e storage.
+- Injeção: no início do preload do jogo, `ipcRenderer.sendSync('modulos:scripts')` devolve a lista ordenada `{ codigo, quando: 'start' | 'idle' }` para o perfil; os `start` são executados com `contextBridge.executeInMainWorld` **antes** de qualquer script do jogo (o hook do WebSocket precisa vir antes do `new WebSocket` do jogo); os `idle` no `DOMContentLoaded`; CSS via `webContents.insertCSS` pelo main no `dom-ready`.
+- Só para perfis cujo `gameId === 'pokeidle'`. Se o perfil também tiver a extensão "PokeIdle Hub" ligada (Task 17), os módulos nativos **não** são injetados e o editor avisa (evita duplicar hooks e compras).
+- Toggles: campo novo `Profile.modulos?: Partial<Record<ModuloPokeIdle, boolean>>`. Módulos com flag "ao vivo" na própria extensão (`enabled`, `hub_potencial`, `hub_passe_auto`, `hub_voto_auto`, `rotom_sniper_enabled`) têm o toggle do Hub gravando essa chave no store do perfil (efeito imediato via `storage.onChanged`). Módulos sem flag (`ondeCacar`, `rate`, `antiThrottle`) controlam a injeção — mudar o toggle recarrega a view da conta.
+
+---
+
+### Task 20: Módulos PokeIdle — base, shim `chrome`, injeção e módulos de página
+
+**Files:**
+- Create: `modulos/pokeidle-hub/**` (cópia de `../pokeidle-hub`: `auto-capture/`, `potencial/`, `rate/`, `voto/`, `content_script.js`, `injected.js`, `items_db.js`, `cockpit.html`, `cockpit.js`, `icons/`, `manifest.json` só como referência; **não** copiar `loja/`), `modulos/pokeidle-hub/PATCHES.md`, `modulos/pokeidle-hub/ORIGEM.md`
+- Create: `src/shared/modulos.ts`, `src/main/modulos/store-modulos.ts`, `src/main/modulos/manifesto.ts`, `src/main/modulos/modulos-host.ts`, `src/preload/chrome-shim.ts`
+- Modify: `src/shared/types.ts` (campo `modulos` no `Profile`), `src/preload/game.ts`, `src/main/index.ts`, `src/main/ipc-handlers.ts`, `src/shared/ipc.ts`, `src/renderer/components/EditorPerfil.svelte` (seção "Módulos PokeIdle")
+- Test: `tests/main/store-modulos.test.ts`, `tests/main/manifesto-modulos.test.ts`, `tests/preload/chrome-shim.test.ts`
+
+**Interfaces:**
+- `src/shared/modulos.ts`:
+  ```ts
+  export type ModuloPokeIdle = 'autoCaptura' | 'ondeCacar' | 'rotomSniper' | 'potencial' | 'rate' | 'passe' | 'voto' | 'antiThrottle'
+  export const MODULOS_POKEIDLE: { id: ModuloPokeIdle; titulo: string; descricao: string; padrao: boolean; chaveAoVivo?: string }[] = [
+    { id: 'autoCaptura', titulo: 'Auto capturar', descricao: 'Clica nos pokémon da lista "Proximidade para Capturar" (e captura pelo WebSocket com a aba oculta).', padrao: false, chaveAoVivo: 'enabled' },
+    { id: 'ondeCacar', titulo: 'Onde caçar? + Auto Hunt', descricao: 'Ranking de hunts por XP/h ou ouro/h, troca automática de hunt, Modo Pokédex e reposição de itens (configuração dentro do jogo).', padrao: true },
+    { id: 'rotomSniper', titulo: 'Rotom Sniper', descricao: 'Compra automática no Mercado da Comunidade por regras; Cockpit com regras, radar, mercado e anúncios.', padrao: false, chaveAoVivo: 'rotom_sniper_enabled' },
+    { id: 'potencial', titulo: 'Potencial da evolução final', descricao: 'Selo com a nota da evolução final nos cards da coleção/depot e mover em massa.', padrao: true, chaveAoVivo: 'hub_potencial' },
+    { id: 'rate', titulo: '/rate e /rate Mercado', descricao: 'Análise de status, golpes e tipos na ficha; comparativo e preço estimado varrendo o mercado.', padrao: true },
+    { id: 'passe', titulo: 'Resgate do Passe de Batalha', descricao: 'Resgata o prêmio do passe quando aparece.', padrao: false, chaveAoVivo: 'hub_passe_auto' },
+    { id: 'voto', titulo: 'Voto automático no IdleHub', descricao: 'Vota no idlehub.io quando o voto estiver disponível (exige login no idlehub.io nesta conta).', padrao: false, chaveAoVivo: 'hub_voto_auto' },
+    { id: 'antiThrottle', titulo: 'Manter ativo em segundo plano', descricao: 'Reforços da extensão (Web Lock, áudio mudo, visibilidade forçada) além do que o Hub já faz.', padrao: true }
+  ]
+  ```
+- `store-modulos.ts`: `class StoreModulos extends EventEmitter { constructor(dir: string); get(perfilId: string, chaves: null | string | string[] | Record<string, unknown>): Record<string, unknown>; set(perfilId: string, itens: Record<string, unknown>): void; remove(perfilId: string, chaves: string | string[]): void; apagarPerfil(perfilId: string): void }` — semântica de `chrome.storage.local.get` (null = tudo; string/array = só essas; objeto = essas com os valores do objeto como padrão); emite `'mudou'` com `(perfilId, changes: Record<string, { oldValue?: unknown; newValue?: unknown }>)` só para chaves cujo valor mudou; grava `dir/<perfilId>.json` com escrita atômica, síncrona (o read-modify-write do content_script não pode perder atualização).
+- `manifesto.ts`: `function scriptsDoPerfil(raiz: string, flags: Partial<Record<ModuloPokeIdle, boolean>>): { arquivo: string; quando: 'start' | 'idle' }[]` e `function cssDoPerfil(raiz, flags): string[]` — ordem e momento exatamente como o `manifest.json` da extensão (tabela "Mapa de execução" do inventário), filtrando por módulo:
+  - base (`hook.js`, `game.js`, `ritmo.js`, `engine.js`, `geo.js`) entra se `autoCaptura` ou `ondeCacar` estiver ligado; `segundo-plano.js` só com `antiThrottle`; `captura-oculta.js` (start) + `auto-capture/content.js` (idle) só com `autoCaptura`; `ui.js` + `auto.js` (start) + `src/ui.css` só com `ondeCacar`; `content_script.js` + `items_db.js` + `injected.js` (start, nessa ordem: ponte, catálogo, motor) só com `rotomSniper`; `potencial/content.js` + `content.css` (idle) com `potencial`; `rate/rate.js` + `rate/mercado.js` + `rate.css` (idle) com `rate`; `voto/jogo.js` (idle) com `voto`; `voto/passe.js` (idle) com `passe`.
+  - Desligar um toggle com `chaveAoVivo` grava a chave como `false` **e** retira a injeção no próximo carregamento.
+- `chrome-shim.ts` (preload; função pura que monta o objeto a partir de um transporte injetável, para testar sem Electron): `criarChromeShim(t: { invoke(canal: string, arg: unknown): Promise<any>; on(canal: string, cb: (v: any) => void): void }, opts: { extensaoId: string }): object` com `storage.local.{get,set,remove}` (callback opcional e devolvem Promise), `storage.onChanged.{addListener,removeListener}` (callback `(changes, 'local')`), `runtime.{id, lastError: undefined, getURL(p) => 'bogo-modulos://' + p, sendMessage(msg, cb?), onMessage.{addListener,removeListener}}` (listeners recebem `(msg, sender, sendResponse)`; `sendResponse` assíncrono quando o listener retorna `true`).
+- Preload `game.ts`: se o main devolver scripts (`sendSync('modulos:scripts')` → `{ scripts: { codigo: string; quando: 'start' | 'idle' }[] } | null`), expõe o shim no mundo da página como `__bogoChrome` **antes** dos scripts, e executa cada script embrulhado em `(function(chrome){ <codigo> })(window.__bogoChrome)` — os `start` via `contextBridge.executeInMainWorld` imediatamente no preload, os `idle` no `DOMContentLoaded`. (Não sobrescrever o `window.chrome` do Chromium.)
+- Patches mínimos (registrar em `PATCHES.md`): `content_script.js` não injeta mais `items_db.js`/`injected.js` por `<script src>` (o Hub injeta); remover o ramo morto `chrome.runtime.getURL('src/rate.js')` de `rate.js`/`mercado.js`. Se algum script usar `chrome` fora do escopo do IIFE (ex.: `window.chrome`), anotar e adaptar.
+- Main `modulos-host.ts`: responde `modulos:scripts` (lê os arquivos uma vez e guarda em memória; só para views de perfis `pokeidle` sem a extensão PokeIdle Hub ligada), `modulos:storage:*` (get/set/remove → `StoreModulos`, descobrindo o perfil pelo `webContents` remetente), repassa `StoreModulos 'mudou'` para a view do perfil (`modulos:storage:mudou`), `insertCSS` no `dom-ready`, `powerSaveBlocker.start('prevent-app-suspension')` enquanto houver ≥ 1 view PokeIdle com módulos (para quando não houver), `runtime.sendMessage` da página → handler por `action` (as ações `OPEN_COCKPIT` e `VOTO_*` ficam para as Tasks 21 e 22: por ora respondem `{ ok: false, erro: 'não implementado' }`). API `enviarParaView(perfilId, msg): Promise<unknown>` (entrega no `runtime.onMessage` da view; usada pela Task 21).
+- UI: no `EditorPerfil`, para perfis PokeIdle, seção "Módulos PokeIdle" com um switch por item de `MODULOS_POKEIDLE` (título + descrição), campo "Intervalo do auto capturar (ms, mín. 150)" na chave `intervalMs`; aviso se a extensão PokeIdle Hub estiver ligada no perfil. Perfil removido → `apagarPerfil`.
+
+- [ ] **Step 1: copiar a extensão para `modulos/pokeidle-hub/`** (sem `loja/`), escrever `ORIGEM.md` (versão 1.0.4, data, origem) e aplicar os patches com `PATCHES.md`.
+- [ ] **Step 2: testes (falham primeiro)** — `tests/main/store-modulos.test.ts` (get com objeto usa padrões; get null/string/array; perfis isolados e persistência; `'mudou'` só com valores diferentes com `oldValue`/`newValue`, inclusive no `remove`; `apagarPerfil`), `tests/main/manifesto-modulos.test.ts` (nada ligado = []; `ondeCacar` = base + ui + auto na ordem do manifest, todos `start`; `autoCaptura` acrescenta `captura-oculta` start e `content.js` idle sem `auto.js`; `rotomSniper` = `content_script.js`, `items_db.js`, `injected.js` em start; `rate`/`potencial`/`passe`/`voto` em idle; todos os arquivos existem), `tests/preload/chrome-shim.test.ts` (get com callback e Promise e padrões; `onChanged` entrega `(changes, 'local')`; `runtime.onMessage` com `sendResponse` assíncrono; `runtime.id` e `getURL`). **A ordem do manifest vence** sobre esta descrição se divergir — anotar no relatório.
+- [ ] **Step 3: implementar** `modulos.ts`, `store-modulos.ts`, `manifesto.ts`, `chrome-shim.ts`; testes PASS.
+- [ ] **Step 4: implementar** `modulos-host.ts`, preload, IPC e a seção do editor; ligar no `index.ts`.
+- [ ] **Step 5: verificar com fumaça** — flag `--smoke-modulos`: perfil `pokeidle` temporário (userData temporário) apontando para uma página `data:` cujo `<script>` inline no `<head>` registra se `globalThis.__pokeidleHunt` já existe e se o `WebSocket` já é o wrapper do hook; o main lê o resultado e imprime `MODULOS OK` ou o que falhou. Run: `npm test && npm run typecheck && npm run build && npx electron . --smoke && npx electron . --smoke-modulos` — Expected: `SMOKE OK` e `MODULOS OK`.
+- [ ] **Step 6: Commit** — `feat: módulos da pokeidle-hub nativos no Hub com liga/desliga por conta`
+
+---
+
+### Task 21: Rotom Sniper — Cockpit dentro do Hub, por conta
+
+**Files:**
+- Create: `src/main/modulos/cockpit.ts`, `src/preload/cockpit.ts`
+- Modify: `src/main/modulos/modulos-host.ts`, `src/main/index.ts`, `electron.vite.config.ts` (preload `cockpit`), `src/renderer/components/CartaoPerfil.svelte` e `BarraConta.svelte` (botão "Cockpit" em perfis com `rotomSniper` ligado)
+- Test: `tests/main/cockpit-rota.test.ts`
+
+**Interfaces:**
+- `class Cockpit { constructor(host: ModulosHost, ...); abrir(perfilId: string, aba?: 'sniper' | 'market'): BrowserWindow }` — uma janela por perfil (reusa e foca se aberta), 1160×760, título `Cockpit · <apelido>`, carrega `modulos/pokeidle-hub/cockpit.html?tab=<aba>` por `file://`, `sandbox: true`, `contextIsolation: true`, preload `cockpit.cjs` que expõe o shim `chrome` (Task 20) ligado ao perfil da janela, mais `chrome.tabs.query`/`chrome.tabs.sendMessage` e `chrome.windows` mínimos.
+- Roteamento (corrige o risco de compra duplicada do inventário): `chrome.tabs.query({})` no cockpit devolve **só** a view da conta do cockpit (`[{ id: <webContentsId>, url: 'https://pokeidle.io/app' }]`); `chrome.tabs.sendMessage(tabId, msg)` vai para o `runtime.onMessage` daquela view apenas. Função pura testável: `rotearComando(perfilDoCockpit: string, tabIdPedido: number, views: { perfilId: string; tabId: number }[]): number | null`.
+- `runtime.sendMessage({ action: 'OPEN_COCKPIT' })` vindo da página do jogo abre o cockpit daquele perfil.
+- Exportar/importar do cockpit (Blob + `<a download>`): tratar `will-download` na sessão da janela salvando em Downloads.
+
+- [ ] **Step 1: teste `rotearComando` (falha primeiro)**: `rotearComando('a', 10, [{perfilId:'a',tabId:10},{perfilId:'b',tabId:11}])` → 10; `('a', 11, …)` → null; `('c', 10, …)` → null.
+- [ ] **Step 2: implementar e verificar** — `npm test && npm run typecheck && npm run build && npx electron . --smoke` e `--smoke-cockpit` (abre o cockpit de um perfil temporário, espera `did-finish-load`, confere um elemento fixo de `cockpit.html` e que `chrome.storage.local.get` respondeu; imprime `COCKPIT OK`).
+- [ ] **Step 3: Commit** — `feat: Cockpit do Rotom Sniper por conta dentro do Hub`
+
+---
+
+### Task 22: Voto automático no IdleHub e status dos módulos
+
+**Files:**
+- Create: `src/main/modulos/voto.ts`, `src/main/modulos/voto-maquina.ts`, `src/preload/idlehub.ts`
+- Modify: `src/main/modulos/modulos-host.ts`, `electron.vite.config.ts` (preload `idlehub`), `src/renderer/components/EditorPerfil.svelte` (status do voto e do passe; botão "Entrar no idlehub.io nesta conta"), `src/shared/ipc.ts`
+- Test: `tests/main/voto-maquina.test.ts`
+
+**Interfaces:**
+- `voto-maquina.ts` (puro) — reproduz `background.js:68-109`: `class MaquinaVoto { constructor(agora: () => number, inicial?: Record<string, { proxima: number; ultimo?: {...} }>); disponivel(perfilId: string, nick: string, ligado: boolean): { abrir: string } | null; fim(perfilId: string, ok: boolean, texto: string): { fechar: boolean; mostrar: boolean }; estado(perfilId: string): { proxima: number; aberto: boolean; ultimo?: { quando: number; ok: boolean; texto: string } } }` — `abrir` = `https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=<encodeURIComponent(nick)>#votar`; só abre se `ligado`, `agora >= proxima` e sem janela aberta do perfil; ao abrir `proxima = agora + 30 min`; no fim `proxima = agora + (ok ? 60 : 30) min`, `fechar = ok`, `mostrar = !ok`. Persistido no store do perfil em `voto_proxima`, `voto_ultimo` (mesmas chaves da extensão).
+- `voto.ts`: `VOTO_DISPONIVEL` (da página do jogo) → máquina; abre `BrowserWindow` **oculta** (`show: false`) com a **partition do perfil** e preload `idlehub.cjs` que expõe o shim `chrome` e roda `modulos/pokeidle-hub/voto/idlehub.js` sem alteração (`VOTO_AUTO_PERGUNTA` → `{ auto: true }`; `VOTO_AUTO_ATENCAO` → `show()`+`focus()` e evento `precisa_atencao`; `VOTO_AUTO_FIM` → `MaquinaVoto.fim`). Sem fim em 3 min → `show()` + evento.
+- UI: "Voto: último … / próximo …" e "Passe: último … / próximo …" (de `voto_ultimo`, `voto_proxima`, `passe_ultimo`, `passe_proxima`); botão "Entrar no idlehub.io nesta conta" abre `https://idlehub.io/` numa janela visível na partition do perfil.
+- EventLog: `info` "Voto enviado no IdleHub" / `precisa_atencao` "Voto no IdleHub precisa de você".
+
+- [ ] **Step 1: testes da máquina (falham primeiro)**: só abre se ligado, no horário e sem janela aberta (com URL codificada de "Ash Ketchum"); sucesso fecha e espera 1 h (59 min → null, 60 min+1 → abre); falha mostra, espera 30 min e grava `ultimo`; perfis independentes.
+- [ ] **Step 2: implementar e verificar** — `npm test && npm run typecheck && npm run build && npx electron . --smoke`.
+- [ ] **Step 3: Commit** — `feat: voto automático no IdleHub e status dos módulos por conta`

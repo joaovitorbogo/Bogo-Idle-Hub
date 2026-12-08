@@ -1,0 +1,35 @@
+{
+  "name": "bogo-idle-hub",
+  "productName": "Bogo-Idle-Hub",
+  "version": "0.1.0",
+  "description": "Várias contas de jogos idle numa janela só, com farm de pontos da Twitch e da Kick e troca automática de recompensas.",
+  "license": "GPL-3.0-or-later",
+  "author": "joaovitorbogo",
+  "main": "./out/main/index.js",
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && svelte-check --tsconfig tsconfig.web.json",
+    "dist": "electron-vite build && electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "electron-chrome-extensions": "4.10.0",
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tsconfig/svelte": "5.0.9",
+    "@types/node": "22.20.7",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "svelte": "5.60.2",
+    "svelte-check": "4.7.9",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "manifest_version": 3,
+  "name": "PokeIdle Hub",
+  "short_name": "PokeIdle Hub",
+  "version": "1.0.4",
+  "description": "Tudo do PokeIdle num lugar só: Auto Capture e Hunt, Rotom Sniper, Potencial da evolução final e /rate (Coins e Gemas).",
+  "permissions": [
+    "storage",
+    "tabs",
+    "power"
+  ],
+  "host_permissions": [
+    "https://pokeidle.io/*",
+    "https://idlehub.io/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PokeIdle Hub",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "js": [
+        "auto-capture/src/hook.js",
+        "auto-capture/src/segundo-plano.js",
+        "auto-capture/src/captura-oculta.js",
+        "auto-capture/src/game.js",
+        "auto-capture/src/ritmo.js",
+        "auto-capture/src/engine.js",
+        "auto-capture/src/geo.js",
+        "auto-capture/src/ui.js",
+        "auto-capture/src/auto.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "css": [
+        "auto-capture/src/ui.css"
+      ],
+      "js": [
+        "auto-capture/content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "js": [
+        "content_script.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "css": [
+        "potencial/content.css"
+      ],
+      "js": [
+        "potencial/content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "all_frames": true,
+      "css": [
+        "rate/rate.css"
+      ],
+      "js": [
+        "rate/rate.js",
+        "rate/mercado.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "js": [
+        "voto/jogo.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://idlehub.io/jogo/pokeidle-io*"
+      ],
+      "js": [
+        "voto/idlehub.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "js": [
+        "voto/passe.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "matches": [
+        "https://pokeidle.io/*"
+      ],
+      "resources": [
+        "items_db.js",
+        "injected.js"
+      ]
+    }
+  ]
+}

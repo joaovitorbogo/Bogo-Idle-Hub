@@ -1,0 +1,80 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { StoreModulos } from '../../src/main/modulos/store-modulos'
+
+type Mudanca = Record<string, { oldValue?: unknown; newValue?: unknown }>
+
+describe('StoreModulos', () => {
+  let dir: string
+  let s: StoreModulos
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'sm-')); s = new StoreModulos(dir) })
+
+  it('get com objeto usa os valores do objeto como padrão', () => {
+    s.set('a', { enabled: true })
+    expect(s.get('a', { enabled: false, intervalMs: 800 })).toEqual({ enabled: true, intervalMs: 800 })
+  })
+
+  it('get null devolve tudo; string e array só as chaves que existem', () => {
+    s.set('a', { x: 1, y: [2], z: { w: 3 } })
+    expect(s.get('a', null)).toEqual({ x: 1, y: [2], z: { w: 3 } })
+    expect(s.get('a', 'x')).toEqual({ x: 1 })
+    expect(s.get('a', 'nao')).toEqual({})
+    expect(s.get('a', ['x', 'z', 'nao'])).toEqual({ x: 1, z: { w: 3 } })
+  })
+
+  it('get devolve cópia: mexer no resultado não muda o guardado', () => {
+    s.set('a', { regras: [{ id: 1 }] })
+    const r = s.get('a', 'regras') as { regras: { id: number }[] }
+    r.regras.push({ id: 2 })
+    expect(s.get('a', 'regras')).toEqual({ regras: [{ id: 1 }] })
+  })
+
+  it('perfis isolados e persistidos em <dir>/<perfilId>.json', () => {
+    s.set('a', { enabled: true })
+    s.set('b', { enabled: false })
+    expect(s.get('a', 'enabled')).toEqual({ enabled: true })
+    expect(s.get('b', 'enabled')).toEqual({ enabled: false })
+    expect(JSON.parse(readFileSync(join(dir, 'a.json'), 'utf8'))).toEqual({ enabled: true })
+    const outro = new StoreModulos(dir)
+    expect(outro.get('a', null)).toEqual({ enabled: true })
+    expect(outro.get('b', null)).toEqual({ enabled: false })
+    expect(outro.get('c', null)).toEqual({})
+  })
+
+  it("'mudou' só com valores diferentes, com oldValue/newValue", () => {
+    const eventos: [string, Mudanca][] = []
+    s.on('mudou', (perfilId: string, ch: Mudanca) => eventos.push([perfilId, ch]))
+    s.set('a', { enabled: true, intervalMs: 800 })
+    s.set('a', { enabled: true, intervalMs: 500, regras: [] })
+    s.set('a', { enabled: true, regras: [] }) // nada mudou: sem evento
+    expect(eventos).toEqual([
+      ['a', { enabled: { newValue: true }, intervalMs: { newValue: 800 } }],
+      ['a', { intervalMs: { oldValue: 800, newValue: 500 }, regras: { newValue: [] } }]
+    ])
+  })
+
+  it("remove apaga e emite 'mudou' só para chaves que existiam", () => {
+    s.set('a', { x: 1, y: 2 })
+    const eventos: Mudanca[] = []
+    s.on('mudou', (_p: string, ch: Mudanca) => eventos.push(ch))
+    s.remove('a', ['x', 'nao'])
+    s.remove('a', 'nao')
+    expect(eventos).toEqual([{ x: { oldValue: 1 } }])
+    expect(new StoreModulos(dir).get('a', null)).toEqual({ y: 2 })
+  })
+
+  it('apagarPerfil some com o arquivo e os dados do perfil', () => {
+    s.set('a', { x: 1 })
+    s.set('b', { x: 2 })
+    s.apagarPerfil('a')
+    expect(existsSync(join(dir, 'a.json'))).toBe(false)
+    expect(s.get('a', null)).toEqual({})
+    expect(s.get('b', null)).toEqual({ x: 2 })
+  })
+
+  it('recusa perfilId que sairia da pasta', () => {
+    expect(() => s.set('../fora', { x: 1 })).toThrow()
+  })
+})

@@ -3,3 +3,7 @@ node_modules/
 out/
 dist/
 *.log
+.superpowers/
+release/
+*.tsbuildinfo
+bench-*.json

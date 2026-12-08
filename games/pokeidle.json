@@ -1,0 +1,2 @@
+{ "id": "pokeidle", "nome": "PokeIdle", "url": "https://pokeidle.io/app", "icone": "https://pokeidle.io/favicon.ico",
+  "heartbeat": { "urlPattern": "*://pokeidle.io/*", "maxSilencioMin": 10 } }

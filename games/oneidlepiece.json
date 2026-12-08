@@ -1,0 +1,2 @@
+{ "id": "oneidlepiece", "nome": "One Piece Idle", "url": "https://oneidlepiece.com/", "icone": "https://oneidlepiece.com/favicon.ico",
+  "heartbeat": { "urlPattern": "*://oneidlepiece.com/*", "maxSilencioMin": 10 } }

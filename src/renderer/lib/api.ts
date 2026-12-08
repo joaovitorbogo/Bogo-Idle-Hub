@@ -1,0 +1,44 @@
+// Funções tipadas finas sobre window.hub.
+import { IPC, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
+import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
+import type { ResumoDia } from './tipos'
+
+export const hub = (): HubApi => window.hub
+
+export const dados = (): Promise<HubData> => hub().invoke(IPC.dados)
+export const jogos = (): Promise<Game[]> => hub().invoke(IPC.jogos)
+export const estadosAtuais = (): Promise<Record<string, EstadoConta>> => hub().invoke(IPC.estadosAtuais)
+export const estadosStreamAtuais = (): Promise<Record<string, { estado: EstadoStream; canais: CanalStatus[] }>> => hub().invoke(IPC.estadosStreamAtuais)
+export const ligadoDesdeAtual = (): Promise<Record<string, number>> => hub().invoke(IPC.ligadoDesde)
+export const salvarPerfil = (p: Profile): Promise<void> => hub().invoke(IPC.salvarPerfil, p)
+export const removerPerfil = (id: string): Promise<void> => hub().invoke(IPC.removerPerfil, id)
+export const salvarConta = (c: StreamAccount): Promise<void> => hub().invoke(IPC.salvarConta, c)
+export const removerConta = (id: string): Promise<void> => hub().invoke(IPC.removerConta, id)
+export const salvarConfig = (c: Configuracoes): Promise<void> => hub().invoke(IPC.salvarConfig, c)
+export const acaoPerfil = (p: PedidoAcaoPerfil): Promise<void> => hub().invoke(IPC.acaoPerfil, p)
+export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invoke(IPC.recentes, f)
+export const resumo = (): Promise<ResumoDia> => hub().invoke(IPC.resumo)
+export const enviarAreaViews = (a: AreaViews): void => hub().send(IPC.areaViews, a)
+export const ouvir = (canal: string, cb: (v: any) => void): (() => void) => hub().on(canal, cb)
+export const twitchLogin = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLogin, { contaId })
+export const twitchLoginCancelar = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLoginCancelar, { contaId })
+export const kickLogin = (contaId: string): Promise<void> => hub().invoke(IPC.kickLogin, { contaId })
+export const listarRecompensas = (contaId: string, canal: string): Promise<Recompensa[]> => hub().invoke(IPC.recompensas, { contaId, canal })
+export const diagnosticar = (p: PedidoDiagnostico): Promise<ResultadoDiagnostico> => hub().invoke(IPC.diagnostico, p)
+export const aprenderTroca = (p: PedidoAprender): Promise<void> => hub().invoke(IPC.aprender, p)
+export const infoMolde = (contaId: string): Promise<InfoMolde> => hub().invoke(IPC.molde, { contaId, acao: 'info' })
+export const instalarExtensao = (zip: boolean): Promise<ExtensaoInfo | null> => hub().invoke(IPC.extInstalar, { zip })
+export const removerExtensao = (id: string): Promise<void> => hub().invoke(IPC.extRemover, id)
+export const acoesExtensao = (perfilId: string): Promise<AcaoExtensao[]> => hub().invoke(IPC.extAcoes, perfilId)
+export const abrirPopupExtensao = (p: PedidoPopup): Promise<void> => hub().invoke(IPC.extPopup, p)
+export const apagarMolde = (contaId: string): Promise<InfoMolde> => hub().invoke(IPC.molde, { contaId, acao: 'apagar' })
+export const gravarLoginJogo = (perfilId: string, email?: string, senha?: string): Promise<void> => hub().invoke(IPC.cofreLogin, { perfilId, email, senha })
+export const temLoginJogo = (perfilId: string): Promise<boolean> => hub().invoke(IPC.cofreTem, perfilId)
+export const exportarDados = (): Promise<ResultadoArquivo> => hub().invoke(IPC.exportar)
+export const importarDados = (): Promise<ResultadoArquivo> => hub().invoke(IPC.importar)
+export const testarNotificacao = (): Promise<ResultadoTeste[]> => hub().invoke(IPC.testarNotificacao)
+
+export const definirSegredoNotif = (canal: 'discord' | 'telegram', valor: string | null): Promise<void> => hub().invoke(IPC.notifSegredo, { canal, valor })
+export const lerModulos = (perfilId: string, chaves: null | string | string[] | Record<string, unknown>): Promise<Record<string, unknown>> => hub().invoke(IPC.modulosGet, { perfilId, chaves })
+export const gravarModulos = (perfilId: string, itens: Record<string, unknown>): Promise<void> => hub().invoke(IPC.modulosSet, { perfilId, itens })
+export const entrarIdlehub = (perfilId: string): Promise<void> => hub().invoke(IPC.entrarIdlehub, { perfilId })
