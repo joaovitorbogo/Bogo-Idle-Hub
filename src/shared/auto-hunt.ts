@@ -1,6 +1,8 @@
 // Config do Auto Hunt (chave `hub_auto_hunt` do storage dos módulos do perfil) e a loja publicada pela página.
 export const CHAVE_AUTO_HUNT = 'hub_auto_hunt'
 export const CHAVE_AUTO_LOJA = 'hub_auto_loja'
+/** `{ chave: quantidade }` dos itens da loja, publicado pela página (com freio de 5 s). */
+export const CHAVE_AUTO_ESTOQUE = 'hub_auto_estoque'
 
 export interface RegraCompra { min: number; alvo: number }
 export interface AutoHuntCfg {
@@ -12,7 +14,21 @@ export interface AutoHuntCfg {
   regras: Record<string, RegraCompra>
   pokedexAntes: unknown
 }
-export interface ItemLoja { chave: string; nome: string; preco: number; grupo: string }
+export interface ItemLoja { chave: string; nome: string; preco: number; grupo: string; icone?: string }
+
+/** O ícone vem do storage que a página grava: o painel só carrega URL https (nada de javascript:, file: ou relativo). */
+export function iconeSeguro(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  try { return new URL(v).protocol === 'https:' ? v : undefined } catch { return undefined }
+}
+
+/** Quantidades publicadas pela página: só números finitos >= 0, arredondados. */
+export function estoqueDe(v: unknown): Record<string, number> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  const out: Record<string, number> = {}
+  for (const [k, n] of Object.entries(v)) if (typeof n === 'number' && Number.isFinite(n) && n >= 0) out[k] = Math.round(n)
+  return out
+}
 
 const inteiro = (v: unknown): number => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0 }
 

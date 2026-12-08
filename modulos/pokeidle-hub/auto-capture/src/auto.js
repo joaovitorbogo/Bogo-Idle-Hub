@@ -57,6 +57,10 @@
   // aqui nunca apaga o que só existe de um dos lados.
   const CHAVE_HUB = 'hub_auto_hunt';
   const CHAVE_HUB_LOJA = 'hub_auto_loja';
+  // PATCH Hub: quanto há de cada item da loja, para o editor do Hub. Grava em disco a cada set: só se mudou,
+  // no máximo a cada ESTOQUE_A_CADA_MS (caçando, as bolas mudam várias vezes por minuto).
+  const CHAVE_HUB_ESTOQUE = 'hub_auto_estoque';
+  const ESTOQUE_A_CADA_MS = 5000;
   const armazem = typeof chrome !== 'undefined' && chrome?.storage?.local ? chrome : null;
   const CAMPOS = Object.keys(PADRAO);
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -186,7 +190,7 @@
     loja = null;
     // PATCH Hub: a loja vai para o editor do Hub assim que o jogo conecta, sem esperar a compra ligar.
     Promise.resolve(PIH.carregarJogo?.())
-      .then((jogo) => { if (jogo && welcome === m) { loja ??= catalogoDaLoja(jogo); publicarLoja(loja); } })
+      .then((jogo) => { if (jogo && welcome === m) { loja ??= catalogoDaLoja(jogo); publicarLoja(loja); publicarEstoque(); } })
       .catch(() => {});
   });
   PIH.on('campo.init', (m) => {
@@ -201,6 +205,7 @@
   });
   PIH.on('estado', (e) => {
     eu = e;
+    publicarEstoque();
     if (e?.servidorAgora && e.servidorAgora !== ultimoServidorAgora) {
       ultimoServidorAgora = e.servidorAgora;
       desvio = e.servidorAgora - Date.now();
@@ -265,16 +270,40 @@
     return [...bolas, ...itens];
   }
   let lojaPublicada = '';
-  /** Publica a loja para o editor do Hub (sem ícone), só se mudou. */
+  /** Publica a loja para o editor do Hub, só se mudou. O ícone vai como URL absoluta do jogo (o editor não está no pokeidle.io). */
   function publicarLoja(itens) {
     if (!armazem || !itens?.length) return;
-    const lista = itens.map(({ chave, nome, preco, grupo }) => ({ chave, nome, preco, grupo }));
+    const origem = root.location?.origin;
+    const absoluto = (src) => { try { return origem && src ? new URL(src, origem).href : undefined; } catch { return undefined; } };
+    const lista = itens.map(({ chave, nome, preco, grupo, icone }) => {
+      const url = absoluto(icone);
+      return url ? { chave, nome, preco, grupo, icone: url } : { chave, nome, preco, grupo };
+    });
     const j = JSON.stringify(lista);
     if (j === lojaPublicada) return;
     lojaPublicada = j;
     Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB_LOJA]: lista })).catch(() => {});
   }
   const tenho = (p) => Number((p.kind === 'ball' ? eu?.balls : eu?.items)?.[p.id]) || 0;
+
+  let estoquePublicado = '';
+  let ultimoEstoque = 0;
+  let alarmeEstoque = null;
+  /** Publica `{ chave: quantidade }` dos itens da loja, só se mudou e no máximo a cada ESTOQUE_A_CADA_MS. */
+  function publicarEstoque() {
+    if (!armazem || !loja?.length || !eu) return;
+    const mapa = Object.fromEntries(loja.map((p) => [p.chave, tenho(p)]));
+    const j = JSON.stringify(mapa);
+    if (j === estoquePublicado) return;
+    const espera = ultimoEstoque + ESTOQUE_A_CADA_MS - Date.now();
+    if (espera > 0) {
+      alarmeEstoque ??= setTimeout(() => { alarmeEstoque = null; publicarEstoque(); }, espera);
+      return;
+    }
+    estoquePublicado = j;
+    ultimoEstoque = Date.now();
+    Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB_ESTOQUE]: mapa })).catch(() => {});
+  }
 
   /**
    * A primeira compra que as regras pedem agora, ou null. `pendente` é a compra já enviada e
@@ -682,6 +711,6 @@
 
   PIH.auto = {
     blocoPainel, ligarPainel, avaliar, cfg,
-    _interno: { escolherTopo, gravarCfg, publicarLoja, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano },
+    _interno: { escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano },
   };
 })(globalThis);

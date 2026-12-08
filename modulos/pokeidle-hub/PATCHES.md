@@ -37,6 +37,11 @@ Pedido do teste manual (Task 24). Mudanças mínimas, todas marcadas com `PATCH 
 - `publicarLoja`: grava `hub_auto_loja` (`[{chave, nome, preco, grupo}]`, sem ícone), só se mudou, para o editor do Hub.
   Desde o teste manual 2, o `welcome` já publica a loja (com o jogo carregado), sem esperar "Repor o estoque"
   ligado nem o ciclo de 30 s do `avaliar`: o editor do Hub mostra os itens logo que a conta conecta.
+  Cada item publicado leva `icone` como URL absoluta do jogo (`location.origin` + caminho), porque o editor
+  não roda no pokeidle.io.
+- `publicarEstoque`: grava `hub_auto_estoque` (`{ chave: quantidade }` dos itens da loja) a cada `estado`,
+  só se mudou e no máximo a cada 5 s (a última mudança sai no fim da espera), porque o storage vai para o
+  disco a cada gravação e as bolas mudam várias vezes por minuto caçando.
 
 Revisão: a sincronização é por campo. A página guarda o que o storage conhece (`base`) e grava só a diferença
 (`alterados`); o `StoreModulos.set` funde `hub_auto_hunt` por campo e, em `regras`, por item, validando números

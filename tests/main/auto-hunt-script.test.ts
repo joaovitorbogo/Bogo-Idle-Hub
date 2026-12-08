@@ -7,12 +7,12 @@ const CODIGO = readFileSync(join(__dirname, '../../modulos/pokeidle-hub/auto-cap
 
 type Ouvinte = (c: Record<string, { newValue?: unknown }>) => void
 /** Carrega o auto.js num contexto isolado com localStorage e um chrome.storage falsos. */
-function carregar(opts: { local?: Record<string, string>; storage?: Record<string, unknown>; semChrome?: boolean; getAtrasado?: boolean; jogo?: unknown } = {}) {
+function carregar(opts: { local?: Record<string, string>; storage?: Record<string, unknown>; semChrome?: boolean; getAtrasado?: boolean; jogo?: unknown; origem?: string; agora?: () => number } = {}) {
   const local = { ...(opts.local ?? {}) }
   const storage: Record<string, unknown> = { ...(opts.storage ?? {}) }
   const ouvintes: Ouvinte[] = []
   const sets: Record<string, unknown>[] = []
-  const timeouts: number[] = []
+  const timeouts: (() => void)[] = []
   let liberar: () => void = () => {}
   const porta = opts.getAtrasado ? new Promise<void>((r) => { liberar = r }) : Promise.resolve()
   const chrome = {
@@ -26,10 +26,12 @@ function carregar(opts: { local?: Record<string, string>; storage?: Record<strin
   }
   const ctx: Record<string, unknown> = {
     localStorage: { getItem: (k: string) => local[k] ?? null, setItem: (k: string, v: string) => { local[k] = v } },
-    setInterval: () => 0, setTimeout: () => { timeouts.push(1); return 0 }, clearTimeout: () => {},
-    console, Intl, Date, JSON, Math, Number, String, Object, Array, Map, Set, Promise
+    setInterval: () => 0, setTimeout: (fn: () => void) => { timeouts.push(fn); return timeouts.length }, clearTimeout: () => {},
+    console, Intl, Date, JSON, Math, Number, String, Object, Array, Map, Set, Promise, URL
   }
   ctx.globalThis = ctx
+  if (opts.origem) ctx.location = { origin: opts.origem }
+  if (opts.agora) ctx.Date = { now: opts.agora }
   const handlers: Record<string, (m: unknown) => void> = {}
   ctx.__pokeidleHunt = { on: (ev: string, cb: (m: unknown) => void) => { handlers[ev] = cb }, enviar: () => true, carregarJogo: () => Promise.resolve(opts.jogo ?? null) }
   if (!opts.semChrome) ctx.chrome = chrome
@@ -166,7 +168,7 @@ describe('auto.js: sincronização por campo (revisão)', () => {
     expect(auto.cfg.regras['ball:1']).toEqual({ min: 10, alvo: 10 })
     expect(auto.cfg.regras.x).toBeUndefined()
   })
-  it('minor c: publicarLoja grava sem ícone e só se mudou', async () => {
+  it('publicarLoja grava (sem ícone fora do jogo) e só se mudou', async () => {
     const { auto, sets } = carregar()
     await tick(); await tick()
     sets.length = 0
@@ -190,5 +192,48 @@ describe('auto.js: a loja chega ao Hub assim que o jogo conecta', () => {
       { chave: 'ball:1', nome: 'Poke Ball', preco: 100, grupo: 'Bolas' },
       { chave: 'item:7', nome: 'Potion', preco: 50, grupo: 'Poções' }
     ])
+  })
+})
+
+describe('auto.js: ícone e estoque para o editor do Hub', () => {
+  const jogo = { itens: [{ id: 7, name: 'Potion', category: 'heal', npcPrice: 50, icon: 'items/potion.png' }] }
+  const welcome = { catalogoBolas: [{ id: 1, nome: 'Poke Ball', compravel: true, priceGold: 100 }] }
+
+  it('publicarLoja manda o ícone como URL absoluta do jogo', async () => {
+    const { auto, sets } = carregar({ origem: 'https://pokeidle.io' })
+    await tick(); await tick()
+    sets.length = 0
+    auto._interno.publicarLoja([{ chave: 'item:7', nome: 'Potion', preco: 50, grupo: 'Poções', icone: '/assets/items/potion.png' }])
+    expect(sets).toEqual([{ hub_auto_loja: [{ chave: 'item:7', nome: 'Potion', preco: 50, grupo: 'Poções', icone: 'https://pokeidle.io/assets/items/potion.png' }] }])
+  })
+
+  it('o estado publica hub_auto_estoque com a quantidade de cada item da loja', async () => {
+    const { handlers, storage } = carregar({ jogo })
+    await tick()
+    handlers.welcome?.(welcome)
+    await tick(); await tick()
+    handlers.estado?.({ balls: { 1: 12 }, items: { 7: 3 }, gold: 0 })
+    expect(storage.hub_auto_estoque).toEqual({ 'ball:1': 12, 'item:7': 3 })
+  })
+
+  it('estoque: só grava se mudou e no máximo a cada 5 s (a última mudança sai depois)', async () => {
+    let agora = 1_000_000
+    const { handlers, sets, timeouts } = carregar({ jogo, agora: () => agora })
+    await tick()
+    handlers.welcome?.(welcome)
+    await tick(); await tick()
+    const estoque = () => sets.filter((x) => 'hub_auto_estoque' in x)
+    handlers.estado?.({ balls: { 1: 12 }, items: {}, gold: 0 })
+    handlers.estado?.({ balls: { 1: 12 }, items: {}, gold: 0 })
+    expect(estoque()).toHaveLength(1)
+    agora += 1000
+    const antes = timeouts.length
+    handlers.estado?.({ balls: { 1: 11 }, items: {}, gold: 0 })
+    expect(estoque()).toHaveLength(1)
+    expect(timeouts.length).toBeGreaterThan(antes)
+    agora += 4000
+    timeouts.slice(antes).forEach((fn) => fn())
+    expect(estoque()).toHaveLength(2)
+    expect(estoque()[1]).toEqual({ hub_auto_estoque: { 'ball:1': 11, 'item:7': 0 } })
   })
 })

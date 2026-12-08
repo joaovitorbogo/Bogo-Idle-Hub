@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizarAutoHunt } from '../../src/shared/auto-hunt'
+import { normalizarAutoHunt, iconeSeguro, estoqueDe } from '../../src/shared/auto-hunt'
 
 describe('normalizarAutoHunt', () => {
   it('aplica padrões e tipos', () => {
@@ -19,5 +19,25 @@ describe('normalizarAutoHunt', () => {
   it('entrada inválida vira padrão e preserva pokedexAntes', () => {
     expect(normalizarAutoHunt(null).trocarHunt).toBe(false)
     expect(normalizarAutoHunt({ modo: 'zzz', pokedexAntes: { a: 1 } })).toMatchObject({ modo: 'melhor', pokedexAntes: { a: 1 } })
+  })
+})
+
+describe('iconeSeguro (o ícone vem do storage que a página grava)', () => {
+  it('aceita só https', () => {
+    expect(iconeSeguro('https://pokeidle.io/assets/x.png')).toBe('https://pokeidle.io/assets/x.png')
+    expect(iconeSeguro('http://pokeidle.io/x.png')).toBeUndefined()
+    expect(iconeSeguro('javascript:alert(1)')).toBeUndefined()
+    expect(iconeSeguro('file:///C:/x.png')).toBeUndefined()
+    expect(iconeSeguro('/assets/x.png')).toBeUndefined()
+    expect(iconeSeguro(42)).toBeUndefined()
+    expect(iconeSeguro(undefined)).toBeUndefined()
+  })
+})
+
+describe('estoqueDe (quantidades publicadas pela página)', () => {
+  it('mantém só inteiros >= 0 e ignora o resto', () => {
+    expect(estoqueDe({ 'ball:1': 12, 'item:7': 0, x: -3, y: 'a', z: 2.7 })).toEqual({ 'ball:1': 12, 'item:7': 0, z: 3 })
+    expect(estoqueDe(null)).toEqual({})
+    expect(estoqueDe([1, 2])).toEqual({})
   })
 })
