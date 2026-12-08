@@ -1,8 +1,8 @@
-# Idle Hub — Design
+# Bogo-Idle-Hub — Design
 
 **Data:** 2026-12-08
 **Status:** rascunho para revisão
-**Nome de trabalho:** `idle-hub` (nome público a decidir; `idlehub.io` já existe — ver §11)
+**Nome:** Bogo-Idle-Hub (repositório `Bogo-Idle-Hub`, pasta local `idle-hub`)
 
 ## 1. Objetivo
 
@@ -36,12 +36,12 @@ na nuvem; plugin nativo além da API `idleHub.report`.
 
 ## 2. Referências
 
-- **TCPMv2** (Twitch Channel Points Miner v2, fork `rdavydov`), na versão instalada na VM
-  `192.168.2.119`: referência de comportamento da Twitch. O código da VM é a fonte de
-  verdade (é o que funciona hoje); o primeiro passo do plano é copiá-lo para
-  `reference/` (fora do build, no `.gitignore`).
-- **Miner da Kick** instalado na mesma VM: referência para o protocolo da Kick
-  (copiado para `reference/` da mesma forma).
+- **TCPMv2** (`rdavydov/Twitch-Channel-Points-Miner-v2`, v2.0.7, clonado em
+  `reference/tcpmv2`): referência de comportamento da Twitch. A VM `192.168.2.119`
+  estava inacessível no dia do design, então vale o upstream do GitHub (mesmo projeto).
+- **Kick Channel Points Miner** (`Baillora/Kick_Channel_Points_Miner`, clonado em
+  `reference/kick-miner`): referência do protocolo da Kick.
+- `reference/` fica no `.gitignore` e nunca é executado.
 - **IdleDeck** (`idledeck.com.br`): referência de recursos (reconexão automática,
   bandeja, avisos, modos Grade/Painel/Foco, resumo do dia). Nada de nome, marca ou
   visual dele é copiado.
@@ -52,7 +52,7 @@ na nuvem; plugin nativo além da API `idleHub.report`.
 - **Electron** (≥ 30, por causa do `WebContentsView`) + **TypeScript**, build com `electron-vite`.
 - UI do painel em **Svelte 5** (compila para JS enxuto, sem runtime pesado).
 - `electron-chrome-extensions` para `chrome.tabs`, `chrome.action` e popups.
-- `better-sqlite3` para o histórico.
+- Histórico em **JSONL por dia** (`events/AAAA-MM-DD.jsonl`), sem dependência nativa.
 - `electron-builder` (instalador NSIS) + `electron-updater` via GitHub Releases.
 - Testes com `vitest`.
 
@@ -67,7 +67,7 @@ MAIN PROCESS (coordena; sem lógica pesada)
  ├─ Watchdog         detecta queda/travamento → recarrega → registra
  ├─ Notifier         Windows / Discord (webhook) / Telegram (bot)
  ├─ TrayManager      bandeja, iniciar com o Windows
- ├─ EventLog         histórico (events.db, SQLite) — fonte única de eventos
+ ├─ EventLog         histórico (events/*.jsonl) — fonte única de eventos
  └─ KickBridge       executa requisições da Kick dentro da sessão Chromium da conta
 
 RENDERER  Painel (Svelte) — modos Grade / Painel / Foco
@@ -141,7 +141,7 @@ tem um checkbox "já vinculei no jogo" por plataforma e um atalho que abre `urlV
 na view da conta. **Sem vínculo confirmado, o Redeemer não troca** (farma, mas não gasta).
 
 **Arquivos** (`%APPDATA%/idle-hub/`): `profiles.json` (sem segredos), `vault.bin`
-(cifrado com `safeStorage`/DPAPI, preso ao usuário do Windows), `events.db`,
+(cifrado com `safeStorage`/DPAPI, preso ao usuário do Windows), `events/`,
 `Partitions/` (Chromium), `extensions/`.
 
 **Exportar/importar:** um `.json` com perfis, canais, regras e abas — **sem tokens,
@@ -151,30 +151,65 @@ cookies ou senhas**. No outro PC o usuário só faz login de novo.
 
 ### 6.1 Twitch — igual ao TCPMv2
 
-O `TwitchClient` é uma porta para TypeScript do comportamento do TCPMv2 da VM. Em caso
-de divergência entre este texto e o código da VM, **vale o código da VM**.
+O `TwitchClient` é uma porta para TypeScript do TCPMv2 v2.0.7 (`reference/tcpmv2`).
 
-- **Login:** device code flow com o client-id da Android TV usado pelo TCPMv2
-  (`POST id.twitch.tv/oauth2/device`, depois polling em `/oauth2/token`). As requisições
-  GQL usam os mesmos headers do TCPMv2 (`Authorization: OAuth`, `Client-Id` da TV,
-  `User-Agent` da TV, `X-Device-Id`, `Client-Session-Id`).
-- **Assistir:** mesmo mecanismo de "minute-watched" do TCPMv2, com o mesmo intervalo,
-  **no máximo 2 canais por conta ao mesmo tempo** (limite da Twitch), escolhidos pela
-  prioridade da lista `canais` entre os que estão ao vivo. Sem vídeo.
-- **Eventos:** o mesmo canal de eventos em tempo real que o TCPMv2 usa (tópicos de pontos
-  do usuário e de estado das lives), com o mesmo ping/reconexão.
-- **Bônus:** resgata o baú ("claim") pelo mesmo GQL do TCPMv2, ao receber o evento e
-  também por varredura ao entrar no canal.
-- **Também portado da v1:** watch streak e seguir raids (o TCPMv2 faz por padrão e
-  rendem pontos). Apostas e drops ficam fora (§1).
-- **Status ao vivo:** mesma checagem do TCPMv2.
+- **Login:** device code flow com o client-id da Android TV (`ue6666qo983tsx6so1t0vnawi233wa`):
+  `POST id.twitch.tv/oauth2/device` (scopes do TCPMv2), polling em `/oauth2/token` no
+  `interval` devolvido. Headers de login iguais aos do TCPMv2 (`Origin`/`Referer`
+  `android.tv.twitch.tv`, `User-Agent` da TV, `X-Device-Id` de 32 caracteres aleatórios,
+  persistido por conta). O `user_id` vem de `GetIDFromLogin`.
+- **GQL:** `POST gql.twitch.tv/gql` com `Authorization: OAuth <token>`, `Client-Id` da TV,
+  `Client-Session-Id` (16 bytes hex por sessão), `Client-Version` (lido de
+  `window.__twilightBuildID` em `twitch.tv`, com fallback fixo), `User-Agent` e
+  `X-Device-Id`. Mesmos persisted queries e hashes de `constants.py`.
+- **Assistir** (`send_minute_watched_events`): a cada ciclo, até **2 canais** ao vivo há
+  mais de 30 s, escolhidos por prioridade (ordem da lista; watch streak primeiro quando
+  faltando, como `Priority.STREAK`). Para cada canal: `PlaybackAccessToken` →
+  `usher.ttvnw.net/api/channel/hls/<login>.m3u8?sig&token` → última linha (menor
+  qualidade) → penúltima linha da playlist → `HEAD` no segmento → `POST` na `spade_url`
+  com `data=base64(JSON [{event:"minute-watched", properties:{channel_id, broadcast_id,
+  player:"site", user_id, live:true, channel}}])`; sucesso = 204. Intervalo de
+  `20 / n_canais` s entre envios. A `spade_url` vem da página do canal → `settings*.js`.
+  Info da live (`VideoPlayerStreamInfoOverlayChannel`) é atualizada a cada 120 s.
+- **Eventos:** PubSub `wss://pubsub-edge.twitch.tv/v1`, até 50 tópicos por conexão,
+  `LISTEN` com nonce de 30 caracteres e `auth_token` nos tópicos de usuário, `PING` a cada
+  25–30 s, reconexão se não houver `PONG` em 5 min (espera 30 s antes de reconectar).
+  Tópicos: `community-points-user-v1.<user_id>` (`points-earned`, `points-spent`,
+  `claim-available`), `video-playback-by-id.<channel_id>` (`stream-up`, `stream-down`,
+  `viewcount`), `raid.<channel_id>` (`raid_update_v2` → `JoinRaid`). Mensagens repetidas
+  (mesmo tipo+tópico+canal+timestamp) são descartadas.
+- **Bônus:** `claim-available` → `ClaimCommunityPoints {channelID, claimID}`; também
+  `ChannelPointsContext` ao iniciar e a cada 30 min nos canais ao vivo (lê saldo,
+  `availableClaim` e a lista de recompensas customizadas).
+- **Fora da v1:** apostas, drops, moments, community goals e chat IRC.
 
-### 6.2 Kick — igual ao miner da VM
+### 6.2 Kick — igual ao Kick Channel Points Miner
 
-O `KickClient` porta o comportamento do miner da Kick da VM, com toda requisição
-autenticada passando pelo `KickBridge` (sessão Chromium da conta). Se a Kick devolver um
-desafio do Cloudflare, a conta vai para o estado `precisa_atencao`, o Notifier avisa e
-um clique abre a janela da partition para o usuário resolver.
+- **Login:** o usuário loga em `kick.com` numa janela com a partition da conta. O Bearer é
+  o valor do cookie `session_token` (URL-decoded) dessa partition — o mesmo token que o
+  miner manda copiar do DevTools.
+- **HTTP:** toda requisição REST da Kick passa pelo `KickBridge`
+  (`session.fromPartition(p).fetch`), que usa a pilha de rede do Chromium — o equivalente
+  do `curl_cffi impersonate=chrome` do miner, com os cookies (`cf_clearance`) reais.
+  Headers do miner: `Authorization: Bearer`, `X-Client-Token`, `X-Requested-With`,
+  `Origin`/`Referer` `kick.com`.
+- **Ao vivo:** a cada `Check_interval` (120 s ± 20 %), `GET /api/v2/channels/<slug>/livestream`
+  (fallback `/api/v2/channels/<slug>`) → `livestream.id` ou nada.
+- **Assistir:** até **2 canais** por conta (`max_concurrent`), por prioridade, com 3–8 s
+  de intervalo entre inícios. Para cada canal: `GET /api/v2/channels/<slug>` (`id`,
+  `user_id`) → `GET websockets.kick.com/viewer/v1/token` com `X-Chatroom` e `X-User-Id`
+  → WebSocket `wss://websockets.kick.com/viewer/v1/connect?token=…`. Envia
+  `channel_handshake {channelId}` + `ping` ao conectar e a cada 25–35 s;
+  `user_event {name:"tracking.user.watch.livestream", channel_id, livestream_id}` a cada
+  9,5–12,5 s; responde `ping` com `pong`. Reconexão: 5 tentativas com espera
+  `min(5·2^(n-1), 120)` s.
+- **Saldo:** `GET /api/v2/channels/<slug>/points` (fallback `data.user.points` do canal)
+  a cada 120–180 s.
+- **Cloudflare:** 403 → reinicia a sessão uma vez; segundo 403 → estado `precisa_atencao`,
+  Notifier avisa, um clique abre a janela da partition para o usuário resolver.
+- **WebSocket:** abre no `utilityProcess` com o `WebSocket` nativo do Node. Se a Kick
+  recusar por fingerprint, a conexão passa para um `webContents` oculto da partition
+  (transporte trocável atrás da interface `KickSocket`).
 
 ### 6.3 Redeemer — troca automática (novo; o TCPMv2 não faz)
 
@@ -190,10 +225,22 @@ interface RegraTroca {
 }
 ```
 
-- **Twitch:** troca com a mutation GQL `RedeemCustomReward` (custo atual + id da
-  recompensa; recompensas que pedem texto não são suportadas na v1, porque o vínculo é
-  feito no jogo).
-- **Kick:** endpoint equivalente, via KickBridge.
+- **Lista de recompensas:** Twitch vem de `ChannelPointsContext`
+  (`communityPointsSettings.customRewards`: id, título, custo, `isEnabled`, `isPaused`,
+  `isInStock`, `cooldownExpiresAt`, limites, `isUserInputRequired`). Kick vem de
+  `GET /api/v2/channels/<slug>/rewards` (formato confirmado no modo aprender, abaixo).
+- **Twitch:** troca com a mutation GQL `RedeemCustomReward` (`{channelID, cost, prompt:null,
+  rewardID, title, transactionID}`) usando o token da TV. Recompensas com
+  `isUserInputRequired` não são suportadas na v1 (o vínculo é feito no jogo).
+- **Kick:** endpoint de troca via KickBridge.
+- **Modo aprender (as duas plataformas):** os endpoints de troca não estão nos miners de
+  referência. Se a troca automática falhar com erro de protocolo (404, 400, operação
+  desconhecida, integrity), o Hub pede ao usuário que troque **uma vez à mão** na janela
+  da plataforma dentro do Hub; o `webRequest` da partition grava método, URL, headers
+  relevantes e corpo da requisição de troca, e o Redeemer passa a repetir esse molde
+  (trocando só `rewardId`, `cost` e `transactionID`). Na Twitch, se o molde exigir
+  `Client-Integrity`, a troca é feita de dentro de uma página `twitch.tv` oculta da
+  partition, onde o próprio site gera o token de integridade.
 - **Antes de cada troca**, relê o estado da recompensa e pula se estiver pausada,
   desabilitada, sem estoque, em cooldown, ou se o limite por stream/por usuário foi
   atingido. Também pula se o saldo não cobre `custo + reserva` ou se `maxPorDia` foi
@@ -273,9 +320,9 @@ amostra de CPU/RAM por conta a cada 10 s para o painel.
 - **Unitários (vitest), com relógio falso:** regras do Redeemer, escolha dos 2 canais,
   máquina de estados do Watchdog, backoffs, PerfGovernor por modo.
 - **Contrato do TwitchClient/KickClient:** fixtures gravadas a partir de requisições reais
-  (sem tokens) e comparação dos payloads com os que o código da VM produz.
+  (sem tokens) e comparação dos payloads com os que o código de `reference/` produz.
 - **Integração manual (checklist no repositório):** login Twitch por device code, farm
-  de 1 h comparando o saldo com o TCPMv2 na VM, troca real numa recompensa barata,
+  de 1 h comparando o saldo ganho com o TCPMv2, troca real numa recompensa barata,
   `pokeidle-hub` funcionando, queda de rede simulada.
 - **Benchmark de desempenho:** script que abre os 5 perfis, roda 30 min em cada modo e
   grava RAM/CPU; o resultado vai para o README.
@@ -285,8 +332,7 @@ amostra de CPU/RAM por conta a cada 10 s para o painel.
 - **Licença: GPL-3.0.** O TCPMv2 é GPL-3.0 e a parte da Twitch será uma porta direta
   dele; manter a mesma licença permite reaproveitar a lógica sem risco jurídico, com
   crédito no README.
-- **Nome:** `idlehub.io` já é um site de jogos idle (a própria `pokeidle-hub` tem
-  permissão nele); o nome público precisa ser outro. Decidir antes do primeiro release.
+- **Nome:** Bogo-Idle-Hub (evita conflito com `idlehub.io`, que já é um site de jogos idle).
 - **README:** aviso de que farmar pontos automaticamente e ter várias contas pode
   violar os termos da Twitch, da Kick e dos jogos; uso por conta e risco de quem usa.
 - **Distribuição:** GitHub Releases (instalador NSIS sem assinatura → aviso do
@@ -294,10 +340,10 @@ amostra de CPU/RAM por conta a cada 10 s para o painel.
 
 ## 12. Ordem de construção
 
-1. **Referências:** copiar o TCPMv2 e o miner da Kick da VM para `reference/`.
-2. **Spike da troca na Twitch (1 dia):** login TV + `RedeemCustomReward` numa
-   recompensa real. É o maior risco técnico; se o client-id da TV não puder trocar, o
-   desenho da troca muda antes de qualquer outra coisa.
+1. **Referências:** TCPMv2 e Kick miner clonados em `reference/` (feito).
+2. **Ferramenta de diagnóstico** dentro do Hub: login TV + `RedeemCustomReward` numa
+   recompensa real escolhida pelo usuário, e o modo aprender. É o maior risco técnico e
+   só pode ser validado com uma conta real do usuário.
 3. **Casca:** janela, ProfileStore + cofre, GameViewManager, modos de visualização,
    PerfGovernor, Watchdog, EventLog.
 4. **Twitch:** TwitchClient (login, assistir, bônus, streak, raids) + Redeemer.
