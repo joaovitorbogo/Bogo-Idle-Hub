@@ -43,18 +43,28 @@ export class TwitchGql {
     return { operationName: o.operationName, ...(variables ? { variables } : {}), extensions: { persistedQuery: { version: 1, sha256Hash: o.sha256Hash } } }
   }
 
+  /** Headers do post_gql_request (token da TV). */
+  async headers(): Promise<Record<string, string>> {
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `OAuth ${this.sessao.token}`,
+      'Client-Id': CLIENT_ID_TV,
+      'Client-Session-Id': this.sessaoId,
+      'Client-Version': await this.versaoCliente(),
+      'User-Agent': UA_CHROME_WIN,
+      'X-Device-Id': this.sessao.deviceId
+    }
+  }
+
+  /** Uma operação sem interpretar a resposta (status e texto crus): usada na troca, que classifica o erro. */
+  async bruta(nome: keyof typeof OPS, variables?: object): Promise<{ status: number; text: string }> {
+    const r = await this.http.request({ method: 'POST', url: GQL_URL, body: JSON.stringify(this.corpo(nome, variables)), headers: await this.headers() })
+    return { status: r.status, text: r.text }
+  }
+
   private async enviar(json: unknown): Promise<any> {
     const r = await this.http.request({
-      method: 'POST', url: GQL_URL, body: JSON.stringify(json),
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `OAuth ${this.sessao.token}`,
-        'Client-Id': CLIENT_ID_TV,
-        'Client-Session-Id': this.sessaoId,
-        'Client-Version': await this.versaoCliente(),
-        'User-Agent': UA_CHROME_WIN,
-        'X-Device-Id': this.sessao.deviceId
-      }
+      method: 'POST', url: GQL_URL, body: JSON.stringify(json), headers: await this.headers()
     })
     if (r.status === 401) throw new ErroAuth()
     if (r.status === 429) throw new ErroRateLimit()

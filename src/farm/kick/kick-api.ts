@@ -3,8 +3,10 @@
 // (KickBridge no main, dentro da sessão Chromium da conta, que põe o Authorization: Bearer).
 import type { Recompensa } from '../../shared/types'
 
-export interface PedidoPonte { method: string; url: string; headers: Record<string, string>; body?: string }
-export interface RespostaPonte { ok: boolean; status: number; corpo: string; erro?: string }
+/** `canal`: só na ponte da página oculta da Twitch (qual canal abrir). */
+export interface PedidoPonte { method: string; url: string; headers: Record<string, string>; body?: string; canal?: string }
+/** `nota`: só na página oculta da Twitch (como foi o Client-Integrity), para o diagnóstico. */
+export interface RespostaPonte { ok: boolean; status: number; corpo: string; erro?: string; nota?: string }
 export type Ponte = (r: PedidoPonte) => Promise<RespostaPonte>
 
 /** 403 que o miner não contorna (Cloudflare/IP bloqueado). */
@@ -68,6 +70,14 @@ export function mapearRecompensaKick(r: any): Recompensa {
     pausada: !!r?.is_paused,
     emEstoque: true,
     pedeTexto: !!r?.is_user_input_required
+  }
+}
+
+/** Troca sem molde: POST /api/v2/channels/<slug>/rewards/<id>/redeem com {} (endpoint suposto; não está no miner). */
+export function pedidoTrocaKick(slug: string, rewardId: string): PedidoPonte {
+  return {
+    method: 'POST', url: `${API}${encodeURIComponent(slug)}/rewards/${encodeURIComponent(rewardId)}/redeem`,
+    headers: { ...kickPoints(slug), 'Content-Type': 'application/json' }, body: '{}'
   }
 }
 
@@ -159,6 +169,12 @@ export class KickApi {
         : Array.isArray(pegar(d, 'data', 'rewards')) ? d.data.rewards
           : Array.isArray(pegar(d, 'rewards')) ? d.rewards : []
     return lista.filter((x: unknown) => ehObjeto(x) && x.id !== undefined && x.id !== null).map(mapearRecompensaKick)
+  }
+
+  /** Requisição crua pela ponte (troca/molde): sem interpretar status. */
+  async enviar(p: PedidoPonte): Promise<RespostaPonte> {
+    await this.garantirSessao()
+    return this.ponte(p)
   }
 
   // ---------- internos ----------

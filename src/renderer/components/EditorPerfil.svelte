@@ -7,6 +7,7 @@
   import { acaoPerfil, kickLogin, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, twitchLogin, twitchLoginCancelar } from '../lib/api'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
+  import RegrasTroca from './RegrasTroca.svelte'
 
   let { id, onfechar }: { id: string; onfechar: () => void } = $props()
 
@@ -157,6 +158,9 @@
           <button type="button" disabled={novo || !jogo?.urlVinculo?.[plat]} onclick={() => abrirVinculo(plat)}
             title={novo ? $t('editor.salvar_antes') : jogo?.urlVinculo?.[plat] ? '' : $t('editor.sem_vinculo')}>{$t('editor.abrir_vinculo')}</button>
         </div>
+        {#if plat === 'twitch' ? rascunho.twitchId : rascunho.kickId}
+          <RegrasTroca contaId={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''} vinculado={rascunho.vinculoConfirmado[plat]} />
+        {/if}
       </fieldset>
     {/each}
 

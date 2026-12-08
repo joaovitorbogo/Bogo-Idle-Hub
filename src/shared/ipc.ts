@@ -22,8 +22,21 @@ export const IPC = {
   twitchCodigo: 'hub:twitchCodigo', // evento → PayloadTwitchCodigo | PayloadTwitchResultado
   kickLogin: 'hub:kickLogin',      // invoke {contaId}: abre kick.com/login na partition da conta (login e "Resolver")
   kickFechou: 'hub:kickFechou',    // evento → {contaId}: a janela de login da Kick fechou
+  recompensas: 'hub:recompensas',  // invoke PedidoRecompensas → Recompensa[] (lista fresca do canal, via farm)
+  diagnostico: 'hub:diagnostico',  // invoke PedidoDiagnostico → ResultadoDiagnostico (troca REAL ignorando as regras)
+  aprender: 'hub:aprender',        // invoke PedidoAprender: abre a janela do modo aprender
+  aprendeu: 'hub:aprendeu',        // evento → EventoAprender (janela do modo aprender fechou)
+  molde: 'hub:molde',              // invoke {contaId, acao: 'info'|'apagar'} → InfoMolde (nunca o molde em si)
   // Tasks seguintes acrescentam: twitchLogin, kickLogin, recompensas, diagnostico, extensoes, exportar, importar, cofreLogin
 } as const
+
+export interface PedidoRecompensas { contaId: string; canal: string }
+export interface PedidoDiagnostico { contaId: string; canal: string; rewardId: string }
+export interface ResultadoDiagnostico { ok: boolean; detalhe: string }
+export interface PedidoAprender { contaId: string; canal: string; rewardId: string; custo: number; titulo: string }
+export interface EventoAprender { contaId: string; ok: boolean; integridade?: boolean }
+/** Só metadados do molde (sem headers nem corpo, que podem ter o token). */
+export interface InfoMolde { tem: boolean; metodo?: string; host?: string; integridade?: boolean }
 
 /** Eventos de 'hub:twitchCodigo': código a digitar, depois sucesso ou falha. */
 export type EventoTwitchLogin =

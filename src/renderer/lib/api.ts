@@ -1,6 +1,6 @@
 // Funções tipadas finas sobre window.hub.
-import { IPC, type AreaViews, type FiltroRecentes, type PedidoAcaoPerfil } from '../../shared/ipc'
-import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, Profile, StreamAccount } from '../../shared/types'
+import { IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoDiagnostico } from '../../shared/ipc'
+import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 
 export const hub = (): HubApi => window.hub
@@ -23,3 +23,8 @@ export const ouvir = (canal: string, cb: (v: any) => void): (() => void) => hub(
 export const twitchLogin = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLogin, { contaId })
 export const twitchLoginCancelar = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLoginCancelar, { contaId })
 export const kickLogin = (contaId: string): Promise<void> => hub().invoke(IPC.kickLogin, { contaId })
+export const listarRecompensas = (contaId: string, canal: string): Promise<Recompensa[]> => hub().invoke(IPC.recompensas, { contaId, canal })
+export const diagnosticar = (p: PedidoDiagnostico): Promise<ResultadoDiagnostico> => hub().invoke(IPC.diagnostico, p)
+export const aprenderTroca = (p: PedidoAprender): Promise<void> => hub().invoke(IPC.aprender, p)
+export const infoMolde = (contaId: string): Promise<InfoMolde> => hub().invoke(IPC.molde, { contaId, acao: 'info' })
+export const apagarMolde = (contaId: string): Promise<InfoMolde> => hub().invoke(IPC.molde, { contaId, acao: 'apagar' })

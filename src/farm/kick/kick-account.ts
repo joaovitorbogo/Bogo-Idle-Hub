@@ -5,10 +5,13 @@
 import type { Relogio } from '../../shared/relogio'
 import { aleatorio } from '../../shared/relogio'
 import type { ContaFarm } from '../../shared/farm-protocol'
-import type { CanalFarm, CanalStatus, EstadoStream, Recompensa } from '../../shared/types'
+import type { CanalFarm, CanalStatus, EstadoStream, MoldeTroca, Recompensa } from '../../shared/types'
 import { selecionarCanais } from '../../shared/selecionar'
 import { evento, type Emitir } from '../log'
-import { ErroAuth, ErroCloudflare, type KickApi } from './kick-api'
+import { ErroAuth, ErroCloudflare, pedidoTrocaKick, type KickApi, type RespostaPonte } from './kick-api'
+import { randomBytes } from 'node:crypto'
+import type { ResultadoTroca } from '../redeem/redeemer'
+import { aplicarMolde } from '../redeem/molde'
 import { KickSocket } from './kick-socket'
 
 /** max_concurrent do miner; o Hub limita a 2 por conta. */
@@ -20,7 +23,38 @@ const CLOUDFLARE_LIMITE = 2
 
 export interface SocketKick { conectar(): void; parar(): void }
 export type AbrirSocketKick = (slug: string, d: { token: string; channelId: number; livestreamId: number; aoDesistir: () => void }) => SocketKick
-type ApiKick = Pick<KickApi, 'canal' | 'livestreamId' | 'wsToken' | 'saldo' | 'recompensas'>
+type ApiKick = Pick<KickApi, 'canal' | 'livestreamId' | 'wsToken' | 'saldo' | 'recompensas'> & Partial<Pick<KickApi, 'enviar'>>
+
+const MAX_BRUTO = 4000
+
+/** Só https://kick.com e subdomínios (a ponte recusa o resto de qualquer jeito). */
+function ehKick(url: string): boolean {
+  try { const u = new URL(url); return u.protocol === 'https:' && (u.hostname === 'kick.com' || u.hostname.endsWith('.kick.com')) } catch { return false }
+}
+
+/** Classifica a resposta da troca: 400/404/405 (ou HTML) = protocolo (pede o modo aprender); o resto é falha comum. */
+export function classificarTrocaKick(r: RespostaPonte): ResultadoTroca {
+  const bruto = `HTTP ${r.status}${r.erro ? ` (${r.erro})` : ''}
+${(r.corpo ?? '').slice(0, MAX_BRUTO)}`
+  if (r.status === 0) return { ok: false, erro: r.erro ?? 'sem resposta da Kick', protocolo: false, bruto, transitorio: true }
+  if (r.status === 400 || r.status === 404 || r.status === 405) return { ok: false, erro: `HTTP ${r.status}`, protocolo: true, bruto }
+  const t = (r.corpo ?? '').trim()
+  let j: any
+  if (t) { try { j = JSON.parse(t) } catch { j = undefined } }
+  const mensagem = (): string | undefined => {
+    const m = j?.status?.message ?? j?.message ?? j?.error ?? j?.data?.message
+    return m === undefined || m === null ? undefined : String(typeof m === 'object' ? JSON.stringify(m) : m)
+  }
+  if (r.status >= 200 && r.status < 300) {
+    if (t && j === undefined) return { ok: false, erro: 'resposta da Kick não é JSON', protocolo: true, bruto }
+    if (j?.status?.error === true || j?.success === false) return { ok: false, erro: mensagem() ?? 'a Kick recusou a troca', protocolo: false, bruto }
+    return { ok: true, bruto }
+  }
+  if (r.status === 401) return { ok: false, erro: 'sessão da Kick expirada (401)', protocolo: false, bruto, transitorio: true }
+  if (r.status === 403) return { ok: false, erro: 'a Kick (Cloudflare) recusou a troca (403)', protocolo: false, bruto, transitorio: true }
+  const m = mensagem()
+  return { ok: false, erro: `HTTP ${r.status}${m ? `: ${m}` : ''}`, protocolo: false, bruto, transitorio: r.status === 429 || r.status >= 500 }
+}
 
 interface CanalKick {
   slug: string
@@ -53,6 +87,8 @@ export class ContaKick {
     abrirSocket?: AbrirSocketKick
     /** Chamado no parar(): cancela as requisições pendentes na ponte. */
     aoParar?: () => void
+    /** Saldo de um canal lido (o farm dispara o Redeemer quando muda). */
+    aoSaldo?: (slug: string, saldo: number) => void
   }) {
     this.conta = d.conta
     this.abrirSocket = d.abrirSocket ?? ((_slug, x) => new KickSocket({ ...x, relogio: d.relogio }))
@@ -68,6 +104,37 @@ export class ContaKick {
     const lista = await this.chamar(() => this.d.api.recompensas(s))
     this.canal(s).recompensas = lista
     return lista
+  }
+
+  /** Antes de uma passada do Redeemer: recompensas e saldo frescos do canal (assistido ou não). */
+  async prepararTroca(slug: string): Promise<void> {
+    const s = norm(slug)
+    if (!s || this.parado) return
+    await this.listarRecompensas(s)
+    const v = await this.chamar(() => this.d.api.saldo(s), true)
+    if (v !== null && !this.parado) this.definirSaldo(this.canal(s), v)
+  }
+
+  /** Molde de troca (modo aprender) novo ou apagado. */
+  definirMolde(m?: MoldeTroca): void {
+    this.conta = { ...this.conta, molde: m }
+  }
+
+  /** Trocador do Redeemer: o molde pela ponte, ou o POST suposto de /rewards/<id>/redeem. */
+  async trocar(slug: string, r: Recompensa): Promise<ResultadoTroca> {
+    const s = norm(slug)
+    if (!this.d.api.enviar) return { ok: false, erro: 'sem ponte da Kick', protocolo: false }
+    const molde = this.conta.molde
+    const p = molde
+      ? aplicarMolde(molde, { rewardId: r.id, cost: r.custo, transactionId: randomBytes(16).toString('hex'), title: r.titulo })
+      : pedidoTrocaKick(s, r.id)
+    if (!ehKick(p.url)) return { ok: false, erro: 'molde com endereço fora da Kick', protocolo: true }
+    if (this.parado) return { ok: false, erro: 'conta Kick parada', protocolo: false, transitorio: true }
+    try {
+      return classificarTrocaKick(await this.d.api.enviar(p))
+    } catch (e) {
+      return { ok: false, erro: (e as Error)?.message ?? String(e), protocolo: false, transitorio: true }
+    }
   }
 
   /** CanalStatus[] dos canais ativos, na ordem de prioridade. */
@@ -209,7 +276,7 @@ export class ContaKick {
       void this.lacoSaldo(c, AbortSignal.any([this.ac.signal, acSaldo.signal]))
       try {
         const s = await this.chamar(() => this.d.api.saldo(c.slug), true)
-        if (s !== null && !acSaldo.signal.aborted) c.saldo = s
+        if (s !== null && !acSaldo.signal.aborted) this.definirSaldo(c, s)
       } catch (e) { this.falha(e, 'pontos de ' + c.slug) }
     } catch (e) {
       this.falha(e, 'início de ' + c.slug)
@@ -226,7 +293,7 @@ export class ContaKick {
         if (sinal.aborted) return
         if (s === null) continue
         const antes = c.saldo
-        c.saldo = s
+        this.definirSaldo(c, s)
         if (antes !== undefined && s > antes) {
           const ganho = s - antes
           evento(this.d.emitir, { tipo: 'pontos', texto: `+${ganho} · ${c.slug} (total ${s})`, valor: ganho, contaId: this.conta.id, canal: c.slug })
@@ -234,6 +301,11 @@ export class ContaKick {
         this.emitirEstado()
       } catch (e) { this.falha(e, 'pontos de ' + c.slug) }
     }
+  }
+
+  private definirSaldo(c: CanalKick, s: number): void {
+    c.saldo = s
+    this.d.aoSaldo?.(c.slug, s)
   }
 
   /** _stop_streamer */

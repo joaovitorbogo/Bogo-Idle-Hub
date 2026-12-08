@@ -40,3 +40,15 @@ describe('PontesKick', () => {
     expect(await x.ponte({ method: 'GET', url: 'u', headers: {} })).toMatchObject({ erro: 'cancelada' })
   })
 })
+
+describe('PontesKick — página oculta da Twitch', () => {
+  it('tipo twitch:pagina manda twitch:pagina com o canal e aceita twitch:pagina:resposta', async () => {
+    const enviados: any[] = []
+    const p = new PontesKick((m) => enviados.push(m), new RelogioFalso())
+    const { ponte } = p.criar('c1', 'twitch:pagina')
+    const r = ponte({ method: 'POST', url: 'https://gql.twitch.tv/gql', headers: { A: '1' }, body: '{}', canal: 'pokeidle' })
+    expect(enviados[0]).toEqual({ t: 'twitch:pagina', reqId: 1, contaId: 'c1', canal: 'pokeidle', method: 'POST', url: 'https://gql.twitch.tv/gql', headers: { A: '1' }, body: '{}' })
+    p.resposta({ t: 'twitch:pagina:resposta', reqId: 1, ok: true, status: 200, corpo: 'x' })
+    expect(await r).toEqual({ ok: true, status: 200, corpo: 'x' })
+  })
+})

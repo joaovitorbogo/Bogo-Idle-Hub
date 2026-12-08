@@ -1,0 +1,143 @@
+import { describe, it, expect, vi } from 'vitest'
+import { Redeemer } from '../../src/farm/redeem/redeemer'
+import { RelogioFalso } from '../../src/shared/relogio'
+
+const regra = { id: 'g', canal: 'c', rewardId: 'R', rewardTitulo: 'Pokébola', modo: 'sempre' as const, ativa: true }
+const rec = { id: 'R', titulo: 'Pokébola', custo: 1000, ativa: true, pausada: false, emEstoque: true, pedeTexto: false }
+
+function montar(o: { saldo?: number; trocar?: any } = {}) {
+  const r = new RelogioFalso(); const msgs: any[] = []; let saldo = o.saldo ?? 3500
+  const trocador = { trocar: vi.fn(o.trocar ?? (async () => { saldo -= 1000; return { ok: true } })) }
+  const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => saldo, recompensas: () => [rec], atualizarRecompensas: async () => {}, regras: () => [regra], podeTrocar: () => true, rnd: () => 0 })
+  return { r, msgs, trocador, red }
+}
+
+describe('Redeemer', () => {
+  it('troca enquanto houver saldo, com intervalo entre trocas', async () => {
+    const { r, msgs, trocador, red } = montar()
+    red.gatilho(); await r.avancar(2000 + 3000 * 3 + 100)
+    expect(trocador.trocar).toHaveBeenCalledTimes(3)
+    expect(msgs.filter((m) => m.evento?.tipo === 'troca_ok')).toHaveLength(3)
+    expect(red.trocasHoje('g')).toBe(3)
+  })
+  it('erro de protocolo pede molde uma vez e para', async () => {
+    const { r, msgs, trocador, red } = montar({ trocar: async () => ({ ok: false, erro: 'PersistedQueryNotFound', protocolo: true }) })
+    red.gatilho(); await r.avancar(20000); red.gatilho(); await r.avancar(20000)
+    expect(msgs.filter((m) => m.t === 'precisa_molde')).toHaveLength(1)
+    expect(trocador.trocar).toHaveBeenCalledTimes(1)
+  })
+  it('3 falhas comuns seguidas desativam a regra', async () => {
+    const { r, msgs, red } = montar({ trocar: async () => ({ ok: false, erro: 'TRANSACTION_IN_PROGRESS', protocolo: false }) })
+    for (let i = 0; i < 3; i++) { red.gatilho(); await r.avancar(20000) }
+    expect(msgs).toContainEqual({ t: 'regra:desativar', contaId: 'c1', regraId: 'g' })
+  })
+  it('pulo só é registrado quando o motivo muda', async () => {
+    const { r, msgs, red } = montar({ saldo: 10 })
+    red.gatilho(); await r.avancar(3000); red.gatilho(); await r.avancar(3000)
+    expect(msgs.filter((m) => m.evento?.tipo === 'troca_pulada')).toHaveLength(1)
+  })
+})
+
+describe('Redeemer — extras', () => {
+  function montar2(o: { saldo?: number; trocar?: any; regras?: any[]; rec?: any; podeTrocar?: boolean } = {}) {
+    const r = new RelogioFalso(); const msgs: any[] = []; const st = { saldo: o.saldo ?? 3500, regras: o.regras ?? [regra] }
+    const trocador = { trocar: vi.fn(o.trocar ?? (async () => { st.saldo -= 1000; return { ok: true, bruto: '{"ok":1}' } })) }
+    const atualizar = vi.fn(async () => {})
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => st.saldo, recompensas: () => [o.rec ?? rec], atualizarRecompensas: atualizar, regras: () => st.regras, podeTrocar: () => o.podeTrocar ?? true, rnd: () => 0 })
+    const eventos = () => msgs.filter((m) => m.t === 'evento').map((m) => m.evento)
+    return { r, msgs, trocador, red, st, atualizar, eventos }
+  }
+
+  it('debounce: vários gatilhos seguidos viram uma passada só', async () => {
+    const t = montar2({ saldo: 1500 })
+    t.red.gatilho(); await t.r.avancar(1000); t.red.gatilho(); await t.r.avancar(1000); t.red.gatilho()
+    await t.r.avancar(1900)
+    expect(t.atualizar).not.toHaveBeenCalled()
+    await t.r.avancar(200)
+    expect(t.atualizar).toHaveBeenCalledTimes(1)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(1)
+  })
+  it('evento troca_ok com título, custo e valor', async () => {
+    const t = montar2({ saldo: 1000 })
+    t.red.gatilho(); await t.r.avancar(3000)
+    expect(t.eventos()).toContainEqual(expect.objectContaining({ tipo: 'troca_ok', texto: 'Pokébola · −1000', valor: 1000, contaId: 'c1', canal: 'c' }))
+  })
+  it('manter_reserva não gasta abaixo da reserva', async () => {
+    const t = montar2({ saldo: 3500, regras: [{ ...regra, modo: 'manter_reserva', reserva: 1500 }] })
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(2)
+    expect(t.st.saldo).toBe(1500)
+  })
+  it('maxPorDia limita e zera na virada do dia', async () => {
+    const t = montar2({ saldo: 100000, regras: [{ ...regra, maxPorDia: 2 }] })
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(2)
+    await t.r.avancar(24 * 3600_000)
+    expect(t.red.trocasHoje('g')).toBe(0)
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(4)
+  })
+  it('saldo que a plataforma ainda não atualizou não gera troca a mais', async () => {
+    const t = montar2({ saldo: 1500, trocar: async () => ({ ok: true }) }) // saldo nunca muda
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(1)
+  })
+  it('sem vínculo confirmado não troca', async () => {
+    const t = montar2({ podeTrocar: false })
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).not.toHaveBeenCalled()
+    expect(t.eventos()).toContainEqual(expect.objectContaining({ tipo: 'troca_pulada' }))
+  })
+  it('molde novo libera a conta depois do erro de protocolo', async () => {
+    let n = 0
+    const t = montar2({ saldo: 1000, trocar: async () => (++n === 1 ? { ok: false, erro: 'HTTP 400', protocolo: true } : { ok: true }) })
+    t.red.gatilho(); await t.r.avancar(20000)
+    expect(t.msgs).toContainEqual({ t: 'precisa_molde', contaId: 'c1', motivo: 'HTTP 400' })
+    t.red.moldeChegou(); await t.r.avancar(20000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(2)
+  })
+  it('regra desativada só volta depois que o main grava ativa=false e o usuário religa', async () => {
+    const t = montar2({ trocar: async () => ({ ok: false, erro: 'X', protocolo: false }) })
+    for (let i = 0; i < 4; i++) { t.red.gatilho(); await t.r.avancar(20000) }
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(3)
+    expect(t.eventos()).toContainEqual(expect.objectContaining({ tipo: 'troca_falhou', texto: expect.stringContaining('Regra desativada após 3 falhas') }))
+    t.st.regras = [{ ...regra, ativa: false }]; t.red.gatilho(); await t.r.avancar(20000)
+    t.st.regras = [regra]; t.red.gatilho(); await t.r.avancar(20000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(4)
+  })
+  it('erro transitório (sessão, Cloudflare, 429) não desativa a regra e não repete o evento', async () => {
+    const t = montar2({ trocar: async () => ({ ok: false, erro: 'sessão da Kick expirada (401)', protocolo: false, transitorio: true }) })
+    for (let i = 0; i < 5; i++) { t.red.gatilho(); await t.r.avancar(20000) }
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(5)
+    expect(t.msgs.filter((m) => m.t === 'regra:desativar')).toHaveLength(0)
+    expect(t.eventos().filter((e) => e.tipo === 'troca_falhou')).toHaveLength(1)
+  })
+  it('exceção do trocador conta como falha comum', async () => {
+    const t = montar2({ trocar: async () => { throw new Error('rede caiu') } })
+    t.red.gatilho(); await t.r.avancar(20000)
+    expect(t.eventos()).toContainEqual(expect.objectContaining({ tipo: 'troca_falhou', texto: 'Pokébola: rede caiu' }))
+  })
+  it('varredura a cada 5 min depois de iniciar()', async () => {
+    const t = montar2({ saldo: 0 })
+    t.red.iniciar(); await t.r.avancar(3000)
+    expect(t.atualizar).toHaveBeenCalledTimes(1)
+    await t.r.avancar(5 * 60_000)
+    expect(t.atualizar).toHaveBeenCalledTimes(2)
+    t.red.parar(); await t.r.avancar(10 * 60_000)
+    expect(t.atualizar).toHaveBeenCalledTimes(2)
+  })
+  it('diagnosticar troca ignorando a regra e devolve a resposta bruta', async () => {
+    const t = montar2({ regras: [] })
+    const r = await t.red.diagnosticar('C', 'R')
+    expect(r.ok).toBe(true)
+    expect(r.detalhe).toContain('{"ok":1}')
+    expect(t.trocador.trocar).toHaveBeenCalledWith('c', rec)
+  })
+  it('diagnosticar explica por que não trocou', async () => {
+    const t = montar2({ saldo: 5 })
+    const r = await t.red.diagnosticar('c', 'R')
+    expect(r).toMatchObject({ ok: false })
+    expect(r.detalhe).toContain('saldo insuficiente')
+    expect(t.trocador.trocar).not.toHaveBeenCalled()
+  })
+})

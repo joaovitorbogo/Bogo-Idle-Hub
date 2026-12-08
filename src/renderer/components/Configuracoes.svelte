@@ -5,6 +5,7 @@
   import { salvarConfig } from '../lib/api'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
+  import Diagnostico from './Diagnostico.svelte'
 
   let { onfechar }: { onfechar: () => void } = $props()
 
@@ -28,7 +29,7 @@
   const soon = () => $t('em_breve')
 </script>
 
-<Modal titulo={$t('cfg.titulo')} {onfechar} largura={480}>
+<Modal titulo={$t('cfg.titulo')} {onfechar} largura={560}>
   <div class="col">
     <label>{$t('cfg.idioma')}
       <select bind:value={cfg.idioma} onchange={gravar}><option value="pt-BR">Português (Brasil)</option><option value="en">English</option></select>
@@ -51,6 +52,10 @@
         <button disabled title={soon()}>{$t('cfg.conectar_twitch')}</button>
         <button disabled title={soon()}>{$t('cfg.conectar_kick')}</button>
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>{$t('diag.titulo')}</legend>
+      <Diagnostico />
     </fieldset>
     <fieldset>
       <legend>{$t('cfg.extensoes')}</legend>

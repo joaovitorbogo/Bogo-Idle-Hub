@@ -5,6 +5,8 @@ import type { Relogio } from '../../shared/relogio'
 import type { Ponte, RespostaPonte } from './kick-api'
 
 export const TIMEOUT_PONTE_MS = 30_000
+/** A página oculta da Twitch precisa carregar o site antes de trocar. */
+export const TIMEOUT_PAGINA_MS = 60_000
 
 interface Pendente { dono: object; ok: (r: RespostaPonte) => void; ac: AbortController }
 
@@ -14,8 +16,9 @@ export class PontesKick {
 
   constructor(private readonly enviar: (m: FarmParaMain) => void, private readonly relogio: Relogio) {}
 
-  /** Uma ponte por conta; cancelar() resolve na hora as requisições pendentes dela e recusa as próximas. */
-  criar(contaId: string): { ponte: Ponte; cancelar: () => void } {
+  /** Uma ponte por conta; cancelar() resolve na hora as requisições pendentes dela e recusa as próximas.
+   *  `tipo` 'twitch:pagina': a mesma fila de pedidos, mas o main executa numa página twitch.tv oculta da partition. */
+  criar(contaId: string, tipo: 'kick' | 'twitch:pagina' = 'kick'): { ponte: Ponte; cancelar: () => void } {
     const dono = {}
     let cancelada = false
     const ponte: Ponte = (r) => new Promise<RespostaPonte>((ok) => {
@@ -23,12 +26,14 @@ export class PontesKick {
       const reqId = ++this.seq
       const ac = new AbortController()
       this.pendentes.set(reqId, { dono, ok, ac })
-      this.relogio.esperar(TIMEOUT_PONTE_MS, ac.signal)
+      this.relogio.esperar(tipo === 'twitch:pagina' ? TIMEOUT_PAGINA_MS : TIMEOUT_PONTE_MS, ac.signal)
         .then(() => this.resolver(reqId, { ok: false, status: 0, corpo: '', erro: 'timeout' }), () => {})
-      this.enviar({
-        t: 'kick:requisicao', reqId, contaId, method: r.method, url: r.url, headers: r.headers,
-        ...(r.body !== undefined ? { body: r.body } : {})
-      })
+      const corpo = r.body !== undefined ? { body: r.body } : {}
+      if (tipo === 'twitch:pagina') {
+        this.enviar({ t: 'twitch:pagina', reqId, contaId, canal: r.canal ?? '', method: r.method, url: r.url, headers: r.headers, ...corpo })
+      } else {
+        this.enviar({ t: 'kick:requisicao', reqId, contaId, method: r.method, url: r.url, headers: r.headers, ...corpo })
+      }
     })
     const cancelar = () => {
       cancelada = true
@@ -39,8 +44,9 @@ export class PontesKick {
     return { ponte, cancelar }
   }
 
-  resposta(m: Extract<MainParaFarm, { t: 'kick:resposta' }>): void {
-    this.resolver(m.reqId, { ok: m.ok, status: m.status, corpo: m.corpo, ...(m.erro !== undefined ? { erro: m.erro } : {}) })
+  resposta(m: Extract<MainParaFarm, { t: 'kick:resposta' | 'twitch:pagina:resposta' }>): void {
+    const nota = 'nota' in m && m.nota !== undefined ? { nota: m.nota } : {}
+    this.resolver(m.reqId, { ok: m.ok, status: m.status, corpo: m.corpo, ...(m.erro !== undefined ? { erro: m.erro } : {}), ...nota })
   }
 
   private resolver(reqId: number, r: RespostaPonte): void {

@@ -1,14 +1,18 @@
 // Conta Twitch completa: port do run loop do TwitchChannelPointsMiner.py + WebSocketsPool.on_message
 // + load_channel_points_context/claim_bonus/update_raid do Twitch.py (TCPMv2, GPL-3.0).
+import { randomBytes } from 'node:crypto'
 import type { Http } from '../http'
 import type { Relogio } from '../../shared/relogio'
 import { aleatorio, relogioReal } from '../../shared/relogio'
 import type { ContaFarm } from '../../shared/farm-protocol'
-import type { CanalFarm, CanalStatus, EstadoStream, Recompensa } from '../../shared/types'
+import type { CanalFarm, CanalStatus, EstadoStream, MoldeTroca, Recompensa } from '../../shared/types'
 import { evento, type Emitir } from '../log'
 import { ErroAuth, TwitchGql } from './gql'
 import { TwitchWatcher, type CanalTwitch } from './watcher'
 import { TwitchPubSub, type MensagemPubSub } from './pubsub'
+import type { ResultadoTroca } from '../redeem/redeemer'
+import { aplicarMolde, semHeader, temHeader } from '../redeem/molde'
+import type { Ponte } from '../kick/kick-api'
 
 interface CanalConta extends CanalTwitch {
   saldo?: number
@@ -40,6 +44,34 @@ export function mapearRecompensa(r: any, agora: number): Recompensa {
     resgatadasNoStream: r.redemptionsRedeemedCurrentStream ?? undefined,
     pedeTexto: !!r.isUserInputRequired
   }
+}
+
+const MAX_BRUTO = 4000
+/** Erros de GQL que indicam que o formato da troca não serve (pede o modo aprender). */
+const ERRO_PROTOCOLO = /persistedquerynotfound|persisted query not found|integrity|unknown operation|operation not found|cannot query field|unknown type|unauthorized/i
+
+/** Classifica a resposta de RedeemCustomReward: erro de protocolo (molde) x erro comum (regra do canal, rede...). */
+export function classificarTrocaTwitch(status: number, texto: string): ResultadoTroca {
+  const bruto = `HTTP ${status}
+${(texto ?? '').slice(0, MAX_BRUTO)}`
+  if (status === 400) return { ok: false, erro: 'HTTP 400', protocolo: true, bruto }
+  if (status === 401 || status === 403) return { ok: false, erro: `HTTP ${status} (a Twitch recusou o token para a troca)`, protocolo: true, bruto }
+  if (status === 429) return { ok: false, erro: 'HTTP 429 (limite de requisições)', protocolo: false, bruto, transitorio: true }
+  if (status !== 200) return { ok: false, erro: `HTTP ${status}`, protocolo: false, bruto, transitorio: status === 0 || status >= 500 }
+  let j: any
+  try { j = JSON.parse(texto) } catch { return { ok: false, erro: 'resposta da Twitch não é JSON', protocolo: true, bruto } }
+  const d = Array.isArray(j) ? (j.find((x) => x?.data?.redeemCommunityPointsCustomReward !== undefined) ?? j[0]) : j
+  const erros = (Array.isArray(d?.errors) ? d.errors : []).map((e: any) => String(e?.message ?? JSON.stringify(e)))
+  if (erros.some((m: string) => ERRO_PROTOCOLO.test(m))) return { ok: false, erro: erros.join('; '), protocolo: true, bruto }
+  const res = d?.data?.redeemCommunityPointsCustomReward
+  if (res?.error) return { ok: false, erro: String(res.error.code ?? res.error.message ?? JSON.stringify(res.error)), protocolo: false, bruto }
+  if (erros.length) return { ok: false, erro: erros.join('; '), protocolo: false, bruto }
+  if (res) return { ok: true, bruto }
+  return { ok: false, erro: 'resposta sem resultado da troca', protocolo: false, bruto }
+}
+
+function ehGqlTwitch(url: string): boolean {
+  try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'gql.twitch.tv' } catch { return false }
 }
 
 type PubSubLike = Pick<TwitchPubSub, 'inscrever' | 'iniciar' | 'parar'> & {
@@ -75,6 +107,10 @@ export class ContaTwitch {
     aoSaldo?: (canal: string, saldo: number) => void
     /** Pausa entre canais na partida (random.uniform(0.3, 0.7) do TCPMv2). Padrão: tempo real. */
     pausa?: (ms: number) => Promise<void>
+    /** Executa a troca numa página twitch.tv oculta da partition (molde com Client-Integrity). */
+    pagina?: Ponte
+    /** Chamado quando a conta para (inclusive sozinha, ao pedir relogar). */
+    aoParar?: () => void
   }) {
     this.conta = d.conta
     this.ordem = logins(d.conta.canais)
@@ -116,9 +152,53 @@ export class ContaTwitch {
     return this.ativos().map((c) => ({ slug: c.login, aoVivo: c.aoVivo, assistindo: c.aoVivo && this.assistidos.has(c.login), saldo: c.saldo }))
   }
 
-  /** Recarrega o ChannelPointsContext do canal (custos/cooldowns frescos) e devolve as recompensas. */
+  /** Molde de troca (modo aprender) novo ou apagado. */
+  definirMolde(m?: MoldeTroca): void {
+    this.conta = { ...this.conta, molde: m }
+  }
+
+  /** Trocador do Redeemer: RedeemCustomReward com o token da TV, ou o molde capturado no modo aprender. */
+  async trocar(login: string, r: Recompensa): Promise<ResultadoTroca> {
+    const l = norm(login)
+    if (this.parado) return { ok: false, erro: 'conta Twitch parada', protocolo: false, transitorio: true }
+    const channelID = this.channelId(l)
+    if (!channelID) return { ok: false, erro: `canal ${l} ainda não resolvido na Twitch`, protocolo: false }
+    const transactionID = randomBytes(16).toString('hex')
+    const molde = this.conta.molde
+    try {
+      if (!molde) {
+        const res = await this.gql.bruta('RedeemCustomReward', { input: { channelID, cost: r.custo, prompt: null, rewardID: r.id, title: r.titulo, transactionID } })
+        return classificarTrocaTwitch(res.status, res.text)
+      }
+      const p = aplicarMolde(molde, { rewardId: r.id, cost: r.custo, transactionId: transactionID, channelId: channelID, title: r.titulo })
+      if (!ehGqlTwitch(p.url)) return { ok: false, erro: 'molde com endereço fora de gql.twitch.tv', protocolo: true }
+      if (temHeader(p.headers, 'Client-Integrity') && this.d.pagina) {
+        // O token de integridade expira: a página oculta pede um novo à própria Twitch antes de trocar.
+        const res = await this.d.pagina({ method: p.method, url: p.url, headers: semHeader(p.headers, 'Client-Integrity'), body: p.body, canal: l })
+        if (res.status === 0) return { ok: false, erro: `página oculta da Twitch: ${res.erro ?? 'sem resposta'}`, protocolo: false, bruto: res.corpo, transitorio: true }
+        const c = classificarTrocaTwitch(res.status, res.corpo)
+        return res.nota ? { ...c, bruto: `[${res.nota}]
+${c.bruto ?? ''}` } : c
+      }
+      const tw = this.conta.twitch
+      const headers = temHeader(p.headers, 'Authorization') || !tw ? p.headers : { ...p.headers, Authorization: `OAuth ${tw.token}` }
+      const res = await this.d.http.request({ method: p.method, url: p.url, headers, body: p.body })
+      return classificarTrocaTwitch(res.status, res.text)
+    } catch (e) {
+      // Falha de rede/timeout: passageira.
+      return { ok: false, erro: (e as Error)?.message ?? String(e), protocolo: false, transitorio: true }
+    }
+  }
+
+  /** Recarrega o ChannelPointsContext do canal (custos/cooldowns frescos) e devolve as recompensas.
+   *  Canal fora da lista de farm (ex.: só tem regra de troca) é resolvido aqui, sem passar a ser assistido. */
   async listarRecompensas(login: string): Promise<Recompensa[]> {
-    const c = this.canais.get(norm(login))
+    const l = norm(login)
+    let c = this.canais.get(l)
+    if (!c && l && this.iniciado && !this.parado && !this.inexistentes.has(l) && !this.resolvendo.has(l)) {
+      this.resolvendo.add(l)
+      try { c = await this.resolver(l) } finally { this.resolvendo.delete(l) }
+    }
     if (!c) return []
     if (!this.parado && this.iniciado) {
       try { await this.carregarContexto(c) } catch (e) { this.falha(e, 'recompensas de ' + c.login) }
@@ -169,6 +249,7 @@ export class ContaTwitch {
     this.ac.abort()
     this.watcher?.parar()
     this.pubsub?.parar()
+    this.d.aoParar?.()
   }
 
   /** Nova lista de canais da config: ativa/desativa os conhecidos e resolve os novos. */

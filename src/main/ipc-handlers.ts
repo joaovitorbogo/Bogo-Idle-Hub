@@ -1,6 +1,6 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { IPC, type AreaViews, type FiltroRecentes, type PedidoAcaoPerfil } from '../shared/ipc'
-import type { Configuracoes, Game, Profile, StreamAccount } from '../shared/types'
+import { IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
+import type { Configuracoes, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
 import type { ProfileStore } from './store/profile-store'
 import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
@@ -27,7 +27,18 @@ export interface DepsHandlers {
   kickLogin?: (contaId: string) => void
   /** Conta removida (a Kick apaga a sessão da partition). */
   contaRemovida?: (c: StreamAccount) => void
+  /** Lista fresca de recompensas do canal (pede ao farm). */
+  recompensas?: (contaId: string, canal: string) => Promise<Recompensa[]>
+  /** Troca real de diagnóstico (farm). */
+  diagnostico?: (p: PedidoDiagnostico) => Promise<ResultadoDiagnostico>
+  /** Abre a janela do modo aprender. */
+  aprender?: (conta: StreamAccount, p: PedidoAprender) => void
+  /** Metadados do molde / apagar o molde da conta. */
+  molde?: (contaId: string, acao: 'info' | 'apagar') => InfoMolde
 }
+
+/** Canal da Twitch/Kick: letras, números, _ . - (vai para URLs). */
+const CANAL_OK = /^[A-Za-z0-9_.-]{1,40}$/
 
 const MODOS = new Set(['grade', 'foco', 'painel'])
 
@@ -67,6 +78,38 @@ export function registrarHandlers(d: DepsHandlers): void {
     const c = d.store.dados.contas.find((x) => x.id === contaId)
     if (!c || c.plataforma !== 'kick') throw new Error('Conta Kick não encontrada')
     d.kickLogin?.(contaId)
+  })
+
+  const contaStream = (contaId: unknown): StreamAccount => {
+    const c = d.store.dados.contas.find((x) => x.id === contaId)
+    if (!c) throw new Error('Conta de streaming não encontrada')
+    return c
+  }
+  const canalValido = (canal: unknown): string => {
+    if (typeof canal !== 'string' || !CANAL_OK.test(canal.trim())) throw new Error('Canal inválido')
+    return canal.trim().toLowerCase()
+  }
+  handle(IPC.recompensas, async ({ contaId, canal }: PedidoRecompensas) => {
+    contaStream(contaId)
+    if (!d.recompensas) return []
+    return d.recompensas(contaId, canalValido(canal))
+  })
+  handle(IPC.diagnostico, async (p: PedidoDiagnostico) => {
+    contaStream(p?.contaId)
+    if (!ehTexto(p.rewardId)) throw new Error('Recompensa inválida')
+    if (!d.diagnostico) throw new Error('Diagnóstico indisponível')
+    return d.diagnostico({ contaId: p.contaId, canal: canalValido(p.canal), rewardId: p.rewardId })
+  })
+  handle(IPC.aprender, (p: PedidoAprender) => {
+    const c = contaStream(p?.contaId)
+    if (!ehTexto(p.rewardId) || typeof p.custo !== 'number' || !Number.isFinite(p.custo)) throw new Error('Recompensa inválida')
+    if (!d.aprender) throw new Error('Modo aprender indisponível')
+    d.aprender(c, { contaId: c.id, canal: canalValido(p.canal), rewardId: p.rewardId, custo: p.custo, titulo: String(p.titulo ?? '').slice(0, 100) })
+  })
+  handle(IPC.molde, ({ contaId, acao }: { contaId: string; acao: 'info' | 'apagar' }) => {
+    contaStream(contaId)
+    if (acao !== 'info' && acao !== 'apagar') throw new Error('Ação inválida')
+    return d.molde?.(contaId, acao) ?? { tem: false }
   })
 
   handle(IPC.salvarPerfil, (p: Profile) => {

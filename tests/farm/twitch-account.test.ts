@@ -247,7 +247,7 @@ describe('ContaTwitch (paridade TCPMv2)', () => {
   })
   it('listarRecompensas recarrega o contexto do canal', async () => {
     semWatcher()
-    const { c, gql } = montar(); await c.iniciar()
+    const { c, gql } = montar({ gql: { GetIDFromLogin: (v: any) => ({ data: { user: v.login === 'desconhecido' ? null : { id: '777' } } }) } }); await c.iniciar()
     const antes = gql.chamadas.length
     const rs = await c.listarRecompensas('pokeidle')
     expect(rs[0]).toMatchObject({ id: 'R1' })

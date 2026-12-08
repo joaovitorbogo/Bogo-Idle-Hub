@@ -1,10 +1,10 @@
-import { app, BaseWindow, BrowserWindow, WebContentsView } from 'electron'
+import { app, BaseWindow, BrowserWindow, Notification, WebContentsView } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { IPC } from '../shared/ipc'
-import type { Game, EstadoStream, CanalStatus, MoldeTroca } from '../shared/types'
+import type { Game, EstadoStream, CanalStatus, MoldeTroca, Recompensa } from '../shared/types'
 import type { ContaFarm } from '../shared/farm-protocol'
 import { FarmHost } from './farm/farm-host'
 import { arqPerfis, arqVault, dirDados, dirEventos } from './paths'
@@ -17,6 +17,8 @@ import { Watchdog } from './watchdog/watchdog'
 import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
 import { KickBridge } from './kick/kick-bridge'
+import { ModoAprender, exigeIntegridade } from './redeem/aprender'
+import { PaginaTwitch } from './redeem/pagina-twitch'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
 const SMOKE = process.argv.includes('--smoke')
@@ -141,6 +143,34 @@ function iniciar(): App {
   // (o farm acorda a conta que estava em relogar/precisa_atencao).
   const kick = new KickBridge(store)
   kick.on('fechou', (contaId: string) => { enviarConfig(); enviar(IPC.kickFechou, { contaId }) })
+  // Troca automática: página oculta da Twitch (molde com Client-Integrity), modo aprender e pedidos ao farm
+  // que o painel espera (lista de recompensas, diagnóstico).
+  const paginaTwitch = new PaginaTwitch()
+  const aprender = new ModoAprender()
+  const pedidosRecompensas = new Map<string, ((r: Recompensa[]) => void)[]>()
+  const pedidosDiagnostico = new Map<string, ((r: { ok: boolean; detalhe: string }) => void)[]>()
+  const esperarFarm = <T>(mapa: Map<string, ((r: T) => void)[]>, chave: string, ms: number, vazio: T, pedir: () => void): Promise<T> =>
+    new Promise<T>((ok) => {
+      const fila = mapa.get(chave) ?? []
+      let feito = false
+      const cb = (r: T) => { if (feito) return; feito = true; clearTimeout(t); ok(r) }
+      const t = setTimeout(() => {
+        const f = mapa.get(chave); const i = f?.indexOf(cb) ?? -1
+        if (f && i >= 0) f.splice(i, 1)
+        cb(vazio)
+      }, ms)
+      fila.push(cb)
+      mapa.set(chave, fila)
+      pedir()
+    })
+  const responderFarm = <T>(mapa: Map<string, ((r: T) => void)[]>, chave: string, r: T) => {
+    const f = mapa.get(chave); mapa.delete(chave)
+    for (const cb of f ?? []) cb(r)
+  }
+  const avisar = (texto: string) => {
+    if (!store.dados.config.notificacoes.windows || !Notification.isSupported()) return
+    try { new Notification({ title: 'Bogo-Idle-Hub', body: texto, silent: !store.dados.config.notificacoes.som }).show() } catch { /* sem notificação */ }
+  }
   // Respostas da ponte só valem para o processo do farm que pediu (reqId recomeça quando ele reinicia).
   let geracaoFarm = 0
   // Farm caiu: nada está farmando; limpa o "farmando" velho da UI.
@@ -172,6 +202,30 @@ function iniciar(): App {
     } else if (m.t === 'estado') {
       estadosStream[m.contaId] = { estado: m.estado, canais: m.canais }
       enviar(IPC.estadosStream, { ...estadosStream })
+    } else if (m.t === 'recompensas') {
+      responderFarm(pedidosRecompensas, `${m.contaId}|${m.canal}`, m.recompensas)
+    } else if (m.t === 'diagnostico:resultado') {
+      responderFarm(pedidosDiagnostico, m.contaId, { ok: m.ok, detalhe: m.detalhe })
+    } else if (m.t === 'precisa_molde') {
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      const nome = c ? `${c.plataforma === 'twitch' ? 'Twitch' : 'Kick'} ${c.usuario}` : 'conta'
+      log.registrar({ tipo: 'precisa_atencao', texto: `Ensine a troca uma vez (${nome}): a troca automática não funcionou (${m.motivo}). Use "Ensinar a troca" no diagnóstico.`, contaId: m.contaId })
+      avisar(`Ensine a troca uma vez (${nome}): Configurações → Diagnóstico de trocas → Ensinar a troca.`)
+    } else if (m.t === 'regra:desativar') {
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      if (c && c.regras.some((r) => r.id === m.regraId && r.ativa)) {
+        store.salvarConta({ ...c, regras: c.regras.map((r) => (r.id === m.regraId ? { ...r, ativa: false } : r)) })
+      }
+    } else if (m.t === 'twitch:pagina') {
+      const g = geracaoFarm
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      const r = c ? paginaTwitch.executar(c, m.canal, { method: m.method, url: m.url, headers: m.headers, body: m.body })
+        : Promise.resolve({ ok: false, status: 0, corpo: '', erro: 'conta não encontrada' } as { ok: boolean; status: number; corpo: string; erro?: string; nota?: string })
+      void r.then((x) => {
+        if (g !== geracaoFarm) return
+        farm.enviar({ t: 'twitch:pagina:resposta', reqId: m.reqId, ok: x.ok, status: x.status, corpo: x.corpo,
+          ...(x.erro !== undefined ? { erro: x.erro } : {}), ...(x.nota !== undefined ? { nota: x.nota } : {}) })
+      })
     } else if (m.t === 'kick:requisicao') {
       const g = geracaoFarm
       void kick.executar(m.contaId, { method: m.method, url: m.url, headers: m.headers, body: m.body }).then((r) => {
@@ -187,7 +241,35 @@ function iniciar(): App {
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
     twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
     kickLogin: (contaId) => { kick.abrirLogin(contaId) },
-    contaRemovida: (c) => { if (c.plataforma === 'kick') void kick.descartar(c) } })
+    contaRemovida: (c) => {
+      if (c.plataforma === 'kick') void kick.descartar(c)
+      paginaTwitch.fechar(c.id)
+      if (vault?.get(`molde:${c.id}`) !== undefined) vault.apagar(`molde:${c.id}`)
+    },
+    recompensas: (contaId, canal) => esperarFarm<Recompensa[]>(pedidosRecompensas, `${contaId}|${canal}`, 30_000, [],
+      () => farm.enviar({ t: 'recompensas:listar', contaId, canal })),
+    diagnostico: (p) => esperarFarm(pedidosDiagnostico, p.contaId, 120_000, { ok: false, detalhe: 'O farm não respondeu em 2 min.' },
+      () => farm.enviar({ t: 'diagnostico:trocar', contaId: p.contaId, canal: p.canal, rewardId: p.rewardId })),
+    aprender: (c, p) => {
+      if (!vault) throw new Error('Cofre indisponível: o molde não teria onde ficar')
+      aprender.iniciar(c, { canal: p.canal, rewardId: p.rewardId, cost: p.custo, title: p.titulo }, (molde) => {
+        vault.set(`molde:${c.id}`, molde)
+        enviarConfig()
+        log.registrar({ tipo: 'info', texto: `Troca aprendida para ${c.usuario}${exigeIntegridade(molde) ? ' (com Client-Integrity: a troca roda numa página oculta da Twitch)' : ''}`, contaId: c.id })
+        enviar(IPC.aprendeu, { contaId: c.id, ok: true, integridade: exigeIntegridade(molde) })
+      }, (capturou) => { if (!capturou) enviar(IPC.aprendeu, { contaId: c.id, ok: false }) })
+    },
+    molde: (contaId, acao) => {
+      const m = vault?.get<MoldeTroca>(`molde:${contaId}`)
+      if (acao === 'apagar') {
+        if (m) { vault!.apagar(`molde:${contaId}`); enviarConfig() }
+        return { tem: false }
+      }
+      if (!m) return { tem: false }
+      let host = ''
+      try { host = new URL(m.url).host } catch { /* molde estranho */ }
+      return { tem: true, metodo: m.method, host, integridade: exigeIntegridade(m) }
+    } })
 
   log.on('evento', (e) => enviar(IPC.evento, e))
   governor.on('perf', (a) => enviar(IPC.perf, a))
@@ -213,6 +295,7 @@ function iniciar(): App {
     watchdog.parar()
     governor.parar()
     farm.parar()
+    paginaTwitch.fecharTodas()
     // Views de uma BaseWindow não fecham sozinhas com ela.
     gvm.destruirTodas()
     if (!painel.webContents.isDestroyed()) painel.webContents.close()
