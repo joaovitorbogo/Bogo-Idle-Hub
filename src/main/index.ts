@@ -21,11 +21,12 @@ import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
 import { ExtensionHost } from './extensions/extension-host'
 import { prepararSmokeExt, smokeExt } from './smoke-ext'
-import { prepararSmokeModulos, smokeModulos } from './smoke-modulos'
+import { prepararSmokeModulos, smokeModulos, urlVotoSmoke } from './smoke-modulos'
 import { smokeCockpit } from './smoke-cockpit'
 import { StoreModulos } from './modulos/store-modulos'
 import { ModulosHost } from './modulos/modulos-host'
 import { Cockpit } from './modulos/cockpit'
+import { ServicoVoto } from './modulos/voto'
 import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
 import { FiltroNotificacao } from './notify/regras'
 import { Notifier, type Canal } from './notify/notifier'
@@ -109,6 +110,7 @@ interface App {
   ext: ExtensionHost
   modulos: ModulosHost
   cockpit: Cockpit
+  voto: ServicoVoto
   storeModulos: StoreModulos
   governor: PerfGovernor
   farm: FarmHost
@@ -184,6 +186,11 @@ function iniciar(): App {
     urlAceita: SMOKE_MODULOS || SMOKE_COCKPIT ? (u) => u.startsWith('data:') : undefined })
   const cockpit = new Cockpit(modulos, { store, raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/cockpit.cjs'), mostrar: !(SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH),
     pastaDownloads: SMOKE_COCKPIT ? () => dirDados() : undefined })
+  // Voto automático no IdleHub: nos modos de fumaça a janela de voto nunca aparece.
+  const voto = new ServicoVoto({ store, modulos: storeModulos, registrarAcao: (a, f) => modulos.registrarAcao(a, f), log,
+    raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/idlehub.cjs'),
+    suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
+    urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   const governor = new PerfGovernor(gvm)
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
@@ -385,7 +392,8 @@ function iniciar(): App {
     },
     testarNotificacao,
     avisar,
-    modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) } })
+    modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
+    entrarIdlehub: (id) => voto.entrar(id) })
 
   log.on('evento', (e) => {
     enviar(IPC.evento, e)
@@ -445,13 +453,14 @@ function iniciar(): App {
     governor.parar()
     farm.parar()
     paginaTwitch.fecharTodas()
+    voto.encerrar()
     // Views de uma BaseWindow não fecham sozinhas com ela.
     gvm.destruirTodas()
     if (!painel.webContents.isDestroyed()) painel.webContents.close()
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, storeModulos, governor, farm, farmPronto, bandeja }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, voto, storeModulos, governor, farm, farmPronto, bandeja }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -636,7 +645,7 @@ if (!app.requestSingleInstanceLock()) {
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); sairJa(1) })
     }
     else if (SMOKE_MODULOS) {
-      void smokeModulos({ store: a.store, gvm: a.gvm, modulos: a.modulos, storeModulos: a.storeModulos, dirModulos: dirModulos() })
+      void smokeModulos({ store: a.store, gvm: a.gvm, modulos: a.modulos, voto: a.voto, storeModulos: a.storeModulos, dirModulos: dirModulos() })
         .then((r) => { clearTimeout(limiteSmoke); console.log(`MODULOS OK (${r})`); sairJa(0) })
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`MODULOS FALHOU: ${e.message}`); sairJa(1) })
     }

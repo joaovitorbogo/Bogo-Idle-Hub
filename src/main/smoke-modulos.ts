@@ -6,6 +6,7 @@ import { JOGO_POKEIDLE } from '../shared/modulos'
 import type { ProfileStore } from './store/profile-store'
 import type { GameViewManager } from './views/game-view-manager'
 import type { ModulosHost } from './modulos/modulos-host'
+import type { ServicoVoto } from './modulos/voto'
 import type { StoreModulos } from './modulos/store-modulos'
 
 // --smoke-modulos: perfil PokeIdle temporário numa página data: com CSP (só script com nonce). O <script>
@@ -27,7 +28,14 @@ export function prepararSmokeModulos(catalogo: Game[]): void {
   catalogo[i] = { ...catalogo[i], url: 'data:text/html;charset=utf-8,' + encodeURIComponent(PAGINA), heartbeat: undefined }
 }
 
-interface DepsSmokeModulos { store: ProfileStore; gvm: GameViewManager; modulos: ModulosHost; storeModulos: StoreModulos; dirModulos: string }
+/** Página que imita o formulário de voto do idlehub.io (token já preenchido): o voto conclui sozinho. */
+const PAGINA_VOTO = '<!doctype html><html><body><form class="form-voto"><input name="jogador" value="Ash Ketchum">' +
+  '<input name="cf-turnstile-response" value="token"><button type="submit">Votar</button><p class="resultado-voto"></p></form>' +
+  `<script>document.querySelector('form').addEventListener('submit',function(e){e.preventDefault();document.querySelector('.resultado-voto').textContent='Voto registrado!'})</script></body></html>`
+/** No smoke a janela de voto abre esta página local, nunca o idlehub.io. */
+export const urlVotoSmoke = (): string => 'data:text/html;charset=utf-8,' + encodeURIComponent(PAGINA_VOTO)
+
+interface DepsSmokeModulos { store: ProfileStore; gvm: GameViewManager; modulos: ModulosHost; voto: ServicoVoto; storeModulos: StoreModulos; dirModulos: string }
 
 async function esperar<T>(f: () => T | undefined | false | Promise<T | undefined | false>, ms: number, falha: () => string): Promise<T> {
   const fim = Date.now() + ms
@@ -106,6 +114,25 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
 
   if (falhas.length > 0) throw new Error(`script com erro: ${falhas[0]}`)
 
+  // 6b. Voto no IdleHub: desligado não abre nada; ligado abre a janela OCULTA, o idlehub.js (sem alteração) vota,
+  // a janela fecha sozinha e nada aparece. Ligar zera o horário; o resultado vai para o storage do perfil.
+  const votar = () => js<{ ok: boolean }>(wc, `window.__bogoChrome.runtime.sendMessage({ action: 'VOTO_DISPONIVEL', nick: 'Ash Ketchum' })`)
+  await votar()
+  if (a.voto.janelaAberta(perfil.id)) throw new Error('o voto abriu a janela com o módulo desligado')
+  a.storeModulos.set(perfil.id, { hub_voto_auto: true })
+  if (a.storeModulos.get(perfil.id, 'voto_proxima').voto_proxima !== 0) throw new Error('ligar o voto não zerou voto_proxima')
+  if (JSON.stringify(await votar()) !== JSON.stringify({ ok: true })) throw new Error('VOTO_DISPONIVEL não respondeu ok')
+  if (!a.voto.janelaAberta(perfil.id)) throw new Error('o voto não abriu a janela oculta')
+  await esperar(() => !a.voto.janelaAberta(perfil.id), 20_000, () => 'o voto não concluiu nem fechou a janela')
+  const sv = a.storeModulos.get(perfil.id, ['voto_proxima', 'voto_ultimo'])
+  const ult = sv.voto_ultimo as { ok?: boolean; texto?: string } | undefined
+  if (ult?.ok !== true || ult.texto !== 'Voto registrado!' || Number(sv.voto_proxima) < Date.now() + 59 * 60_000) {
+    throw new Error(`voto gravou ${JSON.stringify(sv)}`)
+  }
+  await votar()
+  if (a.voto.janelaAberta(perfil.id)) throw new Error('o voto reabriu antes de 1 h')
+  if (a.voto.mostradas !== 0) throw new Error('a janela de voto apareceu no smoke')
+
   // 7. Remover o perfil: view fechada, storage apagado, PC liberado.
   a.store.removerPerfil(perfil.id)
   if (a.gvm.view(perfil.id)) throw new Error('a view do perfil removido continua aberta')
@@ -113,5 +140,5 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   if (a.modulos.acordado()) throw new Error('o powerSaveBlocker continuou ligado sem páginas com módulos')
 
   return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
-    'sendMessage/enviarParaView, recarga ao ligar, ao vivo ao desligar, powerSaveBlocker e limpeza'
+    'sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ao vivo ao desligar, powerSaveBlocker e limpeza'
 }

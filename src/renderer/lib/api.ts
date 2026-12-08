@@ -41,3 +41,4 @@ export const testarNotificacao = (): Promise<ResultadoTeste[]> => hub().invoke(I
 export const definirSegredoNotif = (canal: 'discord' | 'telegram', valor: string | null): Promise<void> => hub().invoke(IPC.notifSegredo, { canal, valor })
 export const lerModulos = (perfilId: string, chaves: null | string | string[] | Record<string, unknown>): Promise<Record<string, unknown>> => hub().invoke(IPC.modulosGet, { perfilId, chaves })
 export const gravarModulos = (perfilId: string, itens: Record<string, unknown>): Promise<void> => hub().invoke(IPC.modulosSet, { perfilId, itens })
+export const entrarIdlehub = (perfilId: string): Promise<void> => hub().invoke(IPC.entrarIdlehub, { perfilId })

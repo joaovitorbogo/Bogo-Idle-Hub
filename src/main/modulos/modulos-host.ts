@@ -51,8 +51,8 @@ export class ModulosHost {
   constructor(private readonly d: DepsModulos) {
     this.urlAceita = d.urlAceita ?? ((u) => URL_POKEIDLE.test(u))
     for (const p of d.store.dados.perfis) this.antes.set(p.id, this.flags(p))
-    // Ações das Tasks 21 (Cockpit) e 22 (voto): por ora respondem que não estão prontas.
-    for (const a of ['OPEN_COCKPIT', 'VOTO_DISPONIVEL', 'VOTO_AUTO_PERGUNTA', 'VOTO_AUTO_ATENCAO', 'VOTO_AUTO_FIM']) {
+    // Ação da Task 21 (Cockpit): por ora responde que não está pronta. O voto (Task 22) se registra por registrarAcao.
+    for (const a of ['OPEN_COCKPIT']) {
       this.acoes.set(a, () => NAO_IMPLEMENTADO)
     }
 

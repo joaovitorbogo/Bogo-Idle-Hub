@@ -39,6 +39,7 @@ export const IPC = {
   testarNotificacao: 'hub:testarNotificacao', // invoke → ResultadoTeste[]: manda um aviso de teste a cada canal ligado
   modulosGet: 'hub:modulosGet',    // invoke {perfilId, chaves}: lê o storage dos módulos PokeIdle do perfil (semântica do chrome.storage.local.get)
   modulosSet: 'hub:modulosSet',    // invoke {perfilId, itens}: grava no storage dos módulos PokeIdle do perfil
+  entrarIdlehub: 'hub:entrarIdlehub', // invoke {perfilId}: abre idlehub.io numa janela visível na partition da conta (login do voto)
 } as const
 
 /** Botão de extensão na BarraConta (manifest "action"); ícone como data: URL. */
@@ -68,6 +69,11 @@ export const CANAL_MODULOS = {
 export const CANAL_COCKPIT = {
   tabsQuery: 'cockpit:tabs:query',       // invoke → [{ id, url }] só da view da conta do cockpit
   tabsEnviar: 'cockpit:tabs:enviar'      // invoke { tabId, msg } → resposta da view (ou undefined)
+} as const
+/** Canais da janela de voto do idlehub.io (preload idlehub ⇄ main); o perfil vem do webContents remetente. */
+export const CANAL_VOTO = {
+  codigo: 'voto:codigo',     // sendSync → código de voto/idlehub.js ou null (janela que não é de voto)
+  mensagem: 'voto:mensagem'  // invoke msg: chrome.runtime.sendMessage da página de voto
 } as const
 export interface RespostaScriptsModulos { scripts: { codigo: string; quando: 'start' | 'idle' }[] }
 export interface MensagemParaView { id: number; msg: unknown }

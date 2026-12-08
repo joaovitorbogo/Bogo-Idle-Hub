@@ -1,0 +1,57 @@
+/** Resultado do último voto (mesmo formato de `voto_ultimo` da extensão). */
+export interface UltimoVoto { quando: number; ok: boolean; texto: string }
+export interface EstadoVoto { proxima: number; aberto: boolean; ultimo?: UltimoVoto }
+
+const MIN = 60_000
+/** Mesmos tempos do background.js da extensão: VOTO_RETRY_MS e VOTO_FEITO_MS. */
+export const VOTO_TENTATIVA_MS = 30 * MIN
+export const VOTO_FEITO_MS = 60 * MIN
+
+/**
+ * Quando abrir a página de voto do IdleHub, por perfil (background.js:68-109). Pura: o relógio é injetado
+ * e quem persiste lê `estado()`. `proxima` e `ultimo` são o `voto_proxima` e o `voto_ultimo` da extensão.
+ */
+export class MaquinaVoto {
+  private readonly perfis = new Map<string, EstadoVoto>()
+
+  constructor(private readonly agora: () => number, inicial?: Record<string, { proxima: number; ultimo?: UltimoVoto }>) {
+    for (const [id, e] of Object.entries(inicial ?? {})) this.perfis.set(id, { proxima: e.proxima, aberto: false, ultimo: e.ultimo })
+  }
+
+  /** O jogo avisou que há voto: só abre se o módulo está ligado, já passou da hora e não há janela do perfil. */
+  disponivel(perfilId: string, nick: string, ligado: boolean): { abrir: string } | null {
+    const e = this.ref(perfilId)
+    if (!ligado || e.aberto || this.agora() < e.proxima) return null
+    e.aberto = true
+    e.proxima = this.agora() + VOTO_TENTATIVA_MS
+    return { abrir: `https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=${encodeURIComponent(nick)}#votar` }
+  }
+
+  /** A página terminou: sucesso fecha a janela e espera 1 h; falha deixa a janela à vista e tenta em 30 min. */
+  fim(perfilId: string, ok: boolean, texto: string): { fechar: boolean; mostrar: boolean } {
+    const e = this.ref(perfilId)
+    e.aberto = false
+    e.proxima = this.agora() + (ok ? VOTO_FEITO_MS : VOTO_TENTATIVA_MS)
+    e.ultimo = { quando: this.agora(), ok, texto }
+    return { fechar: ok, mostrar: !ok }
+  }
+
+  /** O usuário fechou a janela sem o voto terminar: libera o perfil (o horário já vale). */
+  janelaFechada(perfilId: string): void { this.ref(perfilId).aberto = false }
+
+  /** Ligar o voto zera o horário (como o popup da extensão). */
+  zerar(perfilId: string): void { this.ref(perfilId).proxima = 0 }
+
+  esquecer(perfilId: string): void { this.perfis.delete(perfilId) }
+
+  estado(perfilId: string): EstadoVoto {
+    const e = this.ref(perfilId)
+    return e.ultimo ? { proxima: e.proxima, aberto: e.aberto, ultimo: { ...e.ultimo } } : { proxima: e.proxima, aberto: e.aberto }
+  }
+
+  private ref(perfilId: string): EstadoVoto {
+    let e = this.perfis.get(perfilId)
+    if (!e) { e = { proxima: 0, aberto: false }; this.perfis.set(perfilId, e) }
+    return e
+  }
+}

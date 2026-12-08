@@ -8,6 +8,7 @@
   import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
+  import StatusModulos from './StatusModulos.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
 
   let { id, onfechar }: { id: string; onfechar: () => void } = $props()
@@ -217,6 +218,7 @@
         <label>{$t('modulos.intervalo')}
           <input type="number" min="150" step="50" bind:value={intervalo} disabled={!flags.autoCaptura} /></label>
         <span class="mudo">{$t('modulos.recarrega')}</span>
+        {#if existente}<StatusModulos perfilId={existente.id} />{/if}
       </fieldset>
     {/if}
 
