@@ -24,9 +24,12 @@ export const NOME_EXTENSAO_POKEIDLE = 'PokeIdle Hub'
 /** O chrome.runtime.id que os scripts dos módulos veem (content_script.js só confere se existe). */
 export const ID_EXTENSAO_MODULOS = 'bogo-modulos-pokeidle'
 
-/** O que vale para o perfil: o salvo em Profile.modulos, senão o padrão do módulo. */
+/** O que vale para o perfil: o salvo em Profile.modulos (só booleano; um import estranho não liga nada), senão o padrão. */
 export function flagsEfetivas(salvo: Partial<Record<ModuloPokeIdle, boolean>> | undefined): FlagsModulos {
-  return Object.fromEntries(MODULOS_POKEIDLE.map((m) => [m.id, salvo?.[m.id] ?? m.padrao])) as FlagsModulos
+  return Object.fromEntries(MODULOS_POKEIDLE.map((m) => {
+    const v = salvo?.[m.id]
+    return [m.id, typeof v === 'boolean' ? v : m.padrao]
+  })) as FlagsModulos
 }
 
 /** A extensão PokeIdle Hub (achada pelo nome do manifesto, não pelo id) está ligada no perfil. */
@@ -48,14 +51,16 @@ export function nenhumModulo(): FlagsModulos {
  * O que fazer quando as flags de um perfil mudam.
  * - gravar: chaves "ao vivo" do storage dos módulos (o script já injetado reage pelo onChanged);
  * - recarregar: a página atual precisa de scripts que não tem, ou tem um que só sai recarregando
- *   (módulo sem chaveAoVivo). `injetado` = o que a página atual recebeu; null = nenhuma página com módulos.
+ *   (módulo sem chaveAoVivo). Só quando as flags do perfil mudaram: um 'mudou' qualquer do store não mexe na conta.
+ *   `injetado` = o que a página atual recebeu; null = nenhuma página do jogo com módulos (ex.: view fora do pokeidle.io).
  */
 export function planoDeMudanca(antes: FlagsModulos, depois: FlagsModulos, injetado: FlagsModulos | null): { gravar: Record<string, boolean>; recarregar: boolean } {
   const gravar: Record<string, boolean> = {}
   let recarregar = false
+  const mudou = MODULOS_POKEIDLE.some((m) => antes[m.id] !== depois[m.id])
   for (const m of MODULOS_POKEIDLE) {
     if (m.chaveAoVivo && antes[m.id] !== depois[m.id]) gravar[m.chaveAoVivo] = depois[m.id]
-    if (!injetado) continue
+    if (!injetado || !mudou) continue
     if (depois[m.id] && !injetado[m.id]) recarregar = true
     if (!depois[m.id] && injetado[m.id] && !m.chaveAoVivo) recarregar = true
   }

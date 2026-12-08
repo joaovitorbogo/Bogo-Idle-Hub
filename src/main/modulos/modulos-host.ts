@@ -14,8 +14,11 @@ export const URL_POKEIDLE = /^https:\/\/pokeidle\.io\//
 const ESPERA_RESPOSTA_MS = 30_000
 const NAO_IMPLEMENTADO = { ok: false, erro: 'não implementado' }
 
-/** O que a página atual do perfil recebeu (para o CSS no dom-ready, a energia e decidir recarregar). */
-interface Pagina { wc: WebContents; flags: FlagsModulos; css: string[] }
+/**
+ * O que a página atual do perfil recebeu (para o CSS no dom-ready, a energia e decidir recarregar).
+ * aceita = a URL é do jogo (https://pokeidle.io/*); fora dele a página nunca é recarregada por causa dos módulos.
+ */
+interface Pagina { wc: WebContents; flags: FlagsModulos; css: string[]; aceita: boolean }
 type Acao = (perfilId: string, msg: Record<string, unknown>) => unknown
 
 export interface DepsModulos {
@@ -54,6 +57,9 @@ export class ModulosHost {
     ipcMain.on(CANAL_MODULOS.scripts, (e, url: unknown) => {
       try { e.returnValue = this.scriptsPara(e.sender, typeof url === 'string' ? url : '') } catch (err) {
         console.error('Módulos PokeIdle: falha ao montar os scripts:', (err as Error).message)
+        // A página nova não tem módulos: nada da anterior (CSS, energia, remetente) continua valendo.
+        const id = this.perfilDaView(e.sender)?.id
+        if (id) this.soltar(id)
         e.returnValue = null
       }
     })
@@ -116,7 +122,7 @@ export class ModulosHost {
       agora.set(perfil.id, depois)
       const antes = this.antes.get(perfil.id) ?? this.flagsPadrao(perfil)
       const pag = this.paginas.get(perfil.id)
-      const atual = pag && !pag.wc.isDestroyed() && this.d.gvm.view(perfil.id)?.webContents === pag.wc ? pag.flags : null
+      const atual = pag && pag.aceita && !pag.wc.isDestroyed() && this.d.gvm.view(perfil.id)?.webContents === pag.wc ? pag.flags : null
       const plano = planoDeMudanca(antes, depois, atual)
       if (Object.keys(plano.gravar).length > 0) this.d.modulos.set(perfil.id, plano.gravar)
       if (plano.recarregar) this.d.gvm.recarregar(perfil.id)
@@ -149,9 +155,12 @@ export class ModulosHost {
   private scriptsPara(wc: WebContents, url: string): RespostaScriptsModulos | null {
     const perfil = this.perfilDaView(wc)
     if (!perfil) return null
-    const flags = this.urlAceita(url) ? this.flags(perfil) : nenhumModulo()
+    // Página nova: os pedidos de enviarParaView da anterior não vão ser respondidos.
+    this.liberarPendentes(wc)
+    const aceita = this.urlAceita(url)
+    const flags = aceita ? this.flags(perfil) : nenhumModulo()
     const scripts = scriptsDoPerfil(this.d.raiz, flags).map((s) => ({ codigo: this.ler(s.arquivo, true), quando: s.quando }))
-    this.paginas.set(perfil.id, { wc, flags, css: cssDoPerfil(this.d.raiz, flags) })
+    this.paginas.set(perfil.id, { wc, flags, css: cssDoPerfil(this.d.raiz, flags), aceita })
     this.atualizarEnergia()
     return scripts.length > 0 ? { scripts } : null
   }
@@ -167,10 +176,12 @@ export class ModulosHost {
   private soltar(perfilId: string): void {
     const p = this.paginas.get(perfilId)
     this.paginas.delete(perfilId)
-    if (p) {
-      for (const [id, x] of this.pendentes) if (x.wc === p.wc) { this.pendentes.delete(id); clearTimeout(x.timer); x.ok(undefined) }
-    }
+    if (p) this.liberarPendentes(p.wc)
     this.atualizarEnergia()
+  }
+
+  private liberarPendentes(wc: WebContents): void {
+    for (const [id, x] of this.pendentes) if (x.wc === wc) { this.pendentes.delete(id); clearTimeout(x.timer); x.ok(undefined) }
   }
 
   /** Lido uma vez e guardado; os scripts ganham sourceURL (aparecem pelo nome no DevTools da conta). */

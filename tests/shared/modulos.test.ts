@@ -11,6 +11,12 @@ describe('flagsEfetivas', () => {
       rate: true, passe: false, voto: false, antiThrottle: true
     })
   })
+  it('valor salvo que não é booleano usa o padrão', () => {
+    const f = flagsEfetivas({ autoCaptura: 'true', rate: 'false', ondeCacar: 0 } as never)
+    expect(f.autoCaptura).toBe(false)
+    expect(f.rate).toBe(true)
+    expect(f.ondeCacar).toBe(true)
+  })
   it('o que foi salvo vence o padrão', () => {
     const f = flagsEfetivas({ ondeCacar: false, autoCaptura: true })
     expect(f.ondeCacar).toBe(false)
@@ -43,6 +49,11 @@ describe('planoDeMudanca', () => {
     const injetado = { ...nenhum(), passe: true }
     // Desligou e religou antes do próximo carregamento: os scripts ainda estão na página.
     expect(planoDeMudanca(nenhum(), injetado, injetado)).toEqual({ gravar: { hub_passe_auto: true }, recarregar: false })
+  })
+
+  it('flags do perfil iguais: nunca recarrega, mesmo com a página diferente', () => {
+    const f = { ...nenhum(), rate: true, ondeCacar: true }
+    expect(planoDeMudanca(f, f, nenhum())).toEqual({ gravar: {}, recarregar: false })
   })
 
   it('sem página com módulos (injetado = null) nunca recarrega', () => {
