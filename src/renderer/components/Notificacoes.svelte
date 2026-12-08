@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Configuracoes, TipoEvento } from '../../shared/types'
   import type { ResultadoTeste } from '../../shared/ipc'
-  import { testarNotificacao } from '../lib/api'
+  import { dados } from '../lib/stores'
+  import { definirSegredoNotif, testarNotificacao } from '../lib/api'
   import { t } from '../lib/i18n'
 
   let { cfg, gravar }: { cfg: Configuracoes; gravar: () => void } = $props()
@@ -11,6 +12,18 @@
   let testando = $state(false)
   let resultado = $state<ResultadoTeste[] | null>(null)
   let erroTeste = $state('')
+
+  // Os segredos ficam só no cofre: o painel nunca os recebe de volta, só sabe se estão configurados.
+  let novoDiscord = $state(''); let novoToken = $state(''); let erroSegredo = $state('')
+  const discordOk = $derived(!!$dados?.config.notificacoes.discordConfigurado)
+  const telegramOk = $derived(!!$dados?.config.notificacoes.telegramConfigurado)
+  async function segredo(canal: 'discord' | 'telegram', valor: string | null) {
+    erroSegredo = ''
+    try {
+      await definirSegredoNotif(canal, valor)
+      if (canal === 'discord') novoDiscord = ''; else novoToken = ''
+    } catch (e) { erroSegredo = (e as Error).message }
+  }
 
   async function testar() {
     testando = true; resultado = null; erroTeste = ''
@@ -32,15 +45,28 @@
         onchange={(e) => { cfg.notificacoes.tipos[tp] = e.currentTarget.checked; gravar() }} /> {$t(`tipo.${tp}`)}</label>
     {/each}
   </div>
-  <label>{$t('notif.discord')}
-    <input type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" bind:value={cfg.notificacoes.discordWebhook} onchange={gravar} />
-  </label>
-  <label>{$t('notif.telegram_token')}
-    <input type="password" autocomplete="off" bind:value={cfg.notificacoes.telegram!.botToken} onchange={gravar} />
-  </label>
+  <div class="segredo">
+    <span class="titulo">{$t('notif.discord')}</span>
+    {#if discordOk}<span class="mudo">{$t('notif.configurado')}</span>{/if}
+    <input type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" bind:value={novoDiscord} />
+    <div class="botoes">
+      <button type="button" disabled={!novoDiscord.trim()} onclick={() => segredo('discord', novoDiscord)}>{discordOk ? $t('notif.trocar') : $t('notif.salvar')}</button>
+      {#if discordOk}<button type="button" onclick={() => segredo('discord', null)}>{$t('notif.remover')}</button>{/if}
+    </div>
+  </div>
+  <div class="segredo">
+    <span class="titulo">{$t('notif.telegram_token')}</span>
+    {#if telegramOk}<span class="mudo">{$t('notif.configurado')}</span>{/if}
+    <input type="password" autocomplete="off" bind:value={novoToken} />
+    <div class="botoes">
+      <button type="button" disabled={!novoToken.trim()} onclick={() => segredo('telegram', novoToken)}>{telegramOk ? $t('notif.trocar') : $t('notif.salvar')}</button>
+      {#if telegramOk}<button type="button" onclick={() => segredo('telegram', null)}>{$t('notif.remover')}</button>{/if}
+    </div>
+  </div>
   <label>{$t('notif.telegram_chat')}
-    <input autocomplete="off" bind:value={cfg.notificacoes.telegram!.chatId} onchange={gravar} />
+    <input autocomplete="off" bind:value={cfg.notificacoes.telegramChatId} onchange={gravar} />
   </label>
+  {#if erroSegredo}<span class="mudo erro">{erroSegredo}</span>{/if}
   <span class="mudo">{$t('notif.segredo')}</span>
   <div class="botoes">
     <button type="button" disabled={testando} onclick={testar}>{testando ? $t('notif.testando') : $t('notif.testar')}</button>
@@ -63,5 +89,6 @@
   .tipos { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
   .mudo { font-size: 12px; color: var(--texto2); }
   .erro { color: #ff6b6b; }
+  .segredo { display: flex; flex-direction: column; gap: 4px; }
   .botoes { display: flex; gap: 8px; }
 </style>

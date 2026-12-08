@@ -8,7 +8,9 @@ type ContaExp = Omit<StreamAccount, 'partition'>
 export function exportar(d: HubData): string {
   const perfis: PerfilExp[] = d.perfis.map(({ partition: _p, ...resto }) => resto)
   const contas: ContaExp[] = d.contas.map(({ partition: _p, ...resto }) => resto)
-  const { discordWebhook: _w, telegram: _t, ...notif } = d.config.notificacoes
+  const { discordConfigurado: _d, telegramConfigurado: _t, telegramChatId: _c, ...legado } = d.config.notificacoes
+  // Defesa: mesmo um resto de config antiga em texto puro nunca sai no arquivo.
+  const { discordWebhook: _w, telegram: _tg, ...notif } = legado as typeof legado & { discordWebhook?: unknown; telegram?: unknown }
   const config = { ...d.config, notificacoes: notif }
   return JSON.stringify({ formato: 'bogo-idle-hub', versao: 1, perfis, contas, config }, null, 2)
 }

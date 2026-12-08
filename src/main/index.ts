@@ -23,7 +23,8 @@ import { ExtensionHost } from './extensions/extension-host'
 import { prepararSmokeExt, smokeExt } from './smoke-ext'
 import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
 import { FiltroNotificacao } from './notify/regras'
-import { Notifier, canalDiscord, canalTelegram, canalWindows, type Canal } from './notify/notifier'
+import { Notifier, type Canal } from './notify/notifier'
+import { montarCanais, migrarSegredosNotificacao } from './notify/segredos'
 import { relogioReal } from '../shared/relogio'
 import type { ResultadoTeste } from '../shared/ipc'
 
@@ -86,7 +87,7 @@ interface App {
   governor: PerfGovernor
   farm: FarmHost
   farmPronto: Promise<void>
-  bandeja: BandejaHub
+  bandeja: BandejaHub | null
 }
 
 function iniciar(): App {
@@ -104,6 +105,8 @@ function iniciar(): App {
     console.error('Cofre indisponível:', (e as Error).message)
     vault = null
   }
+  // Instalações antigas guardavam webhook/token em profiles.json: move para o cofre.
+  if (vault) migrarSegredosNotificacao(store, vault)
 
   const log = new EventLog(dirEventos())
   try { log.limparAntigos(30) } catch (e) { console.warn('Não foi possível apagar eventos antigos:', (e as Error).message) }
@@ -216,12 +219,7 @@ function iniciar(): App {
   // Nas fumaças/demo nada é enviado (nem toast na tela do usuário).
   const semAvisos = SMOKE || SMOKE_EXT || DEMO || !!ARG_SCREENSHOT
   const canaisNomeados = (): { nome: ResultadoTeste['canal']; canal: Canal }[] => {
-    const n = store.dados.config.notificacoes
-    const lista: { nome: ResultadoTeste['canal']; canal: Canal }[] = []
-    if (n.windows) lista.push({ nome: 'windows', canal: canalWindows(n.som) })
-    if (n.discordWebhook?.startsWith('https://')) lista.push({ nome: 'discord', canal: canalDiscord(n.discordWebhook) })
-    if (n.telegram?.botToken && n.telegram.chatId) lista.push({ nome: 'telegram', canal: canalTelegram(n.telegram.botToken, n.telegram.chatId) })
-    return lista
+    return montarCanais(store.dados.config.notificacoes, vault)
   }
   const filtroNotif = new FiltroNotificacao(store.dados.config.notificacoes, () => relogioReal.agora())
   const notifier = new Notifier(filtroNotif, () => canaisNomeados().map((c) => c.canal))
@@ -361,12 +359,13 @@ function iniciar(): App {
   })
   governor.on('perf', (a) => enviar(IPC.perf, a))
   // Bandeja: menu, tooltip com contas ligadas e farmando.
-  const bandeja = criarBandeja({
+  // Nos modos de fumaça/demo/screenshot nada aparece na tela do usuário: sem bandeja.
+  const bandeja: BandejaHub | null = semAvisos ? null : criarBandeja({
     janela: j, icone: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', 'tray.png'),
     pausarFarm: (pausado) => farm.enviar({ t: 'pausar', pausado }),
     sair: () => app.quit()
   })
-  const atualizarTooltip = () => bandeja.atualizarTooltip(
+  const atualizarTooltip = () => bandeja?.atualizarTooltip(
     store.dados.perfis.filter((p) => p.ligado).length,
     Object.values(estadosStream).filter((s) => s.estado === 'farmando').length)
   bandejaAtual = bandeja
@@ -405,7 +404,7 @@ function iniciar(): App {
 
   j.on('closed', () => {
     janela = null
-    bandeja.destroy()
+    bandeja?.destroy()
     watchdog.parar()
     governor.parar()
     farm.parar()
@@ -493,7 +492,7 @@ async function smoke(a: App): Promise<void> {
     releitura.carregar()
     if (releitura.get<{ ok: number }>('smoke:teste')?.ok !== 42) throw new Error('cofre não releu o valor gravado')
 
-    if (a.bandeja.isDestroyed()) throw new Error('a bandeja não foi criada')
+    if (a.bandeja) throw new Error('a bandeja não deveria existir no smoke')
     await a.farmPronto // o limite de 20 s do smoke cobre a espera
 
     clearTimeout(limiteSmoke)

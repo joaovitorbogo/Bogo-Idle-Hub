@@ -35,6 +35,7 @@ export const IPC = {
   cofreTem: 'hub:cofreTem',        // invoke perfilId → boolean (só se há login salvo; nunca devolve o segredo)
   exportar: 'hub:exportar',        // invoke → ResultadoArquivo: seletor "Salvar como" e grava o JSON sem segredos
   importar: 'hub:importar',        // invoke → ResultadoArquivo: seletor "Abrir", acrescenta perfis/contas e recarrega as views
+  notifSegredo: 'hub:notifSegredo', // invoke {canal, valor: string|null}: grava (ou apaga, com null) webhook/token no cofre; nunca devolve o segredo
   testarNotificacao: 'hub:testarNotificacao', // invoke → ResultadoTeste[]: manda um aviso de teste a cada canal ligado
 } as const
 

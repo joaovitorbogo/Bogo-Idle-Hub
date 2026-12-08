@@ -12,17 +12,15 @@
   let { onfechar }: { onfechar: () => void } = $props()
 
   const cfg: Configuracoes = $state(structuredClone($state.snapshot($dados!.config)))
-  // Campos opcionais nascem vazios para o bind funcionar; gravar() normaliza (vazio vira ausente).
-  cfg.notificacoes.discordWebhook ??= ''
-  cfg.notificacoes.telegram ??= { botToken: '', chatId: '' }
+  // O chat ID nasce vazio para o bind funcionar; gravar() normaliza (vazio vira ausente).
+  cfg.notificacoes.telegramChatId ??= ''
   // Cada mudança é gravada na hora, aplicada sobre a config MAIS RECENTE da store (modo/foco podem ter mudado
   // enquanto o modal estava aberto); só os campos editados aqui entram.
   function gravar() {
     const q = Math.max(1, Math.round(Number(cfg.notificacoes.quedasPorHora)) || 1)
     cfg.notificacoes.quedasPorHora = q
     const n = $state.snapshot(cfg.notificacoes)
-    const webhook = n.discordWebhook?.trim()
-    const token = n.telegram?.botToken.trim(); const chat = n.telegram?.chatId.trim()
+    const chat = n.telegramChatId?.trim()
     const atual = get(dados)?.config
     if (!atual) return
     const novo: Configuracoes = {
@@ -32,7 +30,7 @@
       fecharParaBandeja: cfg.fecharParaBandeja,
       notificacoes: {
         ...atual.notificacoes, windows: n.windows, som: n.som, quedasPorHora: q, tipos: n.tipos,
-        discordWebhook: webhook || undefined, telegram: token && chat ? { botToken: token, chatId: chat } : undefined
+        telegramChatId: chat || undefined
       }
     }
     void salvarConfig(novo).catch((e) => console.error(e))

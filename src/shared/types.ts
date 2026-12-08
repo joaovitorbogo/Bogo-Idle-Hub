@@ -90,8 +90,11 @@ export type ModoVisual = 'grade' | 'foco' | 'painel'
 export interface RegrasNotificacao {
   windows: boolean
   som: boolean
-  discordWebhook?: string
-  telegram?: { botToken: string; chatId: string }
+  /** Os segredos (webhook do Discord, token do bot) ficam só no cofre; aqui só o indicador. */
+  discordConfigurado?: boolean
+  telegramConfigurado?: boolean
+  /** O chat ID não é segredo. */
+  telegramChatId?: string
   tipos: Partial<Record<TipoEvento, boolean>>
   quedasPorHora: number // avisa quando uma conta cai >= N vezes em 1 h
 }

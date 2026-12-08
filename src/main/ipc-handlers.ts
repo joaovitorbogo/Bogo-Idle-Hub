@@ -6,6 +6,7 @@ import type { ExtensionHost } from './extensions/extension-host'
 import type { ProfileStore } from './store/profile-store'
 import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
+import { definirSegredoNotificacao } from './notify/segredos'
 import { exportar, importar } from './store/export'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
@@ -149,7 +150,17 @@ export function registrarHandlers(d: DepsHandlers): void {
   })
   handle(IPC.salvarConfig, (c: Configuracoes) => {
     if (!c || !MODOS.has(c.modo)) throw new Error('Configuração inválida')
-    d.store.salvarConfig(c)
+    // Os indicadores dos segredos só mudam por notifSegredo: o painel não os controla.
+    const atual = d.store.dados.config.notificacoes
+    d.store.salvarConfig({ ...c, notificacoes: {
+      ...c.notificacoes, discordConfigurado: atual.discordConfigurado, telegramConfigurado: atual.telegramConfigurado
+    } })
+  })
+  handle(IPC.notifSegredo, ({ canal, valor }: { canal: string; valor: string | null }) => {
+    if (canal !== 'discord' && canal !== 'telegram') throw new Error('Canal inválido')
+    if (valor !== null && typeof valor !== 'string') throw new Error('Valor inválido')
+    if (!d.vault) throw new Error('Cofre indisponível: o segredo não teria onde ficar')
+    definirSegredoNotificacao(d.store, d.vault, canal, valor)
   })
 
   ipcMain.on(IPC.areaViews, (e, a: AreaViews) => {
