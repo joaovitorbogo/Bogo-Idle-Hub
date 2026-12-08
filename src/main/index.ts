@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { IPC } from '../shared/ipc'
-import type { Game } from '../shared/types'
+import type { Game, EstadoStream, CanalStatus, MoldeTroca } from '../shared/types'
+import type { ContaFarm } from '../shared/farm-protocol'
+import { FarmHost } from './farm/farm-host'
 import { arqPerfis, arqVault, dirDados, dirEventos } from './paths'
 import { ProfileStore } from './store/profile-store'
 import { Vault, cifraSafeStorage } from './store/vault'
@@ -41,6 +43,8 @@ interface App {
   catalogo: Game[]
   gvm: GameViewManager
   governor: PerfGovernor
+  farm: FarmHost
+  farmPronto: Promise<void>
 }
 
 function iniciar(): App {
@@ -98,7 +102,30 @@ function iniciar(): App {
   const gvm = new GameViewManager(j, store, catalogo, log)
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   const governor = new PerfGovernor(gvm)
-  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog })
+  // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
+  const farm = new FarmHost(join(aqui, 'farm.js'))
+  const estadosStream: Record<string, { estado: EstadoStream; canais: CanalStatus[] }> = {}
+  let marcarPronto: () => void = () => {}
+  const farmPronto = new Promise<void>((ok) => { marcarPronto = ok })
+  const montarContas = (): ContaFarm[] => store.dados.contas.map((c) => {
+    const podeTrocar = store.dados.perfis.some((p) =>
+      p.ligado && (c.plataforma === 'twitch' ? p.twitchId : p.kickId) === c.id && p.vinculoConfirmado[c.plataforma])
+    return {
+      id: c.id, plataforma: c.plataforma, usuario: c.usuario, canais: c.canais, regras: c.regras, podeTrocar,
+      twitch: c.plataforma === 'twitch' ? vault?.get<{ token: string; deviceId: string; userId: string }>(`twitch:${c.id}`) : undefined,
+      molde: vault?.get<MoldeTroca>(`molde:${c.id}`)
+    }
+  })
+  const enviarConfig = () => farm.enviar({ t: 'config', contas: montarContas() })
+  farm.on('mensagem', (m) => {
+    if (m.t === 'pronto') { console.log('farm pronto'); marcarPronto() }
+    else if (m.t === 'evento') log.registrar(m.evento)
+    else if (m.t === 'estado') {
+      estadosStream[m.contaId] = { estado: m.estado, canais: m.canais }
+      enviar(IPC.estadosStream, { [m.contaId]: estadosStream[m.contaId] })
+    }
+  })
+  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog, estadosStream: () => estadosStream })
 
   log.on('evento', (e) => enviar(IPC.evento, e))
   governor.on('perf', (a) => enviar(IPC.perf, a))
@@ -107,6 +134,7 @@ function iniciar(): App {
     governor.reaplicar()
     watchdog.emitirEstados()
     enviar(IPC.dados, dados)
+    enviarConfig()
   })
   // Painel recarregado (F5/dev) recebe o estado atual de novo.
   painel.webContents.on('did-finish-load', () => watchdog.emitirEstados())
@@ -115,18 +143,21 @@ function iniciar(): App {
   governor.reaplicar()
   watchdog.iniciar()
   governor.iniciar()
+  enviarConfig()
+  farm.iniciar()
 
   j.on('closed', () => {
     janela = null
     watchdog.parar()
     governor.parar()
+    farm.parar()
     // Views de uma BaseWindow não fecham sozinhas com ela.
     gvm.destruirTodas()
     if (!painel.webContents.isDestroyed()) painel.webContents.close()
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, governor }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, governor, farm, farmPronto }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -202,6 +233,8 @@ async function smoke(a: App): Promise<void> {
     const releitura = new Vault(arqVault(), cifraSafeStorage())
     releitura.carregar()
     if (releitura.get<{ ok: number }>('smoke:teste')?.ok !== 42) throw new Error('cofre não releu o valor gravado')
+
+    await a.farmPronto // o limite de 20 s do smoke cobre a espera
 
     clearTimeout(limiteSmoke)
     console.log(`SMOKE OK (userData ${dirDados()}, jogos no catálogo: ${a.catalogo.map((g) => g.id).join(', ')})`)

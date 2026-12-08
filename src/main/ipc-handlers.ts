@@ -18,6 +18,8 @@ export interface DepsHandlers {
   gvm: GameViewManager
   governor: PerfGovernor
   watchdog: Watchdog
+  /** Últimos estados de stream reportados pelo farm. */
+  estadosStream?: () => Record<string, unknown>
 }
 
 const MODOS = new Set(['grade', 'foco', 'painel'])
@@ -43,8 +45,7 @@ export function registrarHandlers(d: DepsHandlers): void {
   handle(IPC.jogos, () => d.catalogo)
   handle(IPC.estadosAtuais, () => d.watchdog.estados())
   handle(IPC.ligadoDesde, () => d.watchdog.ligadoDesde())
-  // O farm de Twitch/Kick chega na Task 10; até lá não há estado de stream.
-  handle(IPC.estadosStreamAtuais, () => ({}))
+  handle(IPC.estadosStreamAtuais, () => d.estadosStream?.() ?? {})
 
   handle(IPC.salvarPerfil, (p: Profile) => {
     if (!p || !ehTexto(p.id) || !ehTexto(p.gameId) || !ehTexto(p.partition)) throw new Error('Perfil inválido')
