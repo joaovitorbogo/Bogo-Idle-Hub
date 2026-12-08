@@ -12,6 +12,8 @@
   import StatusModulos from './StatusModulos.svelte'
   import AutoHunt from './AutoHunt.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
+  import CanaisConta from './CanaisConta.svelte'
+  import { contasParaRemover } from '../../shared/canais'
 
   let { id, onfechar }: { id: string; onfechar: () => void } = $props()
 
@@ -39,14 +41,17 @@
   const parar = ouvir(IPC.twitchCodigo, (e: EventoTwitchLogin) => {
     if (e.contaId !== rascunho.twitchId) return
     if (e.tipo === 'codigo') login = { fase: 'codigo', userCode: e.userCode, expiraEm: e.expiraEm }
-    else if (e.tipo === 'ok') { login = null; conectada = e.usuario }
+    else if (e.tipo === 'ok') { login = null; conectada = e.usuario; void vincularJa('twitch', e.contaId) }
     else { login = null; erro = `${$t('twitch.falhou')}: ${e.erro}` }
   })
   onDestroy(() => {
     clearInterval(relogio); parar()
     if (login && rascunho.twitchId) void twitchLoginCancelar(rascunho.twitchId).catch(() => {})
-    // Contas criadas nesta sessão e não usadas pelo perfil salvo viram órfãs: remove.
-    for (const cid of criadas) if (!salvo || (cid !== rascunho.twitchId && cid !== rascunho.kickId)) void removerConta(cid).catch(() => {})
+    // Contas criadas nesta sessão e não usadas pelo perfil salvo viram órfãs: remove. A que já fez login fica
+    // (o editor pode ter fechado sem salvar; ela continua na lista para ser escolhida depois).
+    const conectadas = new Set((get(dados)?.contas ?? []).filter((c) => c.userId).map((c) => c.id))
+    for (const cid of contasParaRemover(criadas, { salvo, usadas: [rascunho.twitchId, rascunho.kickId], conectadas }))
+      void removerConta(cid).catch(() => {})
   })
   // Login do jogo (auto-relogin): vai direto para o cofre cifrado do main; a senha nunca volta para a tela.
   let loginEmail = $state(''); let loginSenha = $state(''); let loginSalvo = $state(false)
@@ -86,10 +91,22 @@
     try { await salvarConta(c); criadas.push(c.id); rascunho.kickId = c.id } catch (e) { erro = (e as Error).message } finally { criando = false }
   }
   $effect(() => ouvir(IPC.kickFechou, (v: { contaId: string }) => { if (v?.contaId === rascunho.kickId) kickAberta = false }))
+  let kickPediu = false
   async function conectarKick() {
     if (!rascunho.kickId) return
     erro = ''
-    try { await kickLogin(rascunho.kickId); kickAberta = true } catch (e) { erro = (e as Error).message }
+    try { await kickLogin(rascunho.kickId); kickAberta = true; kickPediu = true } catch (e) { erro = (e as Error).message }
+  }
+  // O main grava o usuário da Kick na conta ao ler o login; aí o vínculo entra como na Twitch.
+  $effect(() => { if (kickPediu && contaKick?.userId) { kickPediu = false; void vincularJa('kick', contaKick.id) } })
+  // Perfil já existente: o login que acabou de dar certo vincula a conta NA HORA (sem depender do Salvar),
+  // sobre o perfil mais recente da store. Perfil novo ainda não existe: o vínculo vai junto no Salvar.
+  async function vincularJa(plat: 'twitch' | 'kick', contaId: string) {
+    if (novo) return
+    const atual = get(dados)?.perfis.find((p) => p.id === rascunho.id)
+    const campo = plat === 'twitch' ? 'twitchId' : 'kickId'
+    if (!atual || atual[campo] === contaId) return
+    try { await salvarPerfil({ ...atual, [campo]: contaId }) } catch (e) { erro = (e as Error).message }
   }
   async function copiar() {
     try { await navigator.clipboard.writeText(login?.userCode ?? ''); copiado = true; setTimeout(() => { copiado = false }, 1500) } catch { /* sem permissão de área de transferência */ }
@@ -144,7 +161,7 @@
   const abrirVinculo = (p: 'twitch' | 'kick') => void acaoPerfil({ perfilId: rascunho.id, acao: 'abrirVinculo', arg: p }).catch((e) => { erro = (e as Error).message })
 </script>
 
-<Modal titulo={$t(novo ? 'editor.titulo_novo' : 'editor.titulo_editar')} {onfechar}>
+<Modal titulo={$t(novo ? 'editor.titulo_novo' : 'editor.titulo_editar')} {onfechar} fecharNoFundo={false}>
   <form onsubmit={(e) => { e.preventDefault(); void salvar() }}>
     <div class="linha2">
       <label>{$t('editor.jogo')}
@@ -197,7 +214,11 @@
           <button type="button" disabled={novo || !jogo?.urlVinculo?.[plat]} onclick={() => abrirVinculo(plat)}
             title={novo ? $t('editor.salvar_antes') : jogo?.urlVinculo?.[plat] ? '' : $t('editor.sem_vinculo')}>{$t('editor.abrir_vinculo')}</button>
         </div>
+        {#if novo && (plat === 'twitch' ? (conectada || contaTwitch?.userId) : contaKick?.userId)}
+          <span class="aviso">{$t('editor.salvar_para_vincular')}</span>
+        {/if}
         {#if plat === 'twitch' ? rascunho.twitchId : rascunho.kickId}
+          <CanaisConta contaId={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''} />
           <RegrasTroca contaId={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''} vinculado={rascunho.vinculoConfirmado[plat]} />
         {/if}
       </fieldset>
