@@ -20,3 +20,5 @@ export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invo
 export const resumo = (): Promise<ResumoDia> => hub().invoke(IPC.resumo)
 export const enviarAreaViews = (a: AreaViews): void => hub().send(IPC.areaViews, a)
 export const ouvir = (canal: string, cb: (v: any) => void): (() => void) => hub().on(canal, cb)
+export const twitchLogin = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLogin, { contaId })
+export const twitchLoginCancelar = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLoginCancelar, { contaId })

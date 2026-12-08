@@ -1,4 +1,4 @@
-import { app, BaseWindow, WebContentsView } from 'electron'
+import { app, BaseWindow, BrowserWindow, WebContentsView } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -116,16 +116,49 @@ function iniciar(): App {
       molde: vault?.get<MoldeTroca>(`molde:${c.id}`)
     }
   })
+  // Janela de ativação (twitch.tv/activate) na partition da conta, sem preload.
+  const ativacoes = new Map<string, BrowserWindow>()
+  const fecharAtivacao = (contaId: string) => {
+    const w = ativacoes.get(contaId); ativacoes.delete(contaId)
+    if (w && !w.isDestroyed()) w.close()
+  }
+  const abrirAtivacao = (contaId: string) => {
+    const conta = store.dados.contas.find((c) => c.id === contaId)
+    if (!conta) return
+    fecharAtivacao(contaId)
+    const w = new BrowserWindow({
+      width: 500, height: 700, title: 'Ativar Twitch', autoHideMenuBar: true,
+      webPreferences: { partition: conta.partition, contextIsolation: true, sandbox: true, nodeIntegration: false }
+    })
+    ativacoes.set(contaId, w)
+    w.on('closed', () => { if (ativacoes.get(contaId) === w) ativacoes.delete(contaId) })
+    void w.loadURL('https://www.twitch.tv/activate')
+  }
   const enviarConfig = () => farm.enviar({ t: 'config', contas: montarContas() })
   farm.on('mensagem', (m) => {
     if (m.t === 'pronto') { console.log('farm pronto'); marcarPronto() }
     else if (m.t === 'evento') log.registrar(m.evento)
-    else if (m.t === 'estado') {
+    else if (m.t === 'twitch:codigo') {
+      abrirAtivacao(m.contaId)
+      enviar(IPC.twitchCodigo, { tipo: 'codigo', contaId: m.contaId, userCode: m.userCode, verificationUri: m.verificationUri, expiraEm: m.expiraEm })
+    } else if (m.t === 'twitch:ok') {
+      fecharAtivacao(m.contaId)
+      vault?.set(`twitch:${m.contaId}`, { token: m.token, deviceId: m.deviceId, userId: m.userId })
+      const c = store.dados.contas.find((x) => x.id === m.contaId)
+      if (c) store.salvarConta({ ...c, usuario: m.usuario, userId: m.userId }) // 'mudou' reenvia a config ao farm
+      else enviarConfig()
+      enviar(IPC.twitchCodigo, { tipo: 'ok', contaId: m.contaId, usuario: m.usuario })
+    } else if (m.t === 'twitch:falhou') {
+      fecharAtivacao(m.contaId)
+      enviar(IPC.twitchCodigo, { tipo: 'falhou', contaId: m.contaId, erro: m.erro })
+    } else if (m.t === 'estado') {
       estadosStream[m.contaId] = { estado: m.estado, canais: m.canais }
       enviar(IPC.estadosStream, { [m.contaId]: estadosStream[m.contaId] })
     }
   })
-  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog, estadosStream: () => estadosStream })
+  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog, estadosStream: () => estadosStream,
+    twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
+    twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) } })
 
   log.on('evento', (e) => enviar(IPC.evento, e))
   governor.on('perf', (a) => enviar(IPC.perf, a))

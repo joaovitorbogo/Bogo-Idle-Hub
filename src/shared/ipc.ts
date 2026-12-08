@@ -17,8 +17,17 @@ export const IPC = {
   evento: 'hub:evento',            // evento → EventoHub
   recentes: 'hub:recentes', resumo: 'hub:resumo',
   perf: 'hub:perf',                // evento → { total: {ramMB, cpu}, porPerfil: Record<perfilId,{ramMB,cpu}> }
+  twitchLogin: 'hub:twitchLogin',  // invoke {contaId}: inicia o login por device code
+  twitchLoginCancelar: 'hub:twitchLoginCancelar', // invoke {contaId}
+  twitchCodigo: 'hub:twitchCodigo', // evento → PayloadTwitchCodigo | PayloadTwitchResultado
   // Tasks seguintes acrescentam: twitchLogin, kickLogin, recompensas, diagnostico, extensoes, exportar, importar, cofreLogin
 } as const
+
+/** Eventos de 'hub:twitchCodigo': código a digitar, depois sucesso ou falha. */
+export type EventoTwitchLogin =
+  | { tipo: 'codigo'; contaId: string; userCode: string; verificationUri: string; expiraEm: number }
+  | { tipo: 'ok'; contaId: string; usuario: string }
+  | { tipo: 'falhou'; contaId: string; erro: string }
 
 export interface Ret { x: number; y: number; width: number; height: number }
 

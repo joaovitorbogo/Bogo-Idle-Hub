@@ -2,7 +2,9 @@
   import type { Profile } from '../../shared/types'
   import { get } from 'svelte/store'
   import { dados, jogos } from '../lib/stores'
-  import { acaoPerfil, removerPerfil, salvarPerfil } from '../lib/api'
+  import { onDestroy } from 'svelte'
+  import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
+  import { acaoPerfil, ouvir, removerPerfil, salvarConta, salvarPerfil, twitchLogin, twitchLoginCancelar } from '../lib/api'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
 
@@ -20,6 +22,43 @@
 
   const jogo = $derived($jogos.find((j) => j.id === rascunho.gameId))
   const contas = (plat: 'twitch' | 'kick') => $dados?.contas.filter((c) => c.plataforma === plat) ?? []
+
+  // Login Twitch por device code
+  type Login = { fase: 'codigo' | 'aguardando'; userCode?: string; expiraEm?: number }
+  let login = $state<Login | null>(null)
+  let conectada = $state('')
+  let agora = $state(Date.now())
+  let copiado = $state(false)
+  const restante = $derived(login?.expiraEm ? Math.max(0, Math.round((login.expiraEm - agora) / 1000)) : 0)
+  const relogio = setInterval(() => { agora = Date.now() }, 1000)
+  const parar = ouvir(IPC.twitchCodigo, (e: EventoTwitchLogin) => {
+    if (e.contaId !== rascunho.twitchId) return
+    if (e.tipo === 'codigo') login = { fase: 'codigo', userCode: e.userCode, expiraEm: e.expiraEm }
+    else if (e.tipo === 'ok') { login = null; conectada = e.usuario }
+    else { login = null; erro = `${$t('twitch.falhou')}: ${e.erro}` }
+  })
+  onDestroy(() => {
+    clearInterval(relogio); parar()
+    if (login && rascunho.twitchId) void twitchLoginCancelar(rascunho.twitchId).catch(() => {})
+  })
+  const contaTwitch = $derived($dados?.contas.find((c) => c.id === rascunho.twitchId))
+  async function conectarTwitch() {
+    if (!rascunho.twitchId) return
+    erro = ''; conectada = ''; login = { fase: 'aguardando' }
+    try { await twitchLogin(rascunho.twitchId) } catch (e) { login = null; erro = (e as Error).message }
+  }
+  async function cancelarTwitch() {
+    const id = rascunho.twitchId; login = null
+    if (id) await twitchLoginCancelar(id).catch(() => {})
+  }
+  async function novaContaTwitch() {
+    const c = { id: crypto.randomUUID(), plataforma: 'twitch' as const, usuario: $t('twitch.nova_nome'),
+      partition: `persist:twitch-${crypto.randomUUID()}`, canais: [], regras: [] }
+    try { await salvarConta(c); rascunho.twitchId = c.id } catch (e) { erro = (e as Error).message }
+  }
+  async function copiar() {
+    try { await navigator.clipboard.writeText(login?.userCode ?? ''); copiado = true; setTimeout(() => { copiado = false }, 1500) } catch { /* sem permissão de área de transferência */ }
+  }
 
   async function salvar() {
     if (!rascunho.apelido.trim()) { erro = $t('editor.apelido_obrigatorio'); return }
@@ -64,8 +103,29 @@
             <option value="">{$t('editor.nenhuma')}</option>
             {#each contas(plat) as c (c.id)}<option value={c.id}>{c.usuario}</option>{/each}
           </select>
-          <button type="button" disabled title={$t('em_breve')}>{$t('editor.nova_conta')}</button>
+          {#if plat === 'twitch'}
+            <button type="button" onclick={novaContaTwitch}>{$t('editor.nova_conta')}</button>
+          {:else}
+            <button type="button" disabled title={$t('em_breve')}>{$t('editor.nova_conta')}</button>
+          {/if}
         </div>
+        {#if plat === 'twitch' && rascunho.twitchId}
+          <div class="linha2">
+            <button type="button" disabled={!!login} onclick={conectarTwitch}>{$t('twitch.conectar')}</button>
+            {#if login}<button type="button" onclick={cancelarTwitch}>{$t('twitch.cancelar')}</button>{/if}
+            {#if conectada}<span class="ok">{$t('twitch.conectada')} {conectada}</span>
+            {:else if !login && contaTwitch?.userId}<span class="ok">{$t('twitch.conectada')} {contaTwitch.usuario}</span>{/if}
+          </div>
+          {#if login?.fase === 'aguardando'}<span class="mudo">{$t('twitch.aguardando')}</span>{/if}
+          {#if login?.fase === 'codigo'}
+            <div class="codigo">
+              <span class="mudo">{$t('twitch.digite')}</span>
+              <div class="linha2"><strong>{login.userCode}</strong>
+                <button type="button" onclick={copiar}>{copiado ? $t('twitch.copiado') : $t('twitch.copiar')}</button></div>
+              <span class="mudo">{$t('twitch.restante')} {Math.floor(restante / 60)}:{String(restante % 60).padStart(2, '0')}</span>
+            </div>
+          {/if}
+        {/if}
         <div class="linha2">
           <label class="check"><input type="checkbox" bind:checked={rascunho.vinculoConfirmado[plat]} /> {$t('editor.ja_vinculei')}</label>
           <button type="button" disabled={novo || !jogo?.urlVinculo?.[plat]} onclick={() => abrirVinculo(plat)}
@@ -124,6 +184,9 @@
   .linha2 { display: flex; gap: 8px; align-items: flex-end; }
   .linha2 select, .linha2 input:not([type='checkbox']):not([type='color']) { flex: 1; min-width: 0; }
   .larga { flex: 2 !important; }
+  .codigo { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .codigo strong { font-size: 32px; letter-spacing: 6px; font-family: monospace; }
+  .ok { color: var(--ok, #3ddc84); font-size: 12px; align-self: center; }
   .mudo { color: var(--texto2); font-size: 12px; }
   .erro { color: var(--erro); margin: 0; }
   footer { display: flex; gap: 8px; align-items: center; margin-top: 4px; }

@@ -20,6 +20,9 @@ export interface DepsHandlers {
   watchdog: Watchdog
   /** Últimos estados de stream reportados pelo farm. */
   estadosStream?: () => Record<string, unknown>
+  /** Login Twitch por device code (inicia/cancela no farm). */
+  twitchLogin?: (contaId: string) => void
+  twitchLoginCancelar?: (contaId: string) => void
 }
 
 const MODOS = new Set(['grade', 'foco', 'painel'])
@@ -46,6 +49,16 @@ export function registrarHandlers(d: DepsHandlers): void {
   handle(IPC.estadosAtuais, () => d.watchdog.estados())
   handle(IPC.ligadoDesde, () => d.watchdog.ligadoDesde())
   handle(IPC.estadosStreamAtuais, () => d.estadosStream?.() ?? {})
+
+  handle(IPC.twitchLogin, ({ contaId }: { contaId: string }) => {
+    const c = d.store.dados.contas.find((x) => x.id === contaId)
+    if (!c || c.plataforma !== 'twitch') throw new Error('Conta Twitch não encontrada')
+    d.twitchLogin?.(contaId)
+  })
+  handle(IPC.twitchLoginCancelar, ({ contaId }: { contaId: string }) => {
+    if (!ehTexto(contaId)) throw new Error('Id inválido')
+    d.twitchLoginCancelar?.(contaId)
+  })
 
   handle(IPC.salvarPerfil, (p: Profile) => {
     if (!p || !ehTexto(p.id) || !ehTexto(p.gameId) || !ehTexto(p.partition)) throw new Error('Perfil inválido')
