@@ -52,6 +52,8 @@ export interface DepsHandlers {
   avisar?: (texto: string, perfilId: string) => void
   /** Storage dos módulos PokeIdle (o editor lê/grava o intervalo do auto capturar). */
   modulos?: StoreModulos
+  /** Abre idlehub.io numa janela visível na partition do perfil (login para o voto automático). */
+  entrarIdlehub?: (perfilId: string) => void
 }
 
 const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
@@ -285,6 +287,11 @@ export function registrarHandlers(d: DepsHandlers): void {
     const id = perfilDosModulos(perfilId)
     if (!itens || typeof itens !== 'object' || Array.isArray(itens)) throw new Error('Itens inválidos')
     d.modulos!.set(id, itens)
+  })
+
+  handle(IPC.entrarIdlehub, ({ perfilId }: { perfilId: string }) => {
+    if (!d.entrarIdlehub) throw new Error('Voto no IdleHub indisponível')
+    d.entrarIdlehub(perfilDosModulos(perfilId))
   })
 
   handle(IPC.recentes, (filtro?: FiltroRecentes) => d.log.recentes(filtro ?? {}))
