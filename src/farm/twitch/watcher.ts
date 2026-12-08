@@ -7,7 +7,7 @@ import { obterSpadeUrl, payloadMinuteWatched } from './spade'
 export interface CanalTwitch {
   login: string; channelId: string; ativo: boolean
   aoVivo: boolean; onlineDesde: number; broadcastId?: string; spadeUrl?: string
-  ultimaAtualizacao: number; streakPendente: boolean; minutosAssistidos: number; offlineDesde: number
+  ultimaAtualizacao: number; streakPendente: boolean; minutosAssistidos: number; offlineDesde: number; ultimoMinutoTs?: number
 }
 
 const MAX_CANAIS = 2
@@ -23,26 +23,42 @@ export class TwitchWatcher {
     canais: () => CanalTwitch[]; aoMinuto?: (login: string) => void; aoErro?: (e: unknown) => void
   }) {}
 
-  /** update_stream + check_streamer_online: só consulta se update_required (sem dados ou >= 120 s). */
-  async atualizarStream(c: CanalTwitch): Promise<void> {
+  /**
+   * check_streamer_online + update_stream do TCPMv2.
+   * Offline: respeita offline_at + 60 s, busca o spade e só então marca online.
+   * Sem `data` na resposta = nada muda (lança); só `stream === null` é offline.
+   */
+  async atualizarStream(c: CanalTwitch, forcar = false): Promise<void> {
     const agora = this.d.relogio.agora()
-    if (c.ultimaAtualizacao !== 0 && agora - c.ultimaAtualizacao < 120_000) return
+    if (!c.aoVivo && c.offlineDesde !== 0 && agora < c.offlineDesde + 60_000) return
+    if (c.aoVivo && !forcar && c.ultimaAtualizacao !== 0 && agora - c.ultimaAtualizacao < 120_000) return
+    const novoOnline = !c.aoVivo
+    let spade = c.spadeUrl
+    if (novoOnline || !spade) spade = await obterSpadeUrl(this.d.http, c.login)
     const r = await this.d.gql.op('VideoPlayerStreamInfoOverlayChannel', { channel: c.login })
-    const stream = r?.data?.user?.stream
-    if (!stream) {
-      if (c.aoVivo || c.offlineDesde === 0) c.offlineDesde = agora
-      c.aoVivo = false
+    const user = r?.data?.user
+    if (!r?.data || !user) throw new Error('resposta GQL inválida para ' + c.login)
+    const stream = user.stream
+    if (stream === null) {
+      if (c.aoVivo) { c.offlineDesde = this.d.relogio.agora(); c.aoVivo = false }
       return
     }
-    if (!c.aoVivo) {
+    if (!stream) throw new Error('resposta GQL inválida para ' + c.login)
+    c.spadeUrl = spade
+    c.broadcastId = String(stream.id)
+    c.ultimaAtualizacao = this.d.relogio.agora()
+    if (novoOnline) {
       c.aoVivo = true
-      c.onlineDesde = agora
+      c.onlineDesde = c.ultimaAtualizacao
       c.streakPendente = true
       c.minutosAssistidos = 0
-      c.spadeUrl = await obterSpadeUrl(this.d.http, c.login)
+      c.ultimoMinutoTs = 0
     }
-    c.broadcastId = String(stream.id)
-    c.ultimaAtualizacao = agora
+  }
+
+  /** Task 14 chama quando o PubSub reporta points-earned com reason_code WATCH_STREAK. */
+  marcarStreakRecebido(login: string): void {
+    for (const c of this.d.canais()) if (c.login === login) c.streakPendente = false
   }
 
   async enviarMinuto(c: CanalTwitch): Promise<boolean> {
@@ -70,8 +86,9 @@ export class TwitchWatcher {
       body: payloadMinuteWatched({ channelId: c.channelId, broadcastId: c.broadcastId, userId: this.d.userId, login: c.login })
     })
     if (p.status !== 204) return false
-    c.minutosAssistidos += 1
-    if (c.minutosAssistidos > 7) c.streakPendente = false
+    const ts = this.d.relogio.agora()
+    if (c.ultimoMinutoTs) c.minutosAssistidos += Math.round(((ts - c.ultimoMinutoTs) / 60_000) * 1e5) / 1e5
+    c.ultimoMinutoTs = ts
     this.d.aoMinuto?.(c.login)
     return true
   }
@@ -81,7 +98,7 @@ export class TwitchWatcher {
     const escolhidos: CanalTwitch[] = []
     for (const c of vivos) {
       if (escolhidos.length >= MAX_CANAIS) break
-      if (c.streakPendente && (c.offlineDesde === 0 || (agora - c.offlineDesde) / 60_000 > 30) && c.minutosAssistidos < 7) escolhidos.push(c)
+      if (c.streakPendente && (c.offlineDesde === 0 || Math.floor((agora - c.offlineDesde) / 60_000) > 30) && c.minutosAssistidos < 7) escolhidos.push(c)
     }
     for (const c of vivos) {
       if (escolhidos.length >= MAX_CANAIS) break
@@ -96,15 +113,14 @@ export class TwitchWatcher {
     const vivos = this.d.canais().filter((c) => c.ativo && c.aoVivo && (c.onlineDesde === 0 || agora - c.onlineDesde > 30_000))
     for (const c of vivos) {
       if (c.ultimaAtualizacao !== 0 && (agora - c.ultimaAtualizacao) / 60_000 > 10) {
-        try { c.ultimaAtualizacao = 0; await this.atualizarStream(c) } catch (e) { this.d.aoErro?.(e) }
+        try { await this.atualizarStream(c, true) } catch (e) { this.d.aoErro?.(e) }
       }
     }
     const escolhidos = this.escolher(vivos.filter((c) => c.aoVivo))
     const assistidos: string[] = []
-    const inicio = this.d.relogio.agora()
-    for (const [i, c] of escolhidos.entries()) {
-      const proxima = inicio + (20_000 / escolhidos.length) * (i + 1)
-      try { if (await this.enviarMinuto(c)) assistidos.push(c.login) } catch (e) { this.d.aoErro?.(e) }
+    for (const c of escolhidos) {
+      const proxima = this.d.relogio.agora() + 20_000 / escolhidos.length
+      try { if (!(await this.enviarMinuto(c))) continue; assistidos.push(c.login) } catch (e) { this.d.aoErro?.(e) }
       const falta = proxima - this.d.relogio.agora()
       if (falta > 0) await this.d.relogio.esperar(falta, sinal)
     }
