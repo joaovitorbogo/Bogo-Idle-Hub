@@ -200,7 +200,7 @@ export function registrarHandlers(d: DepsHandlers): void {
   })
   handle(IPC.extRemover, (id: string) => {
     if (!ehTexto(id)) throw new Error('Id inválido')
-    ext().remover(id) // o 'mudou' do store recria as views que a usavam
+    ext().remover(id) // o 'mudou' do store dispara o sincronizar, que recria as views dos perfis que a usavam (compara com o instantâneo da view)
   })
   handle(IPC.extAcoes, (perfilId: string) => (ehTexto(perfilId) ? ext().acoes(perfilId) : []))
   handle(IPC.extPopup, (p: PedidoPopup) => {

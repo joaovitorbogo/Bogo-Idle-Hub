@@ -66,7 +66,7 @@ export class ProfileStore extends EventEmitter {
   /** Tira a extensão da lista e desliga dos perfis que a usavam (uma gravação só). */
   removerExtensao(id: string): void {
     this.d.extensoes = this.d.extensoes.filter((e) => e.id !== id)
-    for (const p of this.d.perfis) p.extensoes = p.extensoes.filter((x) => x !== id)
+    this.d.perfis = this.d.perfis.map((p) => (p.extensoes.includes(id) ? { ...p, extensoes: p.extensoes.filter((x) => x !== id) } : p))
     this.gravar()
   }
 

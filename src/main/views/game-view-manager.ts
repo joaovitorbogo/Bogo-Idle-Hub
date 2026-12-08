@@ -91,7 +91,7 @@ export class GameViewManager extends EventEmitter {
       const d = desejados.get(id)
       if (!d || d.perfil.partition !== e.perfil.partition || d.game.id !== e.game.id ||
         !mesmasExtensoes(d.perfil.extensoes, e.perfil.extensoes)) this.destruir(id)
-      else e.perfil = d.perfil
+      else e.perfil = structuredClone(d.perfil)
     }
     for (const [id, { perfil, game }] of desejados) {
       if (!this.entradas.has(id)) this.criar(perfil, game)
@@ -184,7 +184,8 @@ export class GameViewManager extends EventEmitter {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
       return { action: 'deny' }
     })
-    const entrada: Entrada = { view, perfil, game, naJanela: false }
+    // Instantâneo próprio: o store muta o perfil no lugar, e comparar com o mesmo objeto nunca acusaria mudança.
+    const entrada: Entrada = { view, perfil: structuredClone(perfil), game, naJanela: false }
     this.entradas.set(perfil.id, entrada)
     const carregar = () => {
       if (!wc.isDestroyed()) void wc.loadURL(game.url).catch(() => { /* o did-fail-load já avisa o Watchdog */ })
