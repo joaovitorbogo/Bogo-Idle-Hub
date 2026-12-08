@@ -2,9 +2,10 @@
   import type { Profile } from '../../shared/types'
   import { dados, jogos, estados, estadosStream, eventos, ligadoDesde, perf, resumo, focar } from '../lib/stores'
   import { t } from '../lib/i18n'
+  import { JOGO_POKEIDLE } from '../../shared/modulos'
   import { corEstadoConta, corEstadoStream, duracao, horaLocal, numero } from '../lib/visual'
   import IconeStream from './IconeStream.svelte'
-  import { kickLogin } from '../lib/api'
+  import { acaoPerfil, kickLogin } from '../lib/api'
 
   let { perfil }: { perfil: Profile } = $props()
 
@@ -12,6 +13,7 @@
   $effect(() => { const i = setInterval(() => { agora = Date.now() }, 30_000); return () => clearInterval(i) })
 
   const est = $derived($estados[perfil.id] ?? 'desligada')
+  const temCockpit = $derived(perfil.gameId === JOGO_POKEIDLE && perfil.modulos?.rotomSniper === true)
   const desde = $derived($ligadoDesde[perfil.id])
   const uso = $derived($perf?.porPerfil[perfil.id])
   const quedas = $derived($resumo?.porPerfil[perfil.id]?.quedas ?? 0)
@@ -34,6 +36,10 @@
       <strong>{perfil.apelido}</strong>
       <span class="jogo">{jogo}</span>
       <span class="estado" style:color={corEstadoConta[est]}>{$t('estado.' + est)}</span>
+      {#if temCockpit}
+        <button type="button" class="cockpit" title={$t('cockpit.dica')}
+          onclick={(e) => { e.stopPropagation(); void acaoPerfil({ perfilId: perfil.id, acao: 'cockpit' }).catch((x) => console.error(x)) }}>🎯 {$t('cockpit.abrir')}</button>
+      {/if}
     </header>
 
     <div class="metricas">
@@ -87,6 +93,7 @@
   .contas { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
   .conta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .usuario { font-weight: 600; }
+  .cockpit { font-size: 11px; padding: 1px 8px; }
   .resolver { font-size: 11px; padding: 1px 8px; color: var(--aviso); border-color: var(--aviso); }
   .canal { color: var(--texto2); }
   .canal.vivo { color: var(--texto); }

@@ -17,10 +17,13 @@ export default defineConfig({
   preload: {
     plugins: [externalizeDepsPlugin({ exclude: ['electron-chrome-extensions'] })],
     build: {
+      // Preload com sandbox não carrega chunks: cada entrada (game e cockpit dividem o shim) sai inteira.
+      isolatedEntries: true,
       rollupOptions: {
         input: {
           hub: resolve('src/preload/hub.ts'),
           game: resolve('src/preload/game.ts'),
+          cockpit: resolve('src/preload/cockpit.ts'),
           'power-shim': resolve('src/preload/power-shim.ts')
         },
         output: { format: 'cjs', entryFileNames: '[name].cjs' }

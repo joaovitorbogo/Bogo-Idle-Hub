@@ -4,10 +4,12 @@
   import { dados, jogos, estados } from '../lib/stores'
   import { abrirPopupExtensao, acaoPerfil, acoesExtensao } from '../lib/api'
   import { t } from '../lib/i18n'
+  import { JOGO_POKEIDLE } from '../../shared/modulos'
   import { corEstadoConta } from '../lib/visual'
 
   let { perfil }: { perfil: Profile } = $props()
   const est = $derived($estados[perfil.id] ?? 'desligada')
+  const temCockpit = $derived(perfil.gameId === JOGO_POKEIDLE && perfil.modulos?.rotomSniper === true)
   const jogo = $derived($jogos.find((j) => j.id === perfil.gameId))
   const vinculos = $derived((['twitch', 'kick'] as const).filter((p) => jogo?.urlVinculo?.[p]))
 
@@ -49,6 +51,9 @@
   {#each vinculos as p (p)}
     <button onclick={() => agir('abrirVinculo', p)}>🔗 {$t('barra.vinculo')} {p === 'twitch' ? 'Twitch' : 'Kick'}</button>
   {/each}
+  {#if temCockpit}
+    <button onclick={() => agir('cockpit')} title={$t('cockpit.dica')}>🎯 {$t('cockpit.abrir')}</button>
+  {/if}
   <button onclick={() => agir('devtools')}>{$t('barra.devtools')}</button>
 </div>
 
