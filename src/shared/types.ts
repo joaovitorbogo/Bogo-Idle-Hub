@@ -70,6 +70,8 @@ export interface EventoHub {
   contaId?: string
   canal?: string
   valor?: number
+  /** Regra de troca que gerou o evento (troca_ok): base do contador "máx. por dia". */
+  regraId?: string
 }
 
 export interface Recompensa {

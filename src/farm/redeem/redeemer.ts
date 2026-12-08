@@ -1,7 +1,7 @@
 // Redeemer: troca automática de recompensas (§6.3; o TCPMv2 não faz). Uma instância por conta de streaming,
 // com fila serial, intervalo aleatório de 3–10 s entre trocas e gatilho por mudança de saldo + varredura de 5 min.
 import type { Relogio } from '../../shared/relogio'
-import { aleatorio } from '../../shared/relogio'
+import { aleatorio, diaLocal } from '../../shared/relogio'
 import type { Recompensa, RegraTroca } from '../../shared/types'
 import { evento, type Emitir } from '../log'
 import { avaliar, TEXTO_MOTIVO, type Motivo } from './elegivel'
@@ -52,6 +52,8 @@ export class Redeemer {
     atualizarRecompensas: (canal: string) => Promise<void>
     regras: () => RegraTroca[]
     podeTrocar: () => boolean
+    /** Trocas ok de hoje por regra, informadas pelo main (EventLog): o contador não depende da vida desta instância. */
+    trocasBase?: () => { dia: string; porRegra: Record<string, number> } | undefined
     rnd?: () => number
   }) {
     this.rnd = d.rnd ?? Math.random
@@ -91,7 +93,10 @@ export class Redeemer {
   /** Trocas ok da regra hoje (zera na virada do dia local). */
   trocasHoje(regraId: string): number {
     const h = this.hoje.get(regraId)
-    return h && h.dia === this.dia() ? h.n : 0
+    const local = h && h.dia === this.dia() ? h.n : 0
+    const base = this.d.trocasBase?.()
+    const doMain = base && base.dia === this.dia() ? (base.porRegra[regraId] ?? 0) : 0
+    return Math.max(local, doMain)
   }
 
   /** Chegou um molde novo (modo aprender): volta a tentar depois de um erro de protocolo. */
@@ -131,8 +136,7 @@ export class Redeemer {
   // ---------- internos ----------
 
   private dia(): string {
-    const d = new Date(this.d.relogio.agora())
-    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+    return diaLocal(this.d.relogio.agora())
   }
 
   private enfileirar<T>(fn: () => Promise<T>): Promise<T> {
@@ -199,16 +203,15 @@ export class Redeemer {
       if (r.ok) {
         this.falhas.delete(regra.id)
         this.ultimoMotivo.set(regra.id, 'ok')
-        const h = this.hoje.get(regra.id)
         const dia = this.dia()
-        this.hoje.set(regra.id, { dia, n: h && h.dia === dia ? h.n + 1 : 1 })
+        this.hoje.set(regra.id, { dia, n: this.trocasHoje(regra.id) + 1 })
         const real = this.d.saldo(canal)
         // Compara real com real: se a plataforma ainda não refletiu, acumula o desconto na estimativa; senão a descarta.
         if (real !== undefined) {
           if (real === antesReal) this.pendente.set(canal, { antes: real, estimado: antesEstimado - rec!.custo })
           else this.pendente.delete(canal)
         }
-        evento(this.d.emitir, { tipo: 'troca_ok', texto: `${rec!.titulo} · −${rec!.custo}`, valor: rec!.custo, contaId: this.d.contaId, canal })
+        evento(this.d.emitir, { tipo: 'troca_ok', texto: `${rec!.titulo} · −${rec!.custo}`, valor: rec!.custo, contaId: this.d.contaId, canal, regraId: regra.id })
         continue
       }
       if (r.transitorio && !r.protocolo) {

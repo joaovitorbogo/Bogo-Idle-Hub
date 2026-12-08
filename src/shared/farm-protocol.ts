@@ -11,6 +11,8 @@ export interface ContaFarm {
   /** Kick já logada (userId lido de /api/v1/user). O token fica no main, no cookie da partition. */
   kick?: { userId: string }
   molde?: MoldeTroca
+  /** Trocas ok de hoje por regra (derivadas do EventLog): o "máx. por dia" sobrevive a pausa, queda e reinício. */
+  trocasHoje?: { dia: string; porRegra: Record<string, number> }
 }
 
 export type MainParaFarm =

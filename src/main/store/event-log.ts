@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EventoHub, TipoEvento } from '../../shared/types'
-import { type Relogio, relogioReal } from '../../shared/relogio'
+import { type Relogio, diaLocal, relogioReal } from '../../shared/relogio'
 
 const MAX_EM_MEMORIA = 5000
 const LIMITE_PADRAO = 200
@@ -20,12 +20,7 @@ export interface ResumoDia {
   porConta: Record<string, { pontos: number; trocasOk: number }>
 }
 
-/** Data local no formato AAAA-MM-DD. */
-function dataLocal(ms: number): string {
-  const d = new Date(ms)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
+const dataLocal = diaLocal
 
 export class EventLog extends EventEmitter {
   private dia: string
@@ -58,6 +53,16 @@ export class EventLog extends EventEmitter {
         (tipos === undefined || tipos.includes(e.tipo)))
       .slice(-limite)
       .reverse()
+  }
+
+  /** Trocas ok de hoje por regra numa conta (diagnósticos não têm regraId e ficam de fora). */
+  trocasHoje(contaId: string): { dia: string; porRegra: Record<string, number> } {
+    this.atualizarDia()
+    const porRegra: Record<string, number> = {}
+    for (const e of this.eventos) {
+      if (e.tipo === 'troca_ok' && e.contaId === contaId && e.regraId) porRegra[e.regraId] = (porRegra[e.regraId] ?? 0) + 1
+    }
+    return { dia: this.dia, porRegra }
   }
 
   resumoDoDia(): ResumoDia {

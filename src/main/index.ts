@@ -207,7 +207,8 @@ function iniciar(): App {
       id: c.id, plataforma: c.plataforma, usuario: c.usuario, canais: c.canais, regras: c.regras, podeTrocar,
       twitch: c.plataforma === 'twitch' ? vault?.get<{ token: string; deviceId: string; userId: string }>(`twitch:${c.id}`) : undefined,
       kick: c.plataforma === 'kick' && c.userId ? { userId: c.userId } : undefined,
-      molde: vault?.get<MoldeTroca>(`molde:${c.id}`)
+      molde: vault?.get<MoldeTroca>(`molde:${c.id}`),
+      trocasHoje: log.trocasHoje(c.id)
     }
   })
   // Janela de ativação (twitch.tv/activate) na partition da conta, sem preload.
@@ -287,7 +288,11 @@ function iniciar(): App {
     atualizarTooltip()
   })
   farm.on('mensagem', (m) => {
-    if (m.t === 'pronto') { console.log('farm pronto'); marcarPronto() }
+    if (m.t === 'pronto') {
+      console.log('farm pronto'); marcarPronto()
+      // O host reenvia a última config (com a contagem de trocas do dia de antes da queda): manda a atual por cima.
+      enviarConfig()
+    }
     else if (m.t === 'evento') log.registrar(m.evento)
     else if (m.t === 'twitch:codigo') {
       abrirAtivacao(m.contaId)
@@ -414,7 +419,8 @@ function iniciar(): App {
   // Nos modos de fumaça/demo/screenshot nada aparece na tela do usuário: sem bandeja.
   const bandeja: BandejaHub | null = semAvisos ? null : criarBandeja({
     janela: j, icone: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', 'tray.png'),
-    pausarFarm: (pausado) => farm.enviar({ t: 'pausar', pausado }),
+    // Ao retomar, a config fresca (com as trocas do dia) entra antes: o farm guardou a de antes da pausa.
+    pausarFarm: (pausado) => { if (!pausado) enviarConfig(); farm.enviar({ t: 'pausar', pausado }) },
     sair: () => app.quit()
   })
   const atualizarTooltip = () => bandeja?.atualizarTooltip(

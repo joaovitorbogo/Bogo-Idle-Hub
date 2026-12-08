@@ -14,6 +14,13 @@ export const relogioReal: Relogio = {
     })
 }
 
+/** Data local AAAA-MM-DD (a "virada do dia" do EventLog e do máx. por dia das regras). */
+export function diaLocal(ms: number): string {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 /** Relógio para testes: o tempo só anda com avancar(). */
 export class RelogioFalso implements Relogio {
   private t: number

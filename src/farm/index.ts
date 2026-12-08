@@ -45,7 +45,8 @@ function ligarRedeemer(c: ContaFarm, fonte: FonteTroca): Redeemer {
     recompensas: (canal) => fonte.recompensas(canal),
     atualizarRecompensas: async (canal) => { await fonte.atualizar(canal) },
     regras: () => cfg(id)?.regras ?? [],
-    podeTrocar: () => cfg(id)?.podeTrocar ?? false
+    podeTrocar: () => cfg(id)?.podeTrocar ?? false,
+    trocasBase: () => cfg(id)?.trocasHoje
   })
   redeemers.set(id, { red, molde: chaveMolde(c) })
   return red

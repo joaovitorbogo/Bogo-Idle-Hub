@@ -54,4 +54,16 @@ describe('EventLog', () => {
       JSON.stringify({ ts: 2, tipo: 'info', texto: 'ok2' }) + '\n')
     expect(new EventLog(dir, r).recentes().map((e) => e.texto)).toEqual(['ok2', 'ok1'])
   })
+  it('trocasHojePorRegra conta troca_ok por conta e regra, só do dia (e sobrevive ao reinício)', () => {
+    const log = new EventLog(dir, r)
+    log.registrar({ tipo: 'troca_ok', texto: 'a', contaId: 'c1', regraId: 'g' })
+    log.registrar({ tipo: 'troca_ok', texto: 'b', contaId: 'c1', regraId: 'g' })
+    log.registrar({ tipo: 'troca_ok', texto: 'diag', contaId: 'c1' }) // diagnóstico: sem regra
+    log.registrar({ tipo: 'troca_ok', texto: 'c', contaId: 'c2', regraId: 'g' })
+    log.registrar({ tipo: 'troca_falhou', texto: 'x', contaId: 'c1', regraId: 'g' })
+    expect(log.trocasHoje('c1')).toEqual({ dia: '2026-12-08', porRegra: { g: 2 } })
+    expect(new EventLog(dir, r).trocasHoje('c1').porRegra).toEqual({ g: 2 })
+    r.avancar(24 * 3600_000)
+    expect(log.trocasHoje('c1')).toEqual({ dia: '2026-12-09', porRegra: {} })
+  })
 })

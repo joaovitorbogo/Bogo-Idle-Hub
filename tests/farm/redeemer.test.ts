@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { Redeemer } from '../../src/farm/redeem/redeemer'
-import { RelogioFalso } from '../../src/shared/relogio'
+import { RelogioFalso, diaLocal } from '../../src/shared/relogio'
 
 const regra = { id: 'g', canal: 'c', rewardId: 'R', rewardTitulo: 'Pokébola', modo: 'sempre' as const, ativa: true }
 const rec = { id: 'R', titulo: 'Pokébola', custo: 1000, ativa: true, pausada: false, emEstoque: true, pedeTexto: false }
@@ -39,11 +39,11 @@ describe('Redeemer', () => {
 })
 
 describe('Redeemer — extras', () => {
-  function montar2(o: { saldo?: number; trocar?: any; regras?: any[]; rec?: any; podeTrocar?: boolean } = {}) {
+  function montar2(o: { saldo?: number; trocar?: any; regras?: any[]; rec?: any; podeTrocar?: boolean; base?: (dia: () => string) => { dia: string; porRegra: Record<string, number> } | undefined } = {}) {
     const r = new RelogioFalso(); const msgs: any[] = []; const st = { saldo: o.saldo ?? 3500, regras: o.regras ?? [regra] }
     const trocador = { trocar: vi.fn(o.trocar ?? (async () => { st.saldo -= 1000; return { ok: true, bruto: '{"ok":1}' } })) }
     const atualizar = vi.fn(async () => {})
-    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => st.saldo, recompensas: () => [o.rec ?? rec], atualizarRecompensas: atualizar, regras: () => st.regras, podeTrocar: () => o.podeTrocar ?? true, rnd: () => 0 })
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => st.saldo, recompensas: () => [o.rec ?? rec], atualizarRecompensas: atualizar, regras: () => st.regras, podeTrocar: () => o.podeTrocar ?? true, rnd: () => 0, trocasBase: o.base ? () => o.base!(() => diaLocal(r.agora())) : undefined })
     const eventos = () => msgs.filter((m) => m.t === 'evento').map((m) => m.evento)
     return { r, msgs, trocador, red, st, atualizar, eventos }
   }
@@ -144,5 +144,27 @@ describe('Redeemer — extras', () => {
     expect(r).toMatchObject({ ok: false })
     expect(r.detalhe).toContain('saldo insuficiente')
     expect(t.trocador.trocar).not.toHaveBeenCalled()
+  })
+  it('troca_ok leva o regraId (o main conta as trocas do dia por regra)', async () => {
+    const t = montar2({ saldo: 1000 })
+    t.red.gatilho(); await t.r.avancar(3000)
+    expect(t.eventos()).toContainEqual(expect.objectContaining({ tipo: 'troca_ok', regraId: 'g' }))
+  })
+  it('retomar (Redeemer novo) não zera o máx. por dia: o contador parte do que o main informou', async () => {
+    const t = montar2({ saldo: 100000, regras: [{ ...regra, maxPorDia: 2 }], base: (dia) => ({ dia: dia(), porRegra: { g: 2 } }) })
+    expect(t.red.trocasHoje('g')).toBe(2)
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).not.toHaveBeenCalled()
+  })
+  it('reiniciar com 1 de 2 trocas feitas hoje troca só mais uma', async () => {
+    const t = montar2({ saldo: 100000, regras: [{ ...regra, maxPorDia: 2 }], base: (dia) => ({ dia: dia(), porRegra: { g: 1 } }) })
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(1)
+  })
+  it('a contagem informada de outro dia vale zero e a virada do dia zera', async () => {
+    const t = montar2({ saldo: 100000, regras: [{ ...regra, maxPorDia: 2 }], base: () => ({ dia: '2000-01-01', porRegra: { g: 2 } }) })
+    expect(t.red.trocasHoje('g')).toBe(0)
+    t.red.gatilho(); await t.r.avancar(30000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(2)
   })
 })
