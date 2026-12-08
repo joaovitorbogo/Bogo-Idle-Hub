@@ -7,3 +7,10 @@ declare module '*.svelte' {
   const componente: Component<any>
   export default componente
 }
+
+interface HubApi {
+  invoke(canal: string, arg?: unknown): Promise<any>
+  send(canal: string, arg?: unknown): void
+  on(canal: string, cb: (v: any) => void): () => void
+}
+interface Window { hub: HubApi }

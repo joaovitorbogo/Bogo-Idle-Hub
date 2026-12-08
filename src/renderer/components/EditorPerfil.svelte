@@ -1,0 +1,123 @@
+<script lang="ts">
+  import type { Profile } from '../../shared/types'
+  import { dados, jogos } from '../lib/stores'
+  import { acaoPerfil, removerPerfil, salvarPerfil } from '../lib/api'
+  import { t } from '../lib/i18n'
+  import Modal from './Modal.svelte'
+
+  let { id, onfechar }: { id: string; onfechar: () => void } = $props()
+
+  const existente = $dados?.perfis.find((p) => p.id === id)
+  const novo = !existente
+  const rascunho: Profile = $state(existente ? structuredClone($state.snapshot(existente)) : {
+    id: crypto.randomUUID(), gameId: $jogos[0]?.id ?? '', apelido: '', cor: '#7c5cff',
+    partition: `persist:game-${crypto.randomUUID()}`, extensoes: [], abasExtras: [],
+    vinculoConfirmado: { twitch: false, kick: false }, autoRelogin: false, ligado: true
+  })
+  let erro = $state('')
+  let confirmando = $state(false)
+
+  const jogo = $derived($jogos.find((j) => j.id === rascunho.gameId))
+  const contas = (plat: 'twitch' | 'kick') => $dados?.contas.filter((c) => c.plataforma === plat) ?? []
+
+  async function salvar() {
+    if (!rascunho.apelido.trim()) { erro = $t('editor.apelido_obrigatorio'); return }
+    rascunho.apelido = rascunho.apelido.trim()
+    rascunho.abasExtras = rascunho.abasExtras.filter((a) => a.url.trim())
+    try { await salvarPerfil($state.snapshot(rascunho) as Profile); onfechar() } catch (e) { erro = (e as Error).message }
+  }
+  async function remover() {
+    if (!confirmando) { confirmando = true; return }
+    try { await removerPerfil(rascunho.id); onfechar() } catch (e) { erro = (e as Error).message }
+  }
+  const abrirVinculo = (p: 'twitch' | 'kick') => void acaoPerfil({ perfilId: rascunho.id, acao: 'abrirVinculo', arg: p }).catch((e) => { erro = (e as Error).message })
+</script>
+
+<Modal titulo={$t(novo ? 'editor.titulo_novo' : 'editor.titulo_editar')} {onfechar}>
+  <form onsubmit={(e) => { e.preventDefault(); void salvar() }}>
+    <div class="linha2">
+      <label>{$t('editor.jogo')}
+        <select bind:value={rascunho.gameId} disabled={!novo}>
+          {#each $jogos as j (j.id)}<option value={j.id}>{j.nome}</option>{/each}
+        </select>
+      </label>
+      <label>{$t('editor.apelido')} <!-- svelte-ignore a11y_autofocus --><input bind:value={rascunho.apelido} autofocus maxlength="40" /></label>
+      <label class="cor">{$t('editor.cor')} <input type="color" bind:value={rascunho.cor} /></label>
+    </div>
+    <label class="check"><input type="checkbox" bind:checked={rascunho.ligado} /> {$t('editor.ligada')}</label>
+
+    {#each ['twitch', 'kick'] as const as plat (plat)}
+      <fieldset>
+        <legend>{$t('editor.' + plat)}</legend>
+        <div class="linha2">
+          <select value={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''}
+            onchange={(e) => { const v = e.currentTarget.value || undefined; if (plat === 'twitch') rascunho.twitchId = v; else rascunho.kickId = v }}>
+            <option value="">{$t('editor.nenhuma')}</option>
+            {#each contas(plat) as c (c.id)}<option value={c.id}>{c.usuario}</option>{/each}
+          </select>
+          <button type="button" disabled title={$t('em_breve')}>{$t('editor.nova_conta')}</button>
+        </div>
+        <div class="linha2">
+          <label class="check"><input type="checkbox" bind:checked={rascunho.vinculoConfirmado[plat]} /> {$t('editor.ja_vinculei')}</label>
+          <button type="button" disabled={novo || !jogo?.urlVinculo?.[plat]} onclick={() => abrirVinculo(plat)}
+            title={novo ? $t('editor.salvar_antes') : jogo?.urlVinculo?.[plat] ? '' : $t('editor.sem_vinculo')}>{$t('editor.abrir_vinculo')}</button>
+        </div>
+      </fieldset>
+    {/each}
+
+    <fieldset>
+      <legend>{$t('editor.extensoes')}</legend>
+      {#each $dados?.extensoes ?? [] as x (x.id)}
+        <label class="check"><input type="checkbox" disabled title={$t('em_breve')} checked={rascunho.extensoes.includes(x.id)} /> {x.nome}</label>
+      {:else}<span class="mudo">{$t('editor.sem_extensoes')} ({$t('em_breve')})</span>{/each}
+    </fieldset>
+
+    <fieldset>
+      <legend>{$t('editor.abas')}</legend>
+      {#each rascunho.abasExtras as aba, i (i)}
+        <div class="linha2">
+          <input placeholder={$t('editor.aba_titulo')} bind:value={aba.titulo} maxlength="30" />
+          <input class="larga" placeholder={$t('editor.aba_url')} bind:value={aba.url} />
+          <button type="button" onclick={() => rascunho.abasExtras.splice(i, 1)} aria-label="×">×</button>
+        </div>
+      {/each}
+      <button type="button" onclick={() => rascunho.abasExtras.push({ titulo: '', url: 'https://' })}>{$t('editor.aba_add')}</button>
+    </fieldset>
+
+    <fieldset disabled title={$t('em_breve')}>
+      <legend>{$t('editor.relogin')} — {$t('em_breve')}</legend>
+      <div class="linha2">
+        <input type="email" placeholder={$t('editor.email')} autocomplete="off" />
+        <input type="password" placeholder={$t('editor.senha')} autocomplete="off" />
+      </div>
+    </fieldset>
+
+    {#if erro}<p class="erro">{erro}</p>{/if}
+    <footer>
+      {#if !novo}
+        <button type="button" class="perigo" onclick={remover}>{confirmando ? $t('editor.confirmar_remover') : $t('editor.remover')}</button>
+      {/if}
+      <span class="esp"></span>
+      <button type="button" onclick={onfechar}>{$t('editor.cancelar')}</button>
+      <button type="submit" class="primario">{$t('editor.salvar')}</button>
+    </footer>
+  </form>
+</Modal>
+
+<style>
+  form { display: flex; flex-direction: column; gap: 12px; }
+  fieldset { border: 1px solid var(--borda); border-radius: 8px; margin: 0; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+  fieldset:disabled { opacity: 0.5; }
+  legend { font-size: 12px; color: var(--texto2); padding: 0 4px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--texto2); flex: 1; }
+  label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--texto); flex: none; }
+  label.cor { flex: none; }
+  .linha2 { display: flex; gap: 8px; align-items: flex-end; }
+  .linha2 select, .linha2 input:not([type='checkbox']):not([type='color']) { flex: 1; min-width: 0; }
+  .larga { flex: 2 !important; }
+  .mudo { color: var(--texto2); font-size: 12px; }
+  .erro { color: var(--erro); margin: 0; }
+  footer { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .esp { flex: 1; }
+  .perigo { color: var(--erro); border-color: var(--erro); }
+</style>

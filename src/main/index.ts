@@ -1,5 +1,5 @@
 import { app, BaseWindow, WebContentsView } from 'electron'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,11 +18,16 @@ import { registrarHandlers } from './ipc-handlers'
 const aqui = dirname(fileURLToPath(import.meta.url))
 const SMOKE = process.argv.includes('--smoke')
 const SMOKE_TIMEOUT_MS = 20_000
+const DEMO = process.argv.includes('--demo')
+const ARG_SCREENSHOT = process.argv.find((a) => a.startsWith('--screenshot='))?.slice('--screenshot='.length)
+const ARG_MODO = process.argv.find((a) => a.startsWith('--modo='))?.slice('--modo='.length)
+const SCREENSHOT_ESPERA_MS = 5000
 
 app.setName('Bogo-Idle-Hub')
 // O smoke roda num userData temporário e isolado: nunca toca nos dados reais
 // (e o lock de instância única, que é por userData, não briga com a app aberta).
-if (SMOKE) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
+// --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
+if (SMOKE || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 
 let janela: BaseWindow | null = null
 
@@ -60,6 +65,8 @@ function iniciar(): App {
   if (SMOKE) {
     catalogo.push({ id: 'smoke', nome: 'Smoke', url: 'data:text/html,<title>smoke</title><p>ok</p>', icone: '' })
   }
+
+  if (DEMO) semearDemo(store, log, catalogo)
 
   const j = new BaseWindow({
     width: 1280, height: 800, minWidth: 800, minHeight: 500,
@@ -121,6 +128,39 @@ function iniciar(): App {
   return { janela: j, painel, store, vault, log, catalogo, gvm, governor }
 }
 
+/** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
+function semearDemo(store: ProfileStore, log: EventLog, catalogo: Game[]): void {
+  const gameId = catalogo.find((g) => g.id === 'pokeidle')?.id ?? catalogo[0]?.id
+  if (!gameId) return
+  const a = { ...store.novoPerfil(gameId, 'Principal'), cor: '#7c5cff' }
+  const b = { ...store.novoPerfil(gameId, 'Alt Kick'), cor: '#3ddc84' }
+  const conta = store.novaConta('twitch', 'bogo_tv')
+  conta.canais = [{ slug: 'canal_a', ativo: true }]
+  store.salvarConta(conta)
+  store.salvarPerfil({ ...a, twitchId: conta.id })
+  store.salvarPerfil(b)
+  if (ARG_MODO === 'grade' || ARG_MODO === 'foco' || ARG_MODO === 'painel') {
+    store.salvarConfig({ ...store.dados.config, modo: ARG_MODO, focoPerfilId: a.id })
+  }
+  log.registrar({ tipo: 'conectada', texto: 'Conectada', perfilId: a.id })
+  log.registrar({ tipo: 'caiu', texto: 'Sem heartbeat há 10 min', perfilId: a.id })
+  log.registrar({ tipo: 'recarregou', texto: 'Recarregada pelo watchdog', perfilId: a.id })
+  log.registrar({ tipo: 'voltou', texto: 'Voltou sozinha', perfilId: a.id })
+  log.registrar({ tipo: 'conectada', texto: 'Conectada', perfilId: b.id })
+}
+
+/** --screenshot=<arquivo>: 5 s depois de carregar, salva o PNG do painel e sai. */
+function capturarTela(a: App, arquivo: string): void {
+  const salvar = () => setTimeout(() => {
+    a.painel.webContents.capturePage().then((img) => {
+      writeFileSync(arquivo, img.toPNG())
+      console.log(`SCREENSHOT OK (${arquivo})`)
+      app.exit(0)
+    }).catch((e: Error) => { console.error(`SCREENSHOT FALHOU: ${e.message}`); app.exit(1) })
+  }, SCREENSHOT_ESPERA_MS)
+  if (a.painel.webContents.isLoading()) a.painel.webContents.once('did-finish-load', salvar); else salvar()
+}
+
 /** --smoke: perfil temporário numa página local, espera carregar (painel e jogo), confere
  *  preload do jogo e cofre, imprime SMOKE OK e sai 0; qualquer falha ou 20 s → sai 1. */
 async function smoke(a: App): Promise<void> {
@@ -178,6 +218,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     const a = iniciar()
     if (SMOKE) void smoke(a)
+    else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)
   })
   app.on('window-all-closed', () => app.quit())
 }

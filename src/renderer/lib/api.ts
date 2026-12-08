@@ -1,0 +1,19 @@
+// Funções tipadas finas sobre window.hub.
+import { IPC, type AreaViews, type FiltroRecentes, type PedidoAcaoPerfil } from '../../shared/ipc'
+import type { Configuracoes, EventoHub, Game, HubData, Profile, StreamAccount } from '../../shared/types'
+import type { ResumoDia } from './tipos'
+
+export const hub = (): HubApi => window.hub
+
+export const dados = (): Promise<HubData> => hub().invoke(IPC.dados)
+export const jogos = (): Promise<Game[]> => hub().invoke(IPC.jogos)
+export const salvarPerfil = (p: Profile): Promise<void> => hub().invoke(IPC.salvarPerfil, p)
+export const removerPerfil = (id: string): Promise<void> => hub().invoke(IPC.removerPerfil, id)
+export const salvarConta = (c: StreamAccount): Promise<void> => hub().invoke(IPC.salvarConta, c)
+export const removerConta = (id: string): Promise<void> => hub().invoke(IPC.removerConta, id)
+export const salvarConfig = (c: Configuracoes): Promise<void> => hub().invoke(IPC.salvarConfig, c)
+export const acaoPerfil = (p: PedidoAcaoPerfil): Promise<void> => hub().invoke(IPC.acaoPerfil, p)
+export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invoke(IPC.recentes, f)
+export const resumo = (): Promise<ResumoDia> => hub().invoke(IPC.resumo)
+export const enviarAreaViews = (a: AreaViews): void => hub().send(IPC.areaViews, a)
+export const ouvir = (canal: string, cb: (v: any) => void): (() => void) => hub().on(canal, cb)
