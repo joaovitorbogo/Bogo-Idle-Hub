@@ -181,7 +181,14 @@
   }
   const campoSemVivo = () => viuSelvagem && ![...vivos.values()].some(Boolean);
 
-  PIH.on('welcome', (m) => { welcome = m; loja = null; });
+  PIH.on('welcome', (m) => {
+    welcome = m;
+    loja = null;
+    // PATCH Hub: a loja vai para o editor do Hub assim que o jogo conecta, sem esperar a compra ligar.
+    Promise.resolve(PIH.carregarJogo?.())
+      .then((jogo) => { if (jogo && welcome === m) { loja ??= catalogoDaLoja(jogo); publicarLoja(loja); } })
+      .catch(() => {});
+  });
   PIH.on('campo.init', (m) => {
     vivos.clear();
     viuSelvagem = false;

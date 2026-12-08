@@ -35,6 +35,8 @@ Pedido do teste manual (Task 24). Mudanças mínimas, todas marcadas com `PATCH 
 - `escolherTopo(linhas, soOutland)`: com `soOutland`, a primeira hunt de Outland não inviável; sem nenhuma, não
   troca. O Modo Pokédex não muda. Checkbox "Só Outland" no bloco do painel do jogo.
 - `publicarLoja`: grava `hub_auto_loja` (`[{chave, nome, preco, grupo}]`, sem ícone), só se mudou, para o editor do Hub.
+  Desde o teste manual 2, o `welcome` já publica a loja (com o jogo carregado), sem esperar "Repor o estoque"
+  ligado nem o ciclo de 30 s do `avaliar`: o editor do Hub mostra os itens logo que a conta conecta.
 
 Revisão: a sincronização é por campo. A página guarda o que o storage conhece (`base`) e grava só a diferença
 (`alterados`); o `StoreModulos.set` funde `hub_auto_hunt` por campo e, em `regras`, por item, validando números

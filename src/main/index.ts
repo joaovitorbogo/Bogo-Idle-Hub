@@ -159,6 +159,10 @@ function iniciar(): App {
     backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !SMOKE_MODULOS && !SMOKE_COCKPIT && !BENCH && !MINIMIZADO
   })
   janela = j
+  // Sem o menu padrão do Electron (File/Edit/View): no Windows ele é anexado depois que o painel já foi
+  // dimensionado, sem 'resize', e empurrava o painel 26 px para baixo (o "+ Nova conta" do rodapé ficava
+  // cortado ao meio até maximizar). O Hub não usa o menu; de quebra some o Ctrl+R que recarregava o painel.
+  j.removeMenu()
 
   // Painel por baixo, ocupando a janela inteira; as views de jogo ficam por cima,
   // nos retângulos que o painel informa via IPC.areaViews.

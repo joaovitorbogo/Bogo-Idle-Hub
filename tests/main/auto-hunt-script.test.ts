@@ -7,7 +7,7 @@ const CODIGO = readFileSync(join(__dirname, '../../modulos/pokeidle-hub/auto-cap
 
 type Ouvinte = (c: Record<string, { newValue?: unknown }>) => void
 /** Carrega o auto.js num contexto isolado com localStorage e um chrome.storage falsos. */
-function carregar(opts: { local?: Record<string, string>; storage?: Record<string, unknown>; semChrome?: boolean; getAtrasado?: boolean } = {}) {
+function carregar(opts: { local?: Record<string, string>; storage?: Record<string, unknown>; semChrome?: boolean; getAtrasado?: boolean; jogo?: unknown } = {}) {
   const local = { ...(opts.local ?? {}) }
   const storage: Record<string, unknown> = { ...(opts.storage ?? {}) }
   const ouvintes: Ouvinte[] = []
@@ -30,12 +30,13 @@ function carregar(opts: { local?: Record<string, string>; storage?: Record<strin
     console, Intl, Date, JSON, Math, Number, String, Object, Array, Map, Set, Promise
   }
   ctx.globalThis = ctx
-  ctx.__pokeidleHunt = { on: () => {}, enviar: () => true }
+  const handlers: Record<string, (m: unknown) => void> = {}
+  ctx.__pokeidleHunt = { on: (ev: string, cb: (m: unknown) => void) => { handlers[ev] = cb }, enviar: () => true, carregarJogo: () => Promise.resolve(opts.jogo ?? null) }
   if (!opts.semChrome) ctx.chrome = chrome
   vm.createContext(ctx)
   vm.runInContext(CODIGO, ctx)
   const auto = (ctx.__pokeidleHunt as any).auto
-  return { auto, local, storage, ouvintes, sets, timeouts, liberar, interno: auto._interno }
+  return { auto, local, storage, ouvintes, sets, timeouts, liberar, handlers, interno: auto._interno }
 }
 const tick = () => new Promise((r) => setImmediate(r))
 
@@ -175,5 +176,19 @@ describe('auto.js: sincronização por campo (revisão)', () => {
     expect(sets).toEqual([{ hub_auto_loja: [{ chave: 'ball:2', nome: 'Great', preco: 600, grupo: 'Bolas' }] }])
     auto._interno.publicarLoja([{ ...itens[0], preco: 700 }])
     expect(sets).toHaveLength(2)
+  })
+})
+
+describe('auto.js: a loja chega ao Hub assim que o jogo conecta', () => {
+  it('o welcome publica hub_auto_loja mesmo com "Repor o estoque" desligado', async () => {
+    const jogo = { itens: [{ id: 7, name: 'Potion', category: 'heal', npcPrice: 50 }, { id: 9, name: 'Stone', category: 'stone', npcPrice: 10 }] }
+    const { handlers, storage } = carregar({ jogo })
+    await tick()
+    handlers.welcome?.({ catalogoBolas: [{ id: 1, nome: 'Poke Ball', compravel: true, priceGold: 100 }] })
+    await tick(); await tick()
+    expect(storage.hub_auto_loja).toEqual([
+      { chave: 'ball:1', nome: 'Poke Ball', preco: 100, grupo: 'Bolas' },
+      { chave: 'item:7', nome: 'Potion', preco: 50, grupo: 'Poções' }
+    ])
   })
 })

@@ -54,10 +54,12 @@
     <label class="check"><input type="checkbox" checked={cfg.trocarHunt} onchange={(e) => salvar({ trocarHunt: e.currentTarget.checked })} /> {$t('auto.trocar')}</label>
     <label class="check"><input type="checkbox" checked={cfg.soOutland} onchange={(e) => salvar({ soOutland: e.currentTarget.checked })} /> {$t('auto.outland')}</label>
     <label class="check"><input type="checkbox" checked={cfg.reporEstoque} onchange={(e) => salvar({ reporEstoque: e.currentTarget.checked })} /> {$t('auto.repor')}</label>
+    {#if cfg.reporEstoque}
+    <div class="compras">
     <label class="linha2">{$t('auto.reserva_a')}
       <input type="number" min="0" step="100" value={cfg.reservaOuro} onchange={(e) => salvar({ reservaOuro: Number(e.currentTarget.value) })} /> {$t('auto.reserva_b')}</label>
     {#if loja.length === 0}
-      <span class="mudo">{$t('auto.sem_loja')}</span>
+      <span class="mudo">{$t(onrascunho ? 'auto.sem_loja_novo' : 'auto.sem_loja')}</span>
     {:else}
       <span class="mudo">{$t('auto.dica')}</span>
       {#each grupos as g (g.nome)}
@@ -73,6 +75,8 @@
         {/each}
       {/each}
     {/if}
+    </div>
+    {/if}
   </div>
 {/if}
 
@@ -82,4 +86,5 @@
   .item .nome { min-width: 9em; }
   input[type='number'] { width: 6em; }
   .grupo { margin-top: 4px; }
+  .compras { display: flex; flex-direction: column; gap: 6px; margin-left: 22px; }
 </style>
