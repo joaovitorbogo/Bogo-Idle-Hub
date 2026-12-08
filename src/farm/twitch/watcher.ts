@@ -12,6 +12,7 @@ export interface CanalTwitch {
 
 const MAX_CANAIS = 2
 const TIMEOUT = 20_000
+const MIN_ENTRE_CICLOS = 1_000
 const validaUrl = (s: string | undefined): s is string => !!s && /^https?:\/\/\S+$/.test(s)
 
 /** Port de send_minute_watched_events do TCPMv2 (até 2 canais por conta). */
@@ -21,6 +22,8 @@ export class TwitchWatcher {
   constructor(private readonly d: {
     gql: TwitchGql; http: Http; relogio: Relogio; userId: string
     canais: () => CanalTwitch[]; aoMinuto?: (login: string) => void; aoErro?: (e: unknown) => void
+    /** Chamado ao fim de cada ciclo do laço de iniciar(), com os logins que receberam o minute-watched. */
+    aoCiclo?: (assistidos: string[]) => void
   }) {}
 
   /**
@@ -134,10 +137,20 @@ export class TwitchWatcher {
     this.abort = ac
     void (async () => {
       while (!ac.signal.aborted) {
-        try { await this.ciclo() } catch (e) {
+        const inicio = this.d.relogio.agora()
+        try {
+          const assistidos = await this.ciclo()
+          if (!ac.signal.aborted) this.d.aoCiclo?.(assistidos)
+        } catch (e) {
           if (ac.signal.aborted) break
           this.d.aoErro?.(e)
           try { await this.d.relogio.esperar(20_000, ac.signal) } catch { break }
+        }
+        // Proteção contra laço quente (não existe no TCPMv2, onde a latência de rede segura o ritmo):
+        // se todo passo falhar sem dormir (`continue`), espera ao menos 1 s entre ciclos.
+        const falta = MIN_ENTRE_CICLOS - (this.d.relogio.agora() - inicio)
+        if (falta > 0 && !ac.signal.aborted) {
+          try { await this.d.relogio.esperar(falta, ac.signal) } catch { break }
         }
       }
     })()

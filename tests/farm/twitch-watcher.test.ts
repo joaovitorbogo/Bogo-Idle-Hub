@@ -167,4 +167,32 @@ describe('TwitchWatcher', () => {
     w.parar(); await r.avancar(60_000)
     expect(posts.length).toBe(n)
   })
+  it('iniciar(): ciclo que falha rápido não vira laço quente (mínimo de 1 s entre ciclos)', async () => {
+    const r = new RelogioFalso(); const c = canal('a')
+    let n = 0
+    const http = { request: async () => { await new Promise((ok) => setImmediate(ok)); return { status: 403, headers: {}, text: '' } } }
+    const gql = { op: async () => { n++; return { data: { streamPlaybackAccessToken: { signature: 'S', value: 'v' } } } } }
+    const w = new TwitchWatcher({ gql: gql as any, http: http as any, relogio: r, userId: 'u', canais: () => [c] })
+    const girar = async () => { for (let i = 0; i < 50; i++) await new Promise((ok) => setImmediate(ok)) }
+    w.iniciar()
+    await girar() // sem o relógio andar, só pode ter rodado 1 ciclo
+    expect(n).toBe(1)
+    await r.avancar(1000); await girar()
+    expect(n).toBe(2)
+    w.parar()
+  })
+  it('iniciar(): aoCiclo recebe os assistidos de cada ciclo', async () => {
+    const r = new RelogioFalso(); const c = canal('a'); const vistos: string[][] = []
+    const http = { request: async (q: any) => {
+      if (q.url.startsWith('https://usher')) return { status: 200, headers: {}, text: '#EXTM3U\n#x\nhttps://lista/baixa.m3u8' }
+      if (q.url === 'https://lista/baixa.m3u8') return { status: 200, headers: {}, text: '#EXTM3U\nhttps://seg/1.ts\n#fim' }
+      if (q.method === 'HEAD') return { status: 200, headers: {}, text: '' }
+      return { status: 204, headers: {}, text: '' }
+    } }
+    const gql = { op: async () => ({ data: { streamPlaybackAccessToken: { signature: 'S', value: 'v' } } }) }
+    const w = new TwitchWatcher({ gql: gql as any, http: http as any, relogio: r, userId: 'u', canais: () => [c], aoCiclo: (a) => vistos.push(a) })
+    w.iniciar(); for (let i = 0; i < 45; i++) await r.avancar(1000)
+    w.parar()
+    expect(vistos.length).toBeGreaterThanOrEqual(2); expect(vistos[0]).toEqual(['a'])
+  })
 })
