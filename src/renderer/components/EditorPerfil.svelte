@@ -208,6 +208,7 @@
             {#if contaKick?.userId}<span class="ok">{$t('kick.conectada')} {contaKick.usuario}</span>{/if}
           </div>
           {#if kickAberta && !contaKick?.userId}<span class="mudo">{$t('kick.aguardando')}</span>{/if}
+          {#if !contaKick?.userId}<p class="aviso">{$t('kick.sem_google')}</p>{/if}
         {/if}
         <div class="linha2">
           <label class="check"><input type="checkbox" bind:checked={rascunho.vinculoConfirmado[plat]} /> {$t('editor.ja_vinculei')}</label>

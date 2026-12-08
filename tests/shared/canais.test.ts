@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { slugDeCanal, adicionarCanal, moverCanal, contasParaRemover } from '../../src/shared/canais'
+import { slugDeCanal, slugsDeTexto, adicionarCanal, adicionarCanais, moverCanal, contasParaRemover } from '../../src/shared/canais'
 
 describe('slugDeCanal (o que a pessoa cola no campo vira o nome do canal)', () => {
   it('aceita nome, @nome e endereço do canal, em minúsculas', () => {
@@ -18,12 +18,30 @@ describe('slugDeCanal (o que a pessoa cola no campo vira o nome do canal)', () =
   })
 })
 
+describe('slugsDeTexto (vários canais de uma vez, um por linha)', () => {
+  it('lê um por linha, na ordem, sem repetir, ignorando linhas vazias', () => {
+    const r = slugsDeTexto('Gaules\n\n  @loud_coringa \r\nhttps://www.twitch.tv/casimiro\ngaules\n', 'twitch')
+    expect(r).toEqual({ validos: ['gaules', 'loud_coringa', 'casimiro'], invalidos: [] })
+  })
+  it('também separa por vírgula, ponto e vírgula ou espaço (lista colada de outro lugar)', () => {
+    expect(slugsDeTexto('gaules, casimiro; alanzoka  baiano', 'twitch').validos).toEqual(['gaules', 'casimiro', 'alanzoka', 'baiano'])
+  })
+  it('devolve à parte o que não é nome de canal, sem perder os válidos', () => {
+    expect(slugsDeTexto('gaules\ncom-hifen\nyoutube.com/@x', 'twitch')).toEqual({ validos: ['gaules'], invalidos: ['com-hifen', 'youtube.com/@x'] })
+    expect(slugsDeTexto('kick.com/meu-canal\nx', 'kick')).toEqual({ validos: ['meu-canal'], invalidos: ['x'] })
+  })
+})
+
 describe('lista de canais (ordem = prioridade)', () => {
   const l = [{ slug: 'a', ativo: true }, { slug: 'b', ativo: false }, { slug: 'c', ativo: true }]
   it('adiciona no fim, ligado, sem repetir', () => {
     expect(adicionarCanal(l, 'd').map((c) => c.slug)).toEqual(['a', 'b', 'c', 'd'])
     expect(adicionarCanal(l, 'd').at(-1)).toEqual({ slug: 'd', ativo: true })
     expect(adicionarCanal(l, 'b')).toBe(l)
+  })
+  it('adiciona vários no fim, na ordem, pulando os que já estão na lista', () => {
+    expect(adicionarCanais(l, ['d', 'b', 'e']).map((c) => c.slug)).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(adicionarCanais(l, ['a', 'c'])).toBe(l)
   })
   it('move para cima/baixo e ignora o que sairia da lista', () => {
     expect(moverCanal(l, 2, -1).map((c) => c.slug)).toEqual(['a', 'c', 'b'])

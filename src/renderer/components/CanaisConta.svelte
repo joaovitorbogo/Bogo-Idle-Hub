@@ -5,7 +5,7 @@
   import { get } from 'svelte/store'
   import { dados, estadosStream } from '../lib/stores'
   import { salvarConta } from '../lib/api'
-  import { adicionarCanal, moverCanal, slugDeCanal } from '../../shared/canais'
+  import { adicionarCanais, moverCanal, slugsDeTexto } from '../../shared/canais'
   import { t } from '../lib/i18n'
 
   let { contaId }: { contaId: string } = $props()
@@ -23,12 +23,15 @@
     const nova: StreamAccount = { ...atual, canais: muda(atual.canais.map((c) => ({ ...c }))) }
     try { await salvarConta(nova) } catch (e) { erro = (e as Error).message }
   }
-  function adicionar() {
+  // Vários de uma vez (um por linha). Os válidos entram; os que não são nome de canal ficam na caixa,
+  // com o aviso, para a pessoa corrigir só eles.
+  async function adicionar() {
     if (!conta) return
-    const slug = slugDeCanal(texto, conta.plataforma)
-    if (!slug) { erro = $t('canais.invalido'); return }
-    texto = ''
-    void gravar((l) => adicionarCanal(l, slug))
+    const { validos, invalidos } = slugsDeTexto(texto, conta.plataforma)
+    if (!validos.length && !invalidos.length) return
+    texto = invalidos.join('\n')
+    if (validos.length) await gravar((l) => adicionarCanais(l, validos))
+    if (invalidos.length) erro = $t('canais.invalidos', { lista: invalidos.join(', ') })
   }
 </script>
 
@@ -53,8 +56,8 @@
     <span class="aviso">{$t('canais.vazio')}</span>
   {/each}
   <div class="add">
-    <input placeholder={$t('canais.placeholder')} bind:value={texto} maxlength="80"
-      onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); adicionar() } }} />
+    <textarea rows="3" placeholder={$t('canais.placeholder')} bind:value={texto} maxlength="4000"
+      onkeydown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void adicionar() } }}></textarea>
     <button type="button" disabled={!texto.trim()} onclick={adicionar}>{$t('canais.adicionar')}</button>
   </div>
   {#if erro}<span class="erro">{erro}</span>{/if}
@@ -73,8 +76,8 @@
   .tag.assistindo { color: var(--ok); border: 1px solid var(--ok); }
   .esp { flex: 1; }
   .mini { padding: 0 8px !important; }
-  .add { display: flex; gap: 8px; }
-  .add input { flex: 1; min-width: 0; }
+  .add { display: flex; gap: 8px; align-items: flex-start; }
+  .add textarea { flex: 1; min-width: 0; resize: vertical; font: inherit; }
   .mudo { color: var(--texto2); font-size: 12px; }
   .aviso { color: var(--aviso, #e6b450); font-size: 12px; }
   .erro { color: var(--erro); font-size: 12px; }

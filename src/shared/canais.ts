@@ -16,9 +16,31 @@ export function slugDeCanal(texto: string, plataforma: Plataforma): string | nul
   return SLUG[plataforma].test(s) ? s : null
 }
 
+/**
+ * Vários canais colados de uma vez: um por linha (também aceita vírgula, ponto e vírgula ou espaço, para
+ * listas copiadas de outro lugar; nome de canal nunca tem espaço). Válidos na ordem e sem repetir; o resto
+ * volta à parte para a tela dizer o que não entrou.
+ */
+export function slugsDeTexto(texto: string, plataforma: Plataforma): { validos: string[]; invalidos: string[] } {
+  const validos: string[] = []
+  const invalidos: string[] = []
+  for (const parte of texto.split(/[\s,;]+/)) {
+    if (!parte) continue
+    const slug = slugDeCanal(parte, plataforma)
+    if (!slug) invalidos.push(parte)
+    else if (!validos.includes(slug)) validos.push(slug)
+  }
+  return { validos, invalidos }
+}
+
 /** No fim da lista, ligado; já na lista → a mesma lista. */
 export function adicionarCanal(lista: CanalFarm[], slug: string): CanalFarm[] {
   return lista.some((c) => c.slug === slug) ? lista : [...lista, { slug, ativo: true }]
+}
+
+/** Vários de uma vez, na ordem; nenhum novo → a mesma lista. */
+export function adicionarCanais(lista: CanalFarm[], slugs: string[]): CanalFarm[] {
+  return slugs.reduce(adicionarCanal, lista)
 }
 
 /** Troca o canal `i` com o vizinho (`delta` -1 sobe, +1 desce); fora da lista → a mesma lista. */
