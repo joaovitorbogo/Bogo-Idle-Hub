@@ -246,12 +246,22 @@
 
     <fieldset>
       <legend>{$t('editor.relogin_titulo')}</legend>
+      <div class="social">
+        <strong>{$t('editor.social_titulo')}</strong>
+        <ol>
+          <li>{$t('editor.social_1')}</li>
+          <li>{$t('editor.social_2')}</li>
+          <li>{$t('editor.social_3')}</li>
+        </ol>
+        <span>{$t('editor.social_relogin')}</span>
+      </div>
       <label class="check"><input type="checkbox" bind:checked={rascunho.autoRelogin} /> {$t('editor.relogin')}</label>
       <div class="linha2">
         <input type="email" placeholder={$t('editor.email')} autocomplete="off" bind:value={loginEmail} />
         <input type="password" placeholder={$t('editor.relogin_senha_ph')} autocomplete="new-password" bind:value={loginSenha} />
       </div>
       <span class="mudo">{loginSalvo ? $t('editor.relogin_tem') : $t('editor.relogin_aviso')}</span>
+      {#if rascunho.autoRelogin && !loginSalvo && !(loginEmail.trim() && loginSenha)}<p class="aviso">{$t('editor.relogin_sem_cred')}</p>{/if}
       {#if loginSalvo}<button type="button" onclick={removerLogin}>{$t('editor.relogin_remover')}</button>{/if}
     </fieldset>
 
@@ -290,4 +300,7 @@
   label.modulo input { margin-top: 2px; }
   label.modulo > span { display: flex; flex-direction: column; gap: 2px; }
   .aviso { color: var(--aviso, #f0b429); font-size: 12px; margin: 0; }
+  .social { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 6px; background: var(--campo); border-left: 3px solid var(--info, #5aa9ff); font-size: 12px; color: var(--texto2); }
+  .social strong { color: var(--texto); font-size: 12px; }
+  .social ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 </style>

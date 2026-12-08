@@ -113,6 +113,12 @@ const ptBR: Dic = {
   'cfg.exportado': 'Exportado. O arquivo não leva senhas nem tokens.', 'cfg.importado': 'Importado: {perfis} perfil(is) e {contas} conta(s) acrescentados. Entre de novo nas contas de streaming.',
   'cfg.importar_erro': 'Não foi possível importar', 'cfg.exportar_erro': 'Não foi possível exportar',
   'editor.relogin_tem': 'Login salvo no cofre. Preencha de novo só para trocar.',
+  'editor.social_titulo': 'Entra no jogo com Google ou Discord (sem usuário e senha)?',
+  'editor.social_1': 'Deixe e-mail e senha abaixo em branco e salve a conta.',
+  'editor.social_2': 'Na tela de login do jogo, clique em "Entrar com Google" (ou Discord). O login abre numa janela do próprio Hub, presa a esta conta, e não no seu navegador.',
+  'editor.social_3': 'Entre na conta Google/Discord desta conta; a janela fecha sozinha e o jogo fica logado. Cada conta do Hub guarda o próprio login, então dá para usar uma conta Google diferente em cada uma.',
+  'editor.social_relogin': 'Se a sessão do jogo cair, o Hub não entra sozinho nesse caso (ele nunca digita senha fora do site do jogo): ele avisa, e é só clicar em "Entrar com Google" de novo e escolher a conta.',
+  'editor.relogin_sem_cred': '"Entrar sozinho" só funciona com e-mail e senha do jogo. Sem eles (login com Google/Discord), o Hub apenas avisa quando a sessão cair.',
   'editor.relogin_senha_ph': 'Senha (fica só no cofre cifrado)', 'editor.relogin_titulo': 'Login do jogo (cofre)', 'editor.relogin_remover': 'Remover login salvo', 'editor.relogin_aviso': 'Preencha e-mail e senha para salvar no cofre.'
 }
 
@@ -222,6 +228,12 @@ const en: Dic = {
   'cfg.exportado': 'Exported. The file has no passwords or tokens.', 'cfg.importado': 'Imported: {perfis} profile(s) and {contas} account(s) added. Sign in to the streaming accounts again.',
   'cfg.importar_erro': 'Could not import', 'cfg.exportar_erro': 'Could not export',
   'editor.relogin_tem': 'Login saved in the vault. Fill in again only to replace it.',
+  'editor.social_titulo': 'Sign in to the game with Google or Discord (no username and password)?',
+  'editor.social_1': 'Leave e-mail and password below empty and save the account.',
+  'editor.social_2': 'On the game login screen, click "Sign in with Google" (or Discord). The login opens in a Hub window tied to this account, not in your browser.',
+  'editor.social_3': 'Sign in to the Google/Discord account for this profile; the window closes by itself and the game is logged in. Each Hub account keeps its own login, so you can use a different Google account on each one.',
+  'editor.social_relogin': 'If the game session drops, the Hub cannot sign in by itself in this case (it never types a password outside the game site): it warns you, and you just click "Sign in with Google" again and pick the account.',
+  'editor.relogin_sem_cred': '"Sign in automatically" only works with the game e-mail and password. Without them (Google/Discord login), the Hub only warns you when the session drops.',
   'editor.relogin_senha_ph': 'Password (stored only in the encrypted vault)', 'editor.relogin_titulo': 'Game login (vault)', 'editor.relogin_remover': 'Remove saved login', 'editor.relogin_aviso': 'Fill in e-mail and password to save to the vault.'
 }
 
