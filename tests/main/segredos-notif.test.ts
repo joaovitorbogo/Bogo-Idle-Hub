@@ -6,7 +6,7 @@ import { Vault, type Cifra } from '../../src/main/store/vault'
 import { ProfileStore } from '../../src/main/store/profile-store'
 import { exportar } from '../../src/main/store/export'
 import {
-  CHAVE_DISCORD, CHAVE_TELEGRAM, migrarSegredosNotificacao, definirSegredoNotificacao, montarCanais
+  CHAVE_DISCORD, CHAVE_TELEGRAM, migrarSegredosNotificacao, definirSegredoNotificacao, dadosParaPainel, montarCanais
 } from '../../src/main/notify/segredos'
 
 const cifra: Cifra = {
@@ -76,5 +76,23 @@ describe('segredos de notificação no cofre', () => {
     definirSegredoNotificacao(s, vault, 'discord', 'https://discord.com/api/webhooks/1/SEGREDO')
     const j = exportar(s.dados)
     expect(j).not.toContain('SEGREDO'); expect(j).not.toContain('discordConfigurado')
+  })
+
+  it('dadosParaPainel nunca leva segredo legado (sem cofre) e sinaliza cofre ausente', () => {
+    writeFileSync(arq, JSON.stringify({ versao: 1, perfis: [], contas: [], extensoes: [], config: { notificacoes: {
+      windows: true, som: false, tipos: {}, quedasPorHora: 3, discordConfigurado: true,
+      discordWebhook: 'https://discord.com/api/webhooks/1/SEGREDO', telegram: { botToken: 'TOKEN123', chatId: '42' } } } }))
+    const s = new ProfileStore(arq); s.carregar()
+    const j = JSON.stringify(dadosParaPainel(s.dados, null))
+    expect(j).not.toContain('SEGREDO'); expect(j).not.toContain('TOKEN123')
+    expect(JSON.parse(j).cofreOk).toBe(false); expect(JSON.parse(j).config.notificacoes.discordConfigurado).toBe(false)
+  })
+
+  it('indicador deriva do cofre: item ausente => não configurado', () => {
+    const s = new ProfileStore(arq); s.carregar()
+    s.salvarConfig({ ...s.dados.config, notificacoes: { ...s.dados.config.notificacoes, telegramConfigurado: true } })
+    expect(dadosParaPainel(s.dados, vault).config.notificacoes.telegramConfigurado).toBe(false)
+    vault.set(CHAVE_TELEGRAM, 'T')
+    expect(dadosParaPainel(s.dados, vault).config.notificacoes.telegramConfigurado).toBe(true)
   })
 })

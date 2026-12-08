@@ -24,7 +24,7 @@ import { prepararSmokeExt, smokeExt } from './smoke-ext'
 import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
 import { FiltroNotificacao } from './notify/regras'
 import { Notifier, type Canal } from './notify/notifier'
-import { montarCanais, migrarSegredosNotificacao } from './notify/segredos'
+import { dadosParaPainel, montarCanais, migrarSegredosNotificacao } from './notify/segredos'
 import { relogioReal } from '../shared/relogio'
 import type { ResultadoTeste } from '../shared/ipc'
 
@@ -389,7 +389,7 @@ function iniciar(): App {
     ext.atualizarEnergia()
     governor.reaplicar()
     watchdog.emitirEstados()
-    enviar(IPC.dados, dados)
+    enviar(IPC.dados, dadosParaPainel(dados, vault))
     enviarConfig()
   })
   // Painel recarregado (F5/dev) recebe o estado atual de novo.

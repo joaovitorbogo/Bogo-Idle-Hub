@@ -1,6 +1,6 @@
 import type { ProfileStore } from '../store/profile-store'
 import type { Vault } from '../store/vault'
-import type { RegrasNotificacao } from '../../shared/types'
+import type { HubData, RegrasNotificacao } from '../../shared/types'
 import { canalDiscord, canalTelegram, canalWindows, type Canal } from './notifier'
 
 /** Chaves do cofre (mesmo padrão `tipo:id` de `game:<id>` e `molde:<id>`). */
@@ -51,4 +51,17 @@ export function montarCanais(
   const token = vault?.get<string>(CHAVE_TELEGRAM)
   if (n.telegramConfigurado && token && n.telegramChatId) lista.push({ nome: 'telegram', canal: canalTelegram(token, n.telegramChatId, fetchFn) })
   return lista
+}
+
+/** ÚNICA saída de dados para o painel: nunca leva segredo legado em texto puro e deriva os indicadores do cofre. */
+export function dadosParaPainel(dados: HubData, vault: Vault | null): HubData {
+  const { discordWebhook: _w, telegram: _t, ...n } = dados.config.notificacoes as RegrasNotificacao & Legado
+  return {
+    ...dados, cofreOk: !!vault,
+    config: { ...dados.config, notificacoes: {
+      ...n,
+      discordConfigurado: vault?.get(CHAVE_DISCORD) !== undefined,
+      telegramConfigurado: vault?.get(CHAVE_TELEGRAM) !== undefined
+    } }
+  }
 }

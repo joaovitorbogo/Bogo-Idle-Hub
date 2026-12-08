@@ -15,6 +15,7 @@
 
   // Os segredos ficam só no cofre: o painel nunca os recebe de volta, só sabe se estão configurados.
   let novoDiscord = $state(''); let novoToken = $state(''); let erroSegredo = $state('')
+  const cofreOk = $derived($dados?.cofreOk !== false)
   const discordOk = $derived(!!$dados?.config.notificacoes.discordConfigurado)
   const telegramOk = $derived(!!$dados?.config.notificacoes.telegramConfigurado)
   async function segredo(canal: 'discord' | 'telegram', valor: string | null) {
@@ -45,6 +46,7 @@
         onchange={(e) => { cfg.notificacoes.tipos[tp] = e.currentTarget.checked; gravar() }} /> {$t(`tipo.${tp}`)}</label>
     {/each}
   </div>
+  {#if !cofreOk}<span class="mudo erro">{$t('notif.sem_cofre')}</span>{/if}
   <div class="segredo">
     <span class="titulo">{$t('notif.discord')}</span>
     {#if discordOk}<span class="mudo">{$t('notif.configurado')}</span>{/if}

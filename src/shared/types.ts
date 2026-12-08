@@ -116,6 +116,8 @@ export interface HubData {
   contas: StreamAccount[]
   extensoes: ExtensaoInfo[]
   config: Configuracoes
+  /** Só na saída para o painel: false quando não há cofre (Discord/Telegram ficam desativados). */
+  cofreOk?: boolean
 }
 
 export interface MoldeTroca {

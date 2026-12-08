@@ -6,7 +6,7 @@ import type { ExtensionHost } from './extensions/extension-host'
 import type { ProfileStore } from './store/profile-store'
 import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
-import { definirSegredoNotificacao } from './notify/segredos'
+import { dadosParaPainel, definirSegredoNotificacao } from './notify/segredos'
 import { exportar, importar } from './store/export'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
@@ -75,7 +75,7 @@ export function registrarHandlers(d: DepsHandlers): void {
     })
   }
 
-  handle(IPC.dados, () => d.store.dados)
+  handle(IPC.dados, () => dadosParaPainel(d.store.dados, d.vault))
   handle(IPC.jogos, () => d.catalogo)
   handle(IPC.estadosAtuais, () => d.watchdog.estados())
   handle(IPC.ligadoDesde, () => d.watchdog.ligadoDesde())
