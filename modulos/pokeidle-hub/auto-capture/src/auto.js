@@ -42,7 +42,7 @@
 
   // modo: 'melhor' | 'pokedex'. pokedexAntes: o arremesso e o pokémon em campo de antes do Modo
   // Pokédex mexer neles, para devolver quando ele sair (D-09); fica salvo para sobreviver a um F5.
-  const PADRAO = { trocarHunt: false, reporEstoque: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
+  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
   const lerJson = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
   const salvo = lerJson(CHAVE_CFG, {});
   const cfg = { ...PADRAO, ...salvo, regras: { ...salvo.regras } };
@@ -52,7 +52,33 @@
     if (salvo.reporEstoque === undefined) cfg.reporEstoque = !!salvo.ligado;
     delete cfg.ligado;
   }
-  const gravarCfg = () => { try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ } };
+  // PATCH Hub: a fonte de verdade é `hub_auto_hunt` no storage do perfil (editado no Hub); o localStorage é cache.
+  const CHAVE_HUB = 'hub_auto_hunt';
+  const CHAVE_HUB_LOJA = 'hub_auto_loja';
+  const armazem = typeof chrome !== 'undefined' && chrome?.storage?.local ? chrome : null;
+  let ecoStorage = false; // true enquanto aplica o que chegou do storage: não regrava
+  const gravarCfg = () => {
+    try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
+    if (armazem && !ecoStorage) Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB]: JSON.parse(JSON.stringify(cfg)) })).catch(() => {});
+  };
+  let aoMudarCfg = () => {};
+  const aplicarDoStorage = (v) => {
+    if (!v || typeof v !== 'object') return;
+    ecoStorage = true;
+    try { Object.assign(cfg, v, { regras: { ...v.regras } }); } finally { ecoStorage = false; }
+    try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
+  };
+  if (armazem) {
+    Promise.resolve(armazem.storage.local.get(CHAVE_HUB)).then((r) => {
+      if (r && r[CHAVE_HUB] && typeof r[CHAVE_HUB] === 'object') { aplicarDoStorage(r[CHAVE_HUB]); aoMudarCfg(); } else gravarCfg();
+    }).catch(() => {});
+    armazem.storage.onChanged?.addListener((mud) => {
+      const m = mud?.[CHAVE_HUB];
+      if (!m || !m.newValue) return;
+      aplicarDoStorage(m.newValue);
+      aoMudarCfg();
+    });
+  }
 
   const nf = new Intl.NumberFormat('pt-BR');
   const num = (v) => nf.format(Math.round(Number(v) || 0));
@@ -174,6 +200,16 @@
       }));
     return [...bolas, ...itens];
   }
+  let lojaPublicada = '';
+  /** Publica a loja para o editor do Hub (sem ícone), só se mudou. */
+  function publicarLoja(itens) {
+    if (!armazem || !itens?.length) return;
+    const lista = itens.map(({ chave, nome, preco, grupo }) => ({ chave, nome, preco, grupo }));
+    const j = JSON.stringify(lista);
+    if (j === lojaPublicada) return;
+    lojaPublicada = j;
+    Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB_LOJA]: lista })).catch(() => {});
+  }
   const tenho = (p) => Number((p.kind === 'ball' ? eu?.balls : eu?.items)?.[p.id]) || 0;
 
   /**
@@ -202,6 +238,7 @@
   async function comprarSePreciso() {
     if (!cfg.reporEstoque || !welcome || !eu) return;
     loja ??= catalogoDaLoja(await PIH.carregarJogo());
+    publicarLoja(loja);
     // O estoque subiu (a compra passou) ou a espera venceu (o servidor recusou): a fila anda.
     if (aguardando && (tenho(aguardando.item) > aguardando.tinha || Date.now() >= aguardando.ate)) aguardando = null;
     const compra = decidirCompra(loja, aguardando);
@@ -342,8 +379,14 @@
     }
     // `soLiberadas`: o servidor recusa hunt acima do nível do treinador.
     const r = await PIH.analisarAtivo?.({ soLiberadas: true });
-    const topo = r?.linhas?.[0];
+    const topo = escolherTopo(r?.linhas, cfg.soOutland);
     huntDesejada = topo && !topo.inviavel && topo.slug !== huntAtual ? topo.slug : null;
+  }
+
+  /** O topo do ranking; com `soOutland`, a primeira hunt de Outland viável (nenhuma: undefined, não troca). */
+  function escolherTopo(linhas, soOutland) {
+    if (!linhas) return undefined;
+    return soOutland ? linhas.find((l) => l.regiao === 'outland' && !l.inviavel) : linhas[0];
   }
 
   /**
@@ -390,6 +433,7 @@
         tentarTrocarHunt();
         tentarPokedex();
       }
+      if (welcome) { loja ??= catalogoDaLoja(await PIH.carregarJogo()); publicarLoja(loja); }
       await comprarSePreciso();
     } catch (err) {
       console.error('[auto-hunt]', err);
@@ -481,6 +525,7 @@
           title="${configAberta ? 'Recolher' : 'Configurar compras'}">${CHEVRON}</button>
       </div>
       <label class="auto-linha"><input type="checkbox" data-auto="trocarHunt" ${cfg.trocarHunt ? 'checked' : ''}> Trocar de hunt sozinho</label>
+      <label class="auto-linha"><input type="checkbox" data-auto="soOutland" ${cfg.soOutland ? 'checked' : ''}> Só Outland</label>
       <label class="auto-linha"><input type="checkbox" data-auto="reporEstoque" ${cfg.reporEstoque ? 'checked' : ''}> Repor o estoque sozinho</label>
       ${blocoModo()}
       <div class="pih-auto-config" ${configAberta ? '' : 'hidden'}>
@@ -500,7 +545,7 @@
     for (const img of bloco.querySelectorAll('.auto-chip img')) {
       img.addEventListener('error', () => { img.src = srcIcone(ICONE_GENERICO); }, { once: true });
     }
-    for (const chave of ['trocarHunt', 'reporEstoque']) {
+    for (const chave of ['trocarHunt', 'soOutland', 'reporEstoque']) {
       const liga = bloco.querySelector(`[data-auto="${chave}"]`);
       liga?.addEventListener('change', () => {
         cfg[chave] = liga.checked;
@@ -558,8 +603,21 @@
     }
   }
 
+  // Config mudou no Hub: redesenha o bloco aberto e reavalia.
+  aoMudarCfg = async () => {
+    const jogo = await Promise.resolve(PIH.carregarJogo?.()).catch(() => null);
+    for (const bloco of (typeof document === 'undefined' ? [] : document.querySelectorAll('.pih-auto'))) {
+      const painel = bloco.parentElement;
+      if (!painel) continue;
+      bloco.outerHTML = blocoPainel(jogo);
+      ligarPainel(painel);
+    }
+    plano = null; huntDesejada = null;
+    setTimeout(avaliar, 300);
+  };
+
   PIH.auto = {
     blocoPainel, ligarPainel, avaliar, cfg,
-    _interno: { catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano },
+    _interno: { escolherTopo, gravarCfg, publicarLoja, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano },
   };
 })(globalThis);

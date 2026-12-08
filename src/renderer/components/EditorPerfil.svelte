@@ -9,6 +9,7 @@
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import StatusModulos from './StatusModulos.svelte'
+  import AutoHunt from './AutoHunt.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
 
   let { id, onfechar }: { id: string; onfechar: () => void } = $props()
@@ -214,6 +215,7 @@
           <label class="check modulo"><input type="checkbox" role="switch" checked={flags[m.id]}
             onchange={(e) => mudarModulo(m.id, e.currentTarget.checked)} />
             <span><strong>{m.titulo}</strong><span class="mudo">{m.descricao}</span></span></label>
+          {#if m.id === 'ondeCacar' && flags.ondeCacar && existente && !extPokeIdle}<AutoHunt perfilId={existente.id} />{/if}
         {/each}
         <label>{$t('modulos.intervalo')}
           <input type="number" min="150" step="50" bind:value={intervalo} disabled={!flags.autoCaptura} /></label>

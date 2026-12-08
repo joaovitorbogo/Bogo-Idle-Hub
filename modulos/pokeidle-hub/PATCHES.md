@@ -22,3 +22,16 @@ nos arquivos injetados). Os scripts que na extensão rodavam no mundo isolado (`
 alteração: só usam DOM, `chrome.storage` e `chrome.runtime`, e o embrulho impede que as declarações de topo
 (`const`, `function`) colidam com as do jogo. `items_db.js` continua funcionando embrulhado porque exporta
 tudo o que o `injected.js` usa em `window.*`.
+
+## Patch 4: Auto Hunt configurado no Hub (`auto-capture/src/auto.js`)
+
+Pedido do teste manual (Task 24). Mudanças mínimas, todas marcadas com `PATCH Hub` ou ligadas a ele:
+
+- A config passa a viver na chave `hub_auto_hunt` do `chrome.storage.local` (shim do Hub), com o campo novo
+  `soOutland` (padrão `false`). A leitura inicial segue síncrona pelo `localStorage`; logo depois o storage é
+  lido e vence (sem a chave, migra o `localStorage`). `gravarCfg` grava nos dois; `storage.onChanged` atualiza o
+  `cfg` ao vivo, redesenha o bloco do painel e reavalia, sem regravar o eco. Sem `chrome.storage` (extensão
+  antiga), o comportamento é o de antes.
+- `escolherTopo(linhas, soOutland)`: com `soOutland`, a primeira hunt de Outland não inviável; sem nenhuma, não
+  troca. O Modo Pokédex não muda. Checkbox "Só Outland" no bloco do painel do jogo.
+- `publicarLoja`: grava `hub_auto_loja` (`[{chave, nome, preco, grupo}]`, sem ícone), só se mudou, para o editor do Hub.

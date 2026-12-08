@@ -6,7 +6,7 @@ export type ModuloPokeIdle = 'autoCaptura' | 'ondeCacar' | 'rotomSniper' | 'pote
 
 export const MODULOS_POKEIDLE: { id: ModuloPokeIdle; titulo: string; descricao: string; padrao: boolean; chaveAoVivo?: string }[] = [
   { id: 'autoCaptura', titulo: 'Auto capturar', descricao: 'Clica nos pokémon da lista "Proximidade para Capturar" (e captura pelo WebSocket com a aba oculta).', padrao: false, chaveAoVivo: 'enabled' },
-  { id: 'ondeCacar', titulo: 'Onde caçar? + Auto Hunt', descricao: 'Ranking de hunts por XP/h ou ouro/h, troca automática de hunt, Modo Pokédex e reposição de itens (configuração dentro do jogo).', padrao: true },
+  { id: 'ondeCacar', titulo: 'Onde caçar? + Auto Hunt', descricao: 'Ranking de hunts por XP/h ou ouro/h, troca automática de hunt, Modo Pokédex e reposição de itens (configurados aqui no Hub: "Só Outland" e o que comprar).', padrao: true },
   { id: 'rotomSniper', titulo: 'Rotom Sniper', descricao: 'Compra automática no Mercado da Comunidade por regras; Cockpit com regras, radar, mercado e anúncios.', padrao: false, chaveAoVivo: 'rotom_sniper_enabled' },
   { id: 'potencial', titulo: 'Potencial da evolução final', descricao: 'Selo com a nota da evolução final nos cards da coleção/depot e mover em massa.', padrao: true, chaveAoVivo: 'hub_potencial' },
   { id: 'rate', titulo: '/rate e /rate Mercado', descricao: 'Análise de status, golpes e tipos na ficha; comparativo e preço estimado varrendo o mercado.', padrao: true },
