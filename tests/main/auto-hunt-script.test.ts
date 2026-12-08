@@ -7,22 +7,26 @@ const CODIGO = readFileSync(join(__dirname, '../../modulos/pokeidle-hub/auto-cap
 
 type Ouvinte = (c: Record<string, { newValue?: unknown }>) => void
 /** Carrega o auto.js num contexto isolado com localStorage e um chrome.storage falsos. */
-function carregar(opts: { local?: Record<string, string>; storage?: Record<string, unknown>; semChrome?: boolean } = {}) {
+function carregar(opts: { local?: Record<string, string>; storage?: Record<string, unknown>; semChrome?: boolean; getAtrasado?: boolean } = {}) {
   const local = { ...(opts.local ?? {}) }
   const storage: Record<string, unknown> = { ...(opts.storage ?? {}) }
   const ouvintes: Ouvinte[] = []
+  const sets: Record<string, unknown>[] = []
+  const timeouts: number[] = []
+  let liberar: () => void = () => {}
+  const porta = opts.getAtrasado ? new Promise<void>((r) => { liberar = r }) : Promise.resolve()
   const chrome = {
     storage: {
       local: {
-        get: (k: string) => Promise.resolve(k in storage ? { [k]: storage[k] } : {}),
-        set: (o: Record<string, unknown>) => { Object.assign(storage, o); return Promise.resolve() }
+        get: (k: string) => porta.then(() => (k in storage ? { [k]: structuredClone(storage[k]) } : {})),
+        set: (o: Record<string, unknown>) => { sets.push(structuredClone(o)); Object.assign(storage, o); return Promise.resolve() }
       },
       onChanged: { addListener: (cb: Ouvinte) => { ouvintes.push(cb) } }
     }
   }
   const ctx: Record<string, unknown> = {
     localStorage: { getItem: (k: string) => local[k] ?? null, setItem: (k: string, v: string) => { local[k] = v } },
-    setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => {},
+    setInterval: () => 0, setTimeout: () => { timeouts.push(1); return 0 }, clearTimeout: () => {},
     console, Intl, Date, JSON, Math, Number, String, Object, Array, Map, Set, Promise
   }
   ctx.globalThis = ctx
@@ -31,7 +35,7 @@ function carregar(opts: { local?: Record<string, string>; storage?: Record<strin
   vm.createContext(ctx)
   vm.runInContext(CODIGO, ctx)
   const auto = (ctx.__pokeidleHunt as any).auto
-  return { auto, local, storage, ouvintes, interno: auto._interno }
+  return { auto, local, storage, ouvintes, sets, timeouts, liberar, interno: auto._interno }
 }
 const tick = () => new Promise((r) => setImmediate(r))
 
@@ -76,13 +80,14 @@ describe('auto.js: config no storage do perfil', () => {
   })
 
   it('onChanged atualiza o cfg ao vivo sem regravar o eco', async () => {
-    const { auto, ouvintes, storage } = carregar({ storage: { hub_auto_hunt: { soOutland: false } } })
+    const { auto, ouvintes, sets } = carregar({ storage: { hub_auto_hunt: { soOutland: false } } })
     await tick(); await tick()
+    const gravacoes = sets.length
     const novo = { trocarHunt: true, soOutland: true, reservaOuro: 42, regras: {} }
     for (const cb of ouvintes) cb({ hub_auto_hunt: { newValue: novo } })
     expect(auto.cfg.soOutland).toBe(true)
     expect(auto.cfg.reservaOuro).toBe(42)
-    expect(storage.hub_auto_hunt).toEqual({ soOutland: false }) // não regravou
+    expect(sets.length).toBe(gravacoes) // não regravou o eco
   })
 
   it('gravarCfg grava nos dois', async () => {
@@ -98,5 +103,77 @@ describe('auto.js: config no storage do perfil', () => {
   it('sem chrome, funciona como antes', () => {
     const { auto } = carregar({ semChrome: true })
     expect(auto.cfg.modo).toBe('melhor')
+  })
+})
+
+describe('auto.js: sincronização por campo (revisão)', () => {
+  const CHAVE = 'pokeidle-hunt:auto:v2'
+  it('I1: storage parcial não apaga as regras só do localStorage', async () => {
+    const { auto } = carregar({
+      local: { [CHAVE]: JSON.stringify({ regras: { 'ball:2': { min: 5, alvo: 9 } }, reservaOuro: 300 }) },
+      storage: { hub_auto_hunt: { soOutland: true } }
+    })
+    await tick(); await tick()
+    expect(auto.cfg.soOutland).toBe(true)
+    expect(auto.cfg.regras['ball:2']).toEqual({ min: 5, alvo: 9 })
+    expect(auto.cfg.reservaOuro).toBe(300)
+  })
+  it('I1: regras fundem item a item', async () => {
+    const { auto } = carregar({
+      local: { [CHAVE]: JSON.stringify({ regras: { 'ball:2': { min: 5, alvo: 9 } } }) },
+      storage: { hub_auto_hunt: { regras: { 'item:1': { min: 1, alvo: 2 } } } }
+    })
+    await tick(); await tick()
+    expect(Object.keys(auto.cfg.regras).sort()).toEqual(['ball:2', 'item:1'])
+  })
+  it('I3: antes do get voltar, gravarCfg não escreve no storage; depois funde e grava só o alterado', async () => {
+    const { auto, sets, storage, liberar } = carregar({ getAtrasado: true, storage: { hub_auto_hunt: { trocarHunt: true, reservaOuro: 111 } } })
+    auto.cfg.soOutland = true
+    auto._interno.gravarCfg()
+    expect(sets).toHaveLength(0)
+    liberar(); await tick(); await tick()
+    expect(auto.cfg.trocarHunt).toBe(true)
+    expect(auto.cfg.reservaOuro).toBe(111)
+    expect(auto.cfg.soOutland).toBe(true)
+    expect(sets).toHaveLength(1)
+    expect(sets[0].hub_auto_hunt).toMatchObject({ soOutland: true })
+    expect(sets[0].hub_auto_hunt).not.toHaveProperty('trocarHunt')
+    expect(sets[0].hub_auto_hunt).not.toHaveProperty('reservaOuro')
+    expect(storage.hub_auto_hunt).toMatchObject({ soOutland: true })
+  })
+  it('gravarCfg depois do init manda só os campos alterados', async () => {
+    const { auto, sets } = carregar({ storage: { hub_auto_hunt: { trocarHunt: true } } })
+    await tick(); await tick()
+    sets.length = 0
+    auto.cfg.reservaOuro = 12
+    auto._interno.gravarCfg()
+    expect(sets).toEqual([{ hub_auto_hunt: { reservaOuro: 12 } }])
+  })
+  it('minor a: eco igual ao cfg atual não reavalia', async () => {
+    const { auto, ouvintes, timeouts } = carregar({ storage: { hub_auto_hunt: { soOutland: true } } })
+    await tick(); await tick()
+    const antes = timeouts.length
+    for (const cb of ouvintes) cb({ hub_auto_hunt: { newValue: { soOutland: true } } })
+    await tick()
+    expect(timeouts.length).toBe(antes)
+    expect(auto.cfg.soOutland).toBe(true)
+  })
+  it('minor b: normaliza o que chega do storage', async () => {
+    const { auto } = carregar({ storage: { hub_auto_hunt: { reservaOuro: -5, regras: { 'ball:1': { min: 10, alvo: 2 }, x: 'lixo' } } } })
+    await tick(); await tick()
+    expect(auto.cfg.reservaOuro).toBe(0)
+    expect(auto.cfg.regras['ball:1']).toEqual({ min: 10, alvo: 10 })
+    expect(auto.cfg.regras.x).toBeUndefined()
+  })
+  it('minor c: publicarLoja grava sem ícone e só se mudou', async () => {
+    const { auto, sets } = carregar()
+    await tick(); await tick()
+    sets.length = 0
+    const itens = [{ chave: 'ball:2', nome: 'Great', preco: 600, grupo: 'Bolas', icone: '/x.png', kind: 'ball', id: 2 }]
+    auto._interno.publicarLoja(itens)
+    auto._interno.publicarLoja(itens)
+    expect(sets).toEqual([{ hub_auto_loja: [{ chave: 'ball:2', nome: 'Great', preco: 600, grupo: 'Bolas' }] }])
+    auto._interno.publicarLoja([{ ...itens[0], preco: 700 }])
+    expect(sets).toHaveLength(2)
   })
 })

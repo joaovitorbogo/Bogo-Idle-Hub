@@ -1,3 +1,4 @@
+import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA } from '../shared/auto-hunt'
 import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, session } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -186,6 +187,12 @@ function iniciar(): App {
   gvm.on('destruida', (perfilId: string) => ext.soltar(perfilId))
   // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
   const storeModulos = new StoreModulos(dirModulos())
+  // O editor do Hub acompanha o Auto Hunt (config e loja) que o jogo grava.
+  storeModulos.on('mudou', (perfilId: string, changes: Record<string, unknown>) => {
+    const c = Object.fromEntries(Object.entries(changes).filter(([k]) => k === CHAVE_AUTO_HUNT || k === CHAVE_AUTO_LOJA))
+    if (Object.keys(c).length) enviar(IPC.modulosMudou, { perfilId, changes: c })
+  })
+
   const modulos = new ModulosHost({ store, gvm, modulos: storeModulos, raiz: raizModulosPokeIdle(),
     urlAceita: SMOKE_MODULOS || SMOKE_COCKPIT ? (u) => u.startsWith('data:') : undefined })
   const cockpit = new Cockpit(modulos, { store, raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/cockpit.cjs'), mostrar: !(SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH),

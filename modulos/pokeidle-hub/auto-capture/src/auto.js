@@ -53,30 +53,87 @@
     delete cfg.ligado;
   }
   // PATCH Hub: a fonte de verdade é `hub_auto_hunt` no storage do perfil (editado no Hub); o localStorage é cache.
+  // Tudo por campo: a página e o Hub gravam só o que mudaram (o main funde; `regras` item a item), e a fusão
+  // aqui nunca apaga o que só existe de um dos lados.
   const CHAVE_HUB = 'hub_auto_hunt';
   const CHAVE_HUB_LOJA = 'hub_auto_loja';
   const armazem = typeof chrome !== 'undefined' && chrome?.storage?.local ? chrome : null;
-  let ecoStorage = false; // true enquanto aplica o que chegou do storage: não regrava
+  const CAMPOS = Object.keys(PADRAO);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const inteiro = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; };
+  /** Só os campos presentes em `v`, cada um validado (números >= 0, alvo >= min). */
+  function sanitizar(v) {
+    const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const out = {};
+    for (const k of ['trocarHunt', 'soOutland', 'reporEstoque']) if (k in o) out[k] = !!o[k];
+    if ('modo' in o) out.modo = o.modo === 'pokedex' ? 'pokedex' : 'melhor';
+    if ('reservaOuro' in o) out.reservaOuro = inteiro(o.reservaOuro);
+    if ('pokedexAntes' in o) out.pokedexAntes = o.pokedexAntes ?? null;
+    if ('regras' in o) {
+      out.regras = {};
+      const br = o.regras && typeof o.regras === 'object' && !Array.isArray(o.regras) ? o.regras : {};
+      for (const [k, r] of Object.entries(br)) {
+        if (!r || typeof r !== 'object') continue;
+        const min = inteiro(r.min);
+        out.regras[k] = { min, alvo: Math.max(min, inteiro(r.alvo)) };
+      }
+    }
+    return out;
+  }
+  /** `base` com os campos de `parcial` por cima; `regras` item a item. */
+  const fundir = (base, parcial) => {
+    const out = { ...base, ...parcial };
+    if (base.regras || parcial.regras) out.regras = { ...base.regras, ...parcial.regras };
+    return out;
+  };
+  const igualJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // O que o storage sabe (antes de o `get` voltar, o cache do localStorage): o que difere dele é alteração a gravar.
+  let base = clone(cfg);
+  let storagePronto = !armazem;
+  const alterados = () => {
+    const d = {};
+    for (const k of CAMPOS) if (!igualJson(cfg[k], base[k])) d[k] = clone(cfg[k]);
+    return d;
+  };
   const gravarCfg = () => {
     try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
-    if (armazem && !ecoStorage) Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB]: JSON.parse(JSON.stringify(cfg)) })).catch(() => {});
+    if (!armazem || !storagePronto) return; // antes do `get` voltar, nada de gravar o cache por cima do storage
+    const d = alterados();
+    if (!Object.keys(d).length) return;
+    base = fundir(base, clone(d));
+    Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB]: d })).catch(() => {});
   };
   let aoMudarCfg = () => {};
+  /** Aplica o que o storage tem; devolve se o `cfg` mudou. */
   const aplicarDoStorage = (v) => {
-    if (!v || typeof v !== 'object') return;
-    ecoStorage = true;
-    try { Object.assign(cfg, v, { regras: { ...v.regras } }); } finally { ecoStorage = false; }
+    const novo = fundir(cfg, sanitizar(v));
+    const mudou = CAMPOS.some((k) => !igualJson(cfg[k], novo[k]));
+    base = fundir(base, sanitizar(v));
+    if (!mudou) return false;
+    Object.assign(cfg, novo);
     try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
+    return true;
   };
   if (armazem) {
     Promise.resolve(armazem.storage.local.get(CHAVE_HUB)).then((r) => {
-      if (r && r[CHAVE_HUB] && typeof r[CHAVE_HUB] === 'object') { aplicarDoStorage(r[CHAVE_HUB]); aoMudarCfg(); } else gravarCfg();
-    }).catch(() => {});
+      const st = r?.[CHAVE_HUB];
+      const locais = alterados(); // mexido aqui antes do `get` voltar: vence nos campos alterados
+      storagePronto = true;
+      if (st && typeof st === 'object') {
+        const pronto = fundir(fundir(cfg, sanitizar(st)), locais);
+        Object.assign(cfg, pronto);
+        base = sanitizar(st); // só o que o storage tem: o resto do cache e as alterações locais vão para lá
+        try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
+        aoMudarCfg();
+      } else {
+        base = {}; // storage sem a chave: migra o cache inteiro
+      }
+      gravarCfg();
+    }).catch(() => { storagePronto = true; });
     armazem.storage.onChanged?.addListener((mud) => {
       const m = mud?.[CHAVE_HUB];
-      if (!m || !m.newValue) return;
-      aplicarDoStorage(m.newValue);
-      aoMudarCfg();
+      if (!m || !m.newValue || !storagePronto) return;
+      if (aplicarDoStorage(m.newValue)) aoMudarCfg();
     });
   }
 

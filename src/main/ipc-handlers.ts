@@ -1,4 +1,3 @@
-import { CHAVE_AUTO_HUNT, normalizarAutoHunt } from '../shared/auto-hunt'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
@@ -293,7 +292,6 @@ export function registrarHandlers(d: DepsHandlers): void {
   handle(IPC.modulosSet, ({ perfilId, itens }: { perfilId: string; itens: Record<string, unknown> }) => {
     const id = perfilDosModulos(perfilId)
     if (!itens || typeof itens !== 'object' || Array.isArray(itens)) throw new Error('Itens inválidos')
-    if (CHAVE_AUTO_HUNT in itens) itens = { ...itens, [CHAVE_AUTO_HUNT]: normalizarAutoHunt(itens[CHAVE_AUTO_HUNT]) }
     d.modulos!.set(id, itens)
   })
 

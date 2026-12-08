@@ -35,3 +35,10 @@ Pedido do teste manual (Task 24). Mudanças mínimas, todas marcadas com `PATCH 
 - `escolherTopo(linhas, soOutland)`: com `soOutland`, a primeira hunt de Outland não inviável; sem nenhuma, não
   troca. O Modo Pokédex não muda. Checkbox "Só Outland" no bloco do painel do jogo.
 - `publicarLoja`: grava `hub_auto_loja` (`[{chave, nome, preco, grupo}]`, sem ícone), só se mudou, para o editor do Hub.
+
+Revisão: a sincronização é por campo. A página guarda o que o storage conhece (`base`) e grava só a diferença
+(`alterados`); o `StoreModulos.set` funde `hub_auto_hunt` por campo e, em `regras`, por item, validando números
+(>= 0, `alvo >= min`); o Hub também manda só os campos alterados. Na inicialização, antes de o `get` voltar,
+`gravarCfg` não escreve no storage; depois, storage + alterações locais (as locais vencem nos campos alterados)
+e o que o storage não tem é migrado do cache. O valor que chega pelo `onChanged` é normalizado, e um eco igual
+ao `cfg` atual não redesenha nem reavalia.

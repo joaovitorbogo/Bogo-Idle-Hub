@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { CHAVE_AUTO_HUNT, mesclarAutoHunt } from '../../shared/auto-hunt'
 
 export type Mudancas = Record<string, { oldValue?: unknown; newValue?: unknown }>
 type Dados = Record<string, unknown>
@@ -35,6 +36,8 @@ export class StoreModulos extends EventEmitter {
   set(perfilId: string, itens: Record<string, unknown>): void {
     const d = this.dados(perfilId)
     const mudancas: Mudancas = {}
+    // A config do Auto Hunt é fundida por campo (e por item em `regras`): Hub e jogo gravam só o que mudaram.
+    if (itens && CHAVE_AUTO_HUNT in itens) itens = { ...itens, [CHAVE_AUTO_HUNT]: mesclarAutoHunt(d[CHAVE_AUTO_HUNT], itens[CHAVE_AUTO_HUNT]) }
     for (const [k, v] of Object.entries(itens ?? {})) {
       if (v === undefined || (k in d && igual(d[k], v))) continue
       mudancas[k] = k in d ? { oldValue: d[k], newValue: structuredClone(v) } : { newValue: structuredClone(v) }

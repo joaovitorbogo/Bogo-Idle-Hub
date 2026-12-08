@@ -39,6 +39,7 @@ export const IPC = {
   testarNotificacao: 'hub:testarNotificacao', // invoke → ResultadoTeste[]: manda um aviso de teste a cada canal ligado
   modulosGet: 'hub:modulosGet',    // invoke {perfilId, chaves}: lê o storage dos módulos PokeIdle do perfil (semântica do chrome.storage.local.get)
   modulosSet: 'hub:modulosSet',    // invoke {perfilId, itens}: grava no storage dos módulos PokeIdle do perfil
+  modulosMudou: 'hub:modulosMudou', // evento → {perfilId, changes}: só hub_auto_hunt/hub_auto_loja do storage dos módulos
   entrarIdlehub: 'hub:entrarIdlehub', // invoke {perfilId}: abre idlehub.io numa janela visível na partition da conta (login do voto)
 } as const
 

@@ -36,3 +36,27 @@ export function normalizarAutoHunt(v: unknown): AutoHuntCfg {
     pokedexAntes: o.pokedexAntes ?? null
   }
 }
+
+const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+
+/** Só os campos presentes em `v`, cada um validado (sem preencher padrões): serve de storage parcial. */
+export function sanitizarParcial(v: unknown): Partial<AutoHuntCfg> {
+  const o = objeto(v)
+  const out: Partial<AutoHuntCfg> = {}
+  for (const k of ['trocarHunt', 'soOutland', 'reporEstoque'] as const) if (k in o) out[k] = !!o[k]
+  if ('modo' in o) out.modo = o.modo === 'pokedex' ? 'pokedex' : 'melhor'
+  if ('reservaOuro' in o) out.reservaOuro = inteiro(o.reservaOuro)
+  if ('pokedexAntes' in o) out.pokedexAntes = o.pokedexAntes ?? null
+  if ('regras' in o) out.regras = normalizarAutoHunt({ regras: o.regras }).regras
+  return out
+}
+
+/** Funde `parcial` sobre `atual` por campo; em `regras`, por item. Nunca apaga o que `parcial` não menciona. */
+export function mesclarAutoHunt(atual: unknown, parcial: unknown): Partial<AutoHuntCfg> {
+  const a = sanitizarParcial(atual)
+  const p = sanitizarParcial(parcial)
+  const regras = { ...a.regras, ...p.regras }
+  const out = { ...a, ...p }
+  if (a.regras || p.regras) out.regras = regras
+  return out
+}

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { gravarModulos, lerModulos } from '../lib/api'
-  import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, normalizarAutoHunt, type AutoHuntCfg, type ItemLoja } from '../../shared/auto-hunt'
+  import { onDestroy } from 'svelte'
+  import { gravarModulos, lerModulos, ouvir } from '../lib/api'
+  import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, mesclarAutoHunt, normalizarAutoHunt, type AutoHuntCfg, type ItemLoja } from '../../shared/auto-hunt'
+  import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
 
   let { perfilId }: { perfilId: string } = $props()
@@ -11,33 +13,45 @@
 
   const grupos = $derived([...new Set(loja.map((i) => i.grupo))].map((g) => ({ nome: g, itens: loja.filter((i) => i.grupo === g) })))
 
-  void lerModulos(perfilId, { [CHAVE_AUTO_HUNT]: null, [CHAVE_AUTO_LOJA]: [] }).then((r) => {
-    if (r[CHAVE_AUTO_HUNT]) cfg = normalizarAutoHunt(r[CHAVE_AUTO_HUNT])
-    loja = Array.isArray(r[CHAVE_AUTO_LOJA]) ? (r[CHAVE_AUTO_LOJA] as ItemLoja[]) : []
-    pronto = true
-  }).catch(() => { pronto = true })
+  function carregar() {
+    void lerModulos(perfilId, { [CHAVE_AUTO_HUNT]: null, [CHAVE_AUTO_LOJA]: [] }).then((r) => {
+      if (r[CHAVE_AUTO_HUNT]) cfg = normalizarAutoHunt(r[CHAVE_AUTO_HUNT])
+      loja = Array.isArray(r[CHAVE_AUTO_LOJA]) ? (r[CHAVE_AUTO_LOJA] as ItemLoja[]) : []
+      pronto = true
+    }).catch(() => { pronto = true })
+  }
+  carregar()
 
-  /** Grava na hora no store do perfil: a view recebe pelo onChanged. */
-  function salvar() {
-    cfg = normalizarAutoHunt(cfg)
-    void gravarModulos(perfilId, { [CHAVE_AUTO_HUNT]: $state.snapshot(cfg) })
+  // O jogo também grava (compra, Modo Pokédex, loja nova): o main avisa e o editor acompanha, sem polling.
+  const parar = ouvir(IPC.modulosMudou, (v: { perfilId: string; changes: Record<string, { newValue?: unknown }> }) => {
+    if (v?.perfilId !== perfilId) return
+    const c = v.changes ?? {}
+    if (c[CHAVE_AUTO_HUNT]?.newValue) cfg = normalizarAutoHunt(mesclarAutoHunt(cfg, c[CHAVE_AUTO_HUNT].newValue))
+    if (c[CHAVE_AUTO_LOJA] && Array.isArray(c[CHAVE_AUTO_LOJA].newValue)) loja = c[CHAVE_AUTO_LOJA].newValue as ItemLoja[]
+  })
+  onDestroy(parar)
+
+  /** Grava só o que mudou: o main funde por campo (e por item em `regras`), então nunca apaga o que o jogo gravou. */
+  function salvar(campos: Partial<AutoHuntCfg>) {
+    cfg = normalizarAutoHunt({ ...cfg, ...campos, regras: { ...cfg.regras, ...campos.regras } })
+    void gravarModulos(perfilId, { [CHAVE_AUTO_HUNT]: campos })
   }
   function regra(chave: string, campo: 'min' | 'alvo', valor: string) {
-    const r = cfg.regras[chave] ?? { min: 0, alvo: 0 }
+    const r = { ...(cfg.regras[chave] ?? { min: 0, alvo: 0 }) }
     r[campo] = Math.max(0, Math.round(Number(valor) || 0))
-    cfg.regras[chave] = r
-    salvar()
+    r.alvo = Math.max(r.min, r.alvo)
+    salvar({ regras: { [chave]: r } })
   }
 </script>
 
 {#if pronto}
   <div class="autohunt">
     <strong>{$t('auto.titulo')}</strong>
-    <label class="check"><input type="checkbox" bind:checked={cfg.trocarHunt} onchange={salvar} /> {$t('auto.trocar')}</label>
-    <label class="check"><input type="checkbox" bind:checked={cfg.soOutland} onchange={salvar} /> {$t('auto.outland')}</label>
-    <label class="check"><input type="checkbox" bind:checked={cfg.reporEstoque} onchange={salvar} /> {$t('auto.repor')}</label>
+    <label class="check"><input type="checkbox" checked={cfg.trocarHunt} onchange={(e) => salvar({ trocarHunt: e.currentTarget.checked })} /> {$t('auto.trocar')}</label>
+    <label class="check"><input type="checkbox" checked={cfg.soOutland} onchange={(e) => salvar({ soOutland: e.currentTarget.checked })} /> {$t('auto.outland')}</label>
+    <label class="check"><input type="checkbox" checked={cfg.reporEstoque} onchange={(e) => salvar({ reporEstoque: e.currentTarget.checked })} /> {$t('auto.repor')}</label>
     <label class="linha2">{$t('auto.reserva_a')}
-      <input type="number" min="0" step="100" bind:value={cfg.reservaOuro} onchange={salvar} /> {$t('auto.reserva_b')}</label>
+      <input type="number" min="0" step="100" value={cfg.reservaOuro} onchange={(e) => salvar({ reservaOuro: Number(e.currentTarget.value) })} /> {$t('auto.reserva_b')}</label>
     {#if loja.length === 0}
       <span class="mudo">{$t('auto.sem_loja')}</span>
     {:else}
