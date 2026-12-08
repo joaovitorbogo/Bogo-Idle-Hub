@@ -140,7 +140,7 @@ function iniciar(): App {
   // Kick: REST dentro da sessão Chromium da conta; a janela de login/"Resolver" reenvia a config ao fechar
   // (o farm acorda a conta que estava em relogar/precisa_atencao).
   const kick = new KickBridge(store)
-  kick.on('fechou', () => enviarConfig())
+  kick.on('fechou', (contaId: string) => { enviarConfig(); enviar(IPC.kickFechou, { contaId }) })
   // Respostas da ponte só valem para o processo do farm que pediu (reqId recomeça quando ele reinicia).
   let geracaoFarm = 0
   // Farm caiu: nada está farmando; limpa o "farmando" velho da UI.
@@ -177,6 +177,9 @@ function iniciar(): App {
       void kick.executar(m.contaId, { method: m.method, url: m.url, headers: m.headers, body: m.body }).then((r) => {
         if (g !== geracaoFarm) return
         farm.enviar({ t: 'kick:resposta', reqId: m.reqId, ok: r.ok, status: r.status, corpo: r.corpo, ...(r.erro !== undefined ? { erro: r.erro } : {}) })
+      }).catch((e) => {
+        if (g !== geracaoFarm) return
+        farm.enviar({ t: 'kick:resposta', reqId: m.reqId, ok: false, status: 0, corpo: '', erro: String((e as Error)?.message ?? e) })
       })
     }
   })

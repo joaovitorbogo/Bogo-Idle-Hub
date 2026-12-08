@@ -49,6 +49,14 @@ describe('headers proibidos no fetch do Chromium', () => {
     expect(r).toEqual({ accept: 'a', Origin: 'https://kick.com', 'Sec-Fetch-Site': 'same-site', 'User-Agent': 'u' })
     expect(restaurarHeaders({ a: '1' })).toBeUndefined()
   })
+  it('só restaura nomes embrulhados (PROIBIDO); ignora outros X-Bogo-Ponte-*', () => {
+    expect(restaurarHeaders({ 'x-bogo-ponte-authorization': 'x', 'x-bogo-ponte-cookie': 'y' })).toBeUndefined()
+    expect(restaurarHeaders({ 'x-bogo-ponte-origin': 'o', 'x-bogo-ponte-cookie': 'y' })).toEqual({ Origin: 'o', 'x-bogo-ponte-cookie': 'y' })
+  })
+  it('ignora pedidos com webContentsId (página/iframe)', () => {
+    expect(restaurarHeaders({ 'x-bogo-ponte-origin': 'o' }, 7)).toBeUndefined()
+    expect(restaurarHeaders({ 'x-bogo-ponte-origin': 'o' }, undefined)).toEqual({ Origin: 'o' })
+  })
 })
 
 describe('KickBridge.executar', () => {
@@ -137,5 +145,21 @@ describe('KickBridge.abrirLogin', () => {
     await b.descartar(contaKick)
     expect(j.fechada).toBe(true)
     expect(s.clearStorageData).toHaveBeenCalled()
+  })
+})
+
+describe('KickBridge partition inválida', () => {
+  const ruim = { ...contaKick, partition: 'persist:twitch-1' }
+  it('executar recusa', async () => {
+    const s = sessaoFalsa({ cookie: 't' })
+    const b = new KickBridge(storeFalso([ruim]) as any, { sessao: () => s as any })
+    expect(await b.executar('k1', { method: 'GET', url: 'https://kick.com/a', headers: {} })).toEqual({ ok: false, status: 0, corpo: '', erro: 'partition inválida' })
+    expect(s.fetch).not.toHaveBeenCalled()
+  })
+  it('descartar nunca limpa partition que não é da Kick', async () => {
+    const s = sessaoFalsa()
+    const b = new KickBridge(storeFalso([ruim]) as any, { sessao: () => s as any })
+    await b.descartar(ruim)
+    expect(s.clearStorageData).not.toHaveBeenCalled()
   })
 })

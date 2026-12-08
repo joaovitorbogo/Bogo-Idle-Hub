@@ -21,6 +21,7 @@ export const IPC = {
   twitchLoginCancelar: 'hub:twitchLoginCancelar', // invoke {contaId}
   twitchCodigo: 'hub:twitchCodigo', // evento → PayloadTwitchCodigo | PayloadTwitchResultado
   kickLogin: 'hub:kickLogin',      // invoke {contaId}: abre kick.com/login na partition da conta (login e "Resolver")
+  kickFechou: 'hub:kickFechou',    // evento → {contaId}: a janela de login da Kick fechou
   // Tasks seguintes acrescentam: twitchLogin, kickLogin, recompensas, diagnostico, extensoes, exportar, importar, cofreLogin
 } as const
 

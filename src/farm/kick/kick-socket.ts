@@ -15,6 +15,7 @@ export interface SocketLike {
 }
 
 export const MAX_RECONEXOES = 5
+export const TIMEOUT_ABERTURA_MS = 20_000
 
 const abrirPadrao = (url: string): SocketLike => new WebSocket(url) as unknown as SocketLike
 
@@ -43,12 +44,16 @@ export class KickSocket {
     this.sock = s
     let caiu = false
     const queda = () => {
+      abertura.abort()
       if (caiu || this.sock !== s) return
       caiu = true
       this.derrubar()
       void this.reconectar()
     }
+    const abertura = new AbortController()
+    void this.d.relogio.esperar(TIMEOUT_ABERTURA_MS, AbortSignal.any([abertura.signal, this.ac.signal])).then(queda, () => {})
     s.onopen = () => {
+      abertura.abort()
       if (this.sock !== s || this.parado) return
       this.tentativas = 0
       const c = new AbortController()

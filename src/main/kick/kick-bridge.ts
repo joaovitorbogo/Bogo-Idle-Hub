@@ -39,9 +39,10 @@ export function embrulharHeaders(h: Record<string, string>): Record<string, stri
 const capitalizar = (nome: string) => nome.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join('-')
 
 /** Desfaz o embrulharHeaders: troca o header disfarçado pelo real (substituindo o que o Chromium pôs). Sem disfarce → undefined. */
-export function restaurarHeaders(h: Record<string, string>): Record<string, string> | undefined {
+export function restaurarHeaders(h: Record<string, string>, webContentsId?: number): Record<string, string> | undefined {
+  if (webContentsId !== undefined && webContentsId !== null) return undefined // página/iframe: não é pedido da ponte
   const prefixo = PREFIXO.toLowerCase()
-  const disfarcados = Object.keys(h).filter((k) => k.toLowerCase().startsWith(prefixo))
+  const disfarcados = Object.keys(h).filter((k) => k.toLowerCase().startsWith(prefixo) && PROIBIDO.test(k.slice(prefixo.length)))
   if (disfarcados.length === 0) return undefined
   const r: Record<string, string> = { ...h }
   for (const k of disfarcados) {
@@ -88,7 +89,11 @@ export class KickBridge extends EventEmitter {
 
   async executar(contaId: string, r: PedidoKick): Promise<RespostaKick> {
     const c = this.conta(contaId)
-    if (!c) return { ok: false, status: 0, corpo: '', erro: 'conta Kick não encontrada' }
+    if (!c) {
+      const x = this.store.dados.contas.find((y) => y.id === contaId)
+      const erro = x && x.plataforma === 'kick' ? 'partition inválida' : 'conta Kick não encontrada'
+      return { ok: false, status: 0, corpo: '', erro }
+    }
     if (!ehKick(r.url)) return { ok: false, status: 0, corpo: '', erro: 'URL fora da Kick' }
     const ses = this.preparar(c.partition)
     const token = await this.tokenDe(ses)
@@ -141,6 +146,7 @@ export class KickBridge extends EventEmitter {
 
   /** Conta Kick removida: fecha a janela e apaga cookies/dados da partition (sem sessão órfã no disco). */
   async descartar(c: Pick<StreamAccount, 'id' | 'partition'>): Promise<void> {
+    if (!c.partition.startsWith('persist:kick-')) return
     const w = this.janelas.get(c.id)
     this.janelas.delete(c.id)
     if (w && !w.isDestroyed()) w.close()
@@ -151,7 +157,7 @@ export class KickBridge extends EventEmitter {
 
   private conta(contaId: string): StreamAccount | undefined {
     const c = this.store.dados.contas.find((x) => x.id === contaId)
-    return c && c.plataforma === 'kick' ? c : undefined
+    return c && c.plataforma === 'kick' && c.partition.startsWith('persist:kick-') ? c : undefined
   }
 
   /** Uma vez por sessão: User-Agent de Chrome, cookies que o miner põe e o gancho que restaura os headers proibidos. */
@@ -160,7 +166,7 @@ export class KickBridge extends EventEmitter {
     if (this.preparadas.has(ses)) return ses
     this.preparadas.add(ses)
     ses.setUserAgent(uaChrome(ses.getUserAgent()), 'en-US,en')
-    WebRequestHub.de(ses as Electron.Session).antesDosHeaders(['*://kick.com/*', '*://*.kick.com/*'], (d) => restaurarHeaders(d.requestHeaders))
+    WebRequestHub.de(ses as Electron.Session).antesDosHeaders(['*://kick.com/*', '*://*.kick.com/*'], (d) => restaurarHeaders(d.requestHeaders, d.webContentsId))
     for (const [name, value] of [['showMatureContent', 'true'], ['USER_LOCALE', 'en']]) {
       void ses.cookies.set({ url: KICK, domain: 'kick.com', name, value }).catch(() => {})
     }

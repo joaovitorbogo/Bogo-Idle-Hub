@@ -73,6 +73,7 @@
     criando = true
     try { await salvarConta(c); criadas.push(c.id); rascunho.kickId = c.id } catch (e) { erro = (e as Error).message } finally { criando = false }
   }
+  $effect(() => ouvir(IPC.kickFechou, (v: { contaId: string }) => { if (v?.contaId === rascunho.kickId) kickAberta = false }))
   async function conectarKick() {
     if (!rascunho.kickId) return
     erro = ''
@@ -147,7 +148,7 @@
         {#if plat === 'kick' && rascunho.kickId}
           <div class="linha2">
             <button type="button" onclick={conectarKick}>{$t('kick.conectar')}</button>
-            {#if contaKick?.userId}<span class="ok">{$t('twitch.conectada')} {contaKick.usuario}</span>{/if}
+            {#if contaKick?.userId}<span class="ok">{$t('kick.conectada')} {contaKick.usuario}</span>{/if}
           </div>
           {#if kickAberta && !contaKick?.userId}<span class="mudo">{$t('kick.aguardando')}</span>{/if}
         {/if}

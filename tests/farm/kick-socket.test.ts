@@ -62,7 +62,7 @@ describe('KickSocket — paridade com o miner', () => {
   it('erro e fechamento do mesmo socket contam uma queda só', async () => {
     const r = new RelogioFalso(); const { k, socks } = novo(r)
     k.conectar(); socks[0].onerror({}); socks[0].onclose()
-    await r.avancar(5_000); expect(socks).toHaveLength(2)
+    await r.avancar(5_000); expect(socks).toHaveLength(2); socks[1].onopen()
     await r.avancar(120_000); expect(socks).toHaveLength(2)
     k.parar()
   })
@@ -87,6 +87,27 @@ describe('KickSocket — paridade com o miner', () => {
     socks[0].send = () => { throw new Error('fechado') }
     socks[0].onopen()
     await r.avancar(5_000); expect(socks).toHaveLength(2)
+    k.parar()
+  })
+})
+
+describe('KickSocket — timeout de abertura', () => {
+  it('socket que nunca abre nem fecha é derrubado e reconecta', async () => {
+    const r = new RelogioFalso(); const socks: (SockFalso & { fechado?: boolean })[] = []
+    const k = new KickSocket({ token: 'T', channelId: 5, livestreamId: 9, relogio: r, abrir: () => { const s: any = new SockFalso(); s.close = () => { s.fechado = true }; socks.push(s); return s }, aoDesistir: () => {} })
+    k.conectar()
+    await r.avancar(20_000)
+    expect(socks[0].fechado).toBe(true)
+    await r.avancar(5_000)
+    expect(socks).toHaveLength(2)
+    k.parar()
+  })
+  it('abrir a tempo cancela o timeout', async () => {
+    const r = new RelogioFalso(); const socks: any[] = []
+    const k = new KickSocket({ token: 'T', channelId: 5, livestreamId: 9, relogio: r, abrir: () => { const s = new SockFalso(); socks.push(s); return s as any }, aoDesistir: () => {} })
+    k.conectar(); socks[0].onopen()
+    await r.avancar(21_000)
+    expect(socks).toHaveLength(1)
     k.parar()
   })
 })
