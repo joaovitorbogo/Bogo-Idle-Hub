@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { CANAL_VOTO } from '../../shared/ipc'
-import type { EventoHub } from '../../shared/types'
+import type { EventoHub, Profile } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
 import { MaquinaVoto, type UltimoVoto } from './voto-maquina'
 import type { StoreModulos } from './store-modulos'
@@ -27,9 +27,22 @@ export interface DepsVoto {
   /** Só o smoke troca o endereço da página de voto. */
   urlDe?: (urlPadrao: string) => string
   limiteMs?: number
+  /** Só os testes trocam: cria a janela oculta do perfil. */
+  criarJanela?: (perfil: Profile, preload: string) => JanelaVoto
 }
 
-interface Janela { win: BrowserWindow; timer: ReturnType<typeof setTimeout>; avisou: boolean }
+/** O que o serviço usa da janela de voto (o teste injeta uma falsa). */
+export interface JanelaVoto {
+  id: number
+  show(): void
+  focus(): void
+  close(): void
+  isDestroyed(): boolean
+  aoFechar(cb: () => void): void
+  carregar(url: string): Promise<void>
+}
+
+interface Janela { win: JanelaVoto; timer: ReturnType<typeof setTimeout>; avisou: boolean }
 
 /**
  * Voto automático no IdleHub: a página do jogo avisa (VOTO_DISPONIVEL), a MaquinaVoto decide e uma janela
@@ -41,6 +54,7 @@ export class ServicoVoto {
   private readonly janelas = new Map<string, Janela>()
   private readonly entradas = new Map<string, BrowserWindow>()
   private codigo: string | undefined
+  private conhecidos: Set<string>
   /** Quantas vezes a janela de voto foi mostrada (ou teria sido, com as janelas suprimidas). */
   mostradas = 0
 
@@ -52,6 +66,7 @@ export class ServicoVoto {
       inicial[p.id] = { proxima: Number(s.voto_proxima) || 0, ultimo: (s.voto_ultimo as UltimoVoto | null) ?? undefined }
     }
     this.maquina = new MaquinaVoto(agora, inicial)
+    this.conhecidos = new Set(Object.keys(inicial))
 
     d.registrarAcao('VOTO_DISPONIVEL', (perfilId, msg) => this.disponivel(perfilId, msg.nick))
     ipcMain.on(CANAL_VOTO.codigo, (e: IpcMainEvent) => {
@@ -68,7 +83,9 @@ export class ServicoVoto {
       if (ch.hub_passe_auto?.newValue === true) d.modulos.set(perfilId, { passe_proxima: 0 })
     })
     d.store.on('mudou', () => {
-      for (const id of [...this.janelas.keys()]) if (!d.store.dados.perfis.some((p) => p.id === id)) this.fechar(id)
+      const ids = new Set(d.store.dados.perfis.map((p) => p.id))
+      for (const id of this.conhecidos) if (!ids.has(id)) { this.fechar(id); this.maquina.esquecer(id) }
+      this.conhecidos = ids
       for (const [id, w] of this.entradas) if (!d.store.dados.perfis.some((p) => p.id === id)) { this.entradas.delete(id); if (!w.isDestroyed()) w.close() }
     })
   }
@@ -104,6 +121,8 @@ export class ServicoVoto {
     const r = this.maquina.disponivel(perfilId, nick.trim(), ligado)
     if (!r) return { ok: true }
     this.gravar(perfilId)
+    // Janela de uma falha anterior ainda à vista: some antes da nova (nunca duas por perfil).
+    this.descartar(perfilId)
     this.abrir(perfilId, this.d.urlDe ? this.d.urlDe(r.abrir) : r.abrir)
     return { ok: true }
   }
@@ -111,22 +130,15 @@ export class ServicoVoto {
   private abrir(perfilId: string, url: string): void {
     const perfil = this.d.store.dados.perfis.find((p) => p.id === perfilId)
     if (!perfil) { this.maquina.janelaFechada(perfilId); return }
-    const win = new BrowserWindow({
-      width: 520, height: 720, title: `Voto no IdleHub — ${perfil.apelido}`, autoHideMenuBar: true, show: false,
-      webPreferences: { partition: perfil.partition, preload: this.d.preload, contextIsolation: true, sandbox: true,
-        nodeIntegration: false, backgroundThrottling: false }
-    })
+    const win = (this.d.criarJanela ?? janelaOculta)(perfil, this.d.preload)
     const timer = setTimeout(() => this.precisaAtencao(perfilId), this.d.limiteMs ?? LIMITE_VOTO_MS)
     this.janelas.set(perfilId, { win, timer, avisou: false })
-    win.on('closed', () => {
-      const j = this.janelas.get(perfilId)
-      if (j?.win !== win) return
-      clearTimeout(j.timer); this.janelas.delete(perfilId); this.maquina.janelaFechada(perfilId)
-    })
-    void win.loadURL(url).catch((e: Error) => {
-      // Página que não carrega: o horário (30 min) já vale; só libera o perfil.
+    // Usuário fechando a janela: mesmo caminho de qualquer outro fechamento (libera a máquina uma vez).
+    win.aoFechar(() => { if (this.janelas.get(perfilId)?.win === win) this.fechar(perfilId) })
+    void win.carregar(url).catch((e: Error) => {
+      // Página que não carrega: o horário (30 min) já vale; libera o perfil.
       console.warn('Voto no IdleHub: a página não carregou:', e.message)
-      this.fechar(perfilId)
+      if (this.janelas.get(perfilId)?.win === win) this.fechar(perfilId)
     })
   }
 
@@ -143,7 +155,9 @@ export class ServicoVoto {
         const r = this.maquina.fim(perfilId, ok, texto)
         this.gravar(perfilId)
         if (ok) this.d.log.registrar({ tipo: 'info', texto: 'Voto enviado no IdleHub', perfilId })
-        if (r.fechar) this.fechar(perfilId)
+        const j = this.janelas.get(perfilId)
+        if (j) clearTimeout(j.timer) // o resultado chegou: o limite de 3 min não vale mais
+        if (r.fechar) this.descartar(perfilId)
         else if (r.mostrar) this.precisaAtencao(perfilId)
         return undefined
       }
@@ -163,16 +177,23 @@ export class ServicoVoto {
     }
   }
 
+  /** Todo fechamento passa por aqui: limpa o timer, solta a janela e libera a máquina (uma vez só). */
   private fechar(perfilId: string): void {
+    if (this.descartar(perfilId)) this.maquina.janelaFechada(perfilId)
+  }
+
+  /** Tira a janela do perfil (timer e janela) sem mexer na máquina; false se não havia janela. */
+  private descartar(perfilId: string): boolean {
     const j = this.janelas.get(perfilId)
-    if (!j) return
+    if (!j) return false
     clearTimeout(j.timer)
     this.janelas.delete(perfilId)
     if (!j.win.isDestroyed()) j.win.close()
+    return true
   }
 
   private janelaDe(wcId: number): string | undefined {
-    for (const [id, j] of this.janelas) if (!j.win.isDestroyed() && j.win.webContents.id === wcId) return id
+    for (const [id, j] of this.janelas) if (!j.win.isDestroyed() && j.win.id === wcId) return id
     return undefined
   }
 
@@ -185,5 +206,20 @@ export class ServicoVoto {
     this.codigo ??= readFileSync(join(this.d.raiz, 'voto', 'idlehub.js'), 'utf8').replace(/^﻿/, '') +
       '\n//# sourceURL=bogo-modulos://voto/idlehub.js'
     return this.codigo
+  }
+}
+
+/** Janela de voto de verdade: oculta, na partition da conta, com o preload idlehub. */
+function janelaOculta(perfil: Profile, preload: string): JanelaVoto {
+  const w = new BrowserWindow({
+    width: 520, height: 720, title: `Voto no IdleHub — ${perfil.apelido}`, autoHideMenuBar: true, show: false,
+    webPreferences: { partition: perfil.partition, preload, contextIsolation: true, sandbox: true,
+      nodeIntegration: false, backgroundThrottling: false }
+  })
+  return {
+    id: w.webContents.id,
+    show: () => w.show(), focus: () => w.focus(), close: () => w.close(), isDestroyed: () => w.isDestroyed(),
+    aoFechar: (cb) => { w.on('closed', cb) },
+    carregar: (url) => w.loadURL(url)
   }
 }
