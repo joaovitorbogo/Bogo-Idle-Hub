@@ -255,4 +255,70 @@ describe('ContaTwitch (paridade TCPMv2)', () => {
     expect(await c.listarRecompensas('desconhecido')).toEqual([])
     c.parar()
   })
+
+  it('troca de config durante a partida não resolve os canais em dobro', async () => {
+    semWatcher()
+    let liberar!: () => void
+    const trava = new Promise<void>((r) => { liberar = r })
+    const gql = gqlFalso(); const ps = pubsubFalso() as any; const msgs: any[] = []
+    let primeira = true
+    const pausa = async () => { if (primeira) { primeira = false; await trava } }
+    const c = new ContaTwitch({ conta, http: {} as any, relogio: new RelogioFalso(), emitir: (m) => msgs.push(m), gql: gql as any, pubsub: ps, pausa })
+    const ini = c.iniciar()
+    c.atualizarCanais([{ slug: 'pokeidle', ativo: true }])
+    liberar(); await ini
+    await new Promise((r) => setTimeout(r, 0))
+    expect(gql.chamadas.filter((x: any) => x[0] === 'GetIDFromLogin')).toHaveLength(1)
+    expect(gql.chamadas.filter((x: any) => x[0] === 'ChannelPointsContext')).toHaveLength(1)
+    expect(ps.topicos.filter((t: string) => t === 'video-playback-by-id.777')).toHaveLength(1)
+    c.parar()
+  })
+  it('viewcounts seguidos não sobrepõem a checagem do mesmo canal', async () => {
+    let liberar!: () => void
+    const trava = new Promise<void>((r) => { liberar = r })
+    let n = 0
+    vi.spyOn(TwitchWatcher.prototype, 'iniciar').mockImplementation(() => {})
+    const spy = vi.spyOn(TwitchWatcher.prototype, 'atualizarStream').mockImplementation(async () => { n++; if (n === 2) await trava })
+    const { c, ps } = montar()
+    await c.iniciar()
+    ps.disparar(msg('video-playback-by-id', 'viewcount', '777', null))
+    ps.disparar(msg('video-playback-by-id', 'viewcount', '777', null))
+    expect(spy).toHaveBeenCalledTimes(2) // 1 da partida + 1 do viewcount
+    liberar(); await new Promise((r) => setTimeout(r, 0))
+    ps.disparar(msg('video-playback-by-id', 'viewcount', '777', null))
+    expect(spy).toHaveBeenCalledTimes(3)
+    c.parar()
+  })
+  it('canal inexistente: evento uma vez só e sem nova consulta no reenvio da config', async () => {
+    semWatcher()
+    const cfg = [{ slug: 'some', ativo: true }]
+    const { c, gql, eventos } = montar({ conta: { ...conta, canais: cfg }, gql: { GetIDFromLogin: { data: { user: null } } } })
+    await c.iniciar()
+    c.atualizarCanais([...cfg]); await new Promise((r) => setTimeout(r, 0))
+    c.atualizarCanais([...cfg]); await new Promise((r) => setTimeout(r, 0))
+    expect(gql.chamadas.filter((x: any) => x[0] === 'GetIDFromLogin')).toHaveLength(1)
+    expect(eventos().filter((e: any) => /não existe/.test(e.texto))).toHaveLength(1)
+    c.parar()
+  })
+  it('falha transitória do GetIDFromLogin só tenta de novo após 5 min', async () => {
+    semWatcher()
+    const relogio = new RelogioFalso()
+    const cfg = [{ slug: 'x', ativo: true }]
+    const { c, gql } = montar({ relogio, conta: { ...conta, canais: cfg }, gql: { GetIDFromLogin: () => { throw new Error('rede') } } })
+    await c.iniciar()
+    c.atualizarCanais([...cfg]); await new Promise((r) => setTimeout(r, 0))
+    expect(gql.chamadas.filter((x: any) => x[0] === 'GetIDFromLogin')).toHaveLength(1)
+    await relogio.avancar(5 * 60_000 + 1)
+    c.atualizarCanais([...cfg]); await new Promise((r) => setTimeout(r, 0))
+    expect(gql.chamadas.filter((x: any) => x[0] === 'GetIDFromLogin')).toHaveLength(2)
+    c.parar()
+  })
+  it('atualizarCanais atualiza o usuário usado no texto de relogar', async () => {
+    semWatcher()
+    const { c, msgs } = montar()
+    await c.iniciar()
+    c.atualizarCanais([{ slug: 'pokeidle', ativo: true }], 'novo')
+    ;(c as any).relogar()
+    expect(JSON.stringify(msgs)).toContain('login de novo')
+  })
 })

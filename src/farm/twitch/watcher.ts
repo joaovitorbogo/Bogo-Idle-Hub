@@ -43,7 +43,7 @@ export class TwitchWatcher {
     if (!r?.data || !user) throw new Error('resposta GQL inválida para ' + c.login)
     const stream = user.stream
     if (stream === null) {
-      if (c.aoVivo) { c.offlineDesde = this.d.relogio.agora(); c.aoVivo = false }
+      this.marcarOffline(c)
       return
     }
     if (!stream) throw new Error('resposta GQL inválida para ' + c.login)
@@ -57,6 +57,13 @@ export class TwitchWatcher {
       c.minutosAssistidos = 0
       c.ultimoMinutoTs = 0
     }
+  }
+
+  /** set_offline do Streamer.py: só vale na transição online→offline. */
+  marcarOffline(c: CanalTwitch): void {
+    if (!c.aoVivo) return
+    c.offlineDesde = this.d.relogio.agora()
+    c.aoVivo = false
   }
 
   /** Task 14 chama quando o PubSub reporta points-earned com reason_code WATCH_STREAK. */

@@ -195,4 +195,11 @@ describe('TwitchWatcher', () => {
     w.parar()
     expect(vistos.length).toBeGreaterThanOrEqual(2); expect(vistos[0]).toEqual(['a'])
   })
+  it('marcarOffline só vale na transição online→offline', () => {
+    const r = new RelogioFalso(); const { w } = montar([], r)
+    const on = canal('a'); w.marcarOffline(on)
+    expect(on.aoVivo).toBe(false); expect(on.offlineDesde).toBe(r.agora())
+    const off = canal('b', { aoVivo: false, offlineDesde: 5 }); w.marcarOffline(off)
+    expect(off.offlineDesde).toBe(5)
+  })
 })

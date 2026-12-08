@@ -21,6 +21,7 @@ interface CanalConta extends CanalTwitch {
 
 const REFRESH_CONTEXTO_MIN = 30
 const ERRO_A_CADA_MS = 5 * 60_000
+const RETENTA_RESOLVER_MS = 5 * 60_000
 
 /** Converte um item de `communityPointsSettings.customRewards` do ChannelPointsContext. */
 export function mapearRecompensa(r: any, agora: number): Recompensa {
@@ -55,6 +56,12 @@ export class ContaTwitch {
   private ordem: string[] = []
   private assistidos = new Set<string>()
   private resolvendo = new Set<string>()
+  /** Logins confirmados inexistentes na Twitch (até o login sair da lista). */
+  private inexistentes = new Set<string>()
+  /** Quando falhou a última resolução (erro transitório) de cada login. */
+  private falhouResolver = new Map<string, number>()
+  /** Canais com checagem de live em andamento (no TCPMv2 elas rodam serializadas). */
+  private checando = new Set<string>()
   private iniciado = false
   private parado = false
   private relogando = false
@@ -128,6 +135,8 @@ export class ContaTwitch {
       return
     }
     this.iniciado = true
+    const naPartida = this.ordemAtiva()
+    for (const l of naPartida) this.resolvendo.add(l)
     try {
       const novos: CanalConta[] = []
       for (const login of this.ordemAtiva()) {
@@ -149,6 +158,8 @@ export class ContaTwitch {
       void this.laco()
     } catch (e) {
       this.falha(e, 'partida')
+    } finally {
+      for (const l of naPartida) this.resolvendo.delete(l)
     }
   }
 
@@ -161,9 +172,12 @@ export class ContaTwitch {
   }
 
   /** Nova lista de canais da config: ativa/desativa os conhecidos e resolve os novos. */
-  atualizarCanais(canais: CanalFarm[]): void {
-    this.conta = { ...this.conta, canais }
+  atualizarCanais(canais: CanalFarm[], usuario?: string): void {
+    this.conta = { ...this.conta, canais, ...(usuario ? { usuario } : {}) }
     this.ordem = logins(canais)
+    for (const l of [...this.inexistentes, ...this.falhouResolver.keys()]) {
+      if (!this.ordem.includes(l)) { this.inexistentes.delete(l); this.falhouResolver.delete(l) }
+    }
     const ativos = new Set(this.ordemAtiva())
     const religados: CanalConta[] = []
     for (const c of this.canais.values()) {
@@ -174,7 +188,9 @@ export class ContaTwitch {
     if (!this.iniciado || this.parado) return
     // Canal religado: as mensagens do PubSub foram ignoradas enquanto estava desligado; confere a live de novo.
     for (const c of religados) this.checarOnline(c)
-    const faltam = [...ativos].filter((l) => !this.canais.has(l) && !this.resolvendo.has(l))
+    const agora = this.d.relogio.agora()
+    const faltam = [...ativos].filter((l) => !this.canais.has(l) && !this.resolvendo.has(l) && !this.inexistentes.has(l) &&
+      agora - (this.falhouResolver.get(l) ?? -Infinity) >= RETENTA_RESOLVER_MS)
     for (const l of faltam) this.resolvendo.add(l)
     void (async () => {
       for (const l of faltam) {
@@ -222,11 +238,14 @@ export class ContaTwitch {
   private async resolver(login: string): Promise<CanalConta | undefined> {
     let r: any
     try { r = await this.gql.op('GetIDFromLogin', { login }) } catch (e) {
+      this.falhouResolver.set(login, this.d.relogio.agora())
       this.falha(e, 'canal ' + login)
       return undefined
     }
     const id = r?.data?.user?.id
     if (!id) {
+      if (this.inexistentes.has(login)) return undefined
+      this.inexistentes.add(login)
       evento(this.d.emitir, { tipo: 'info', texto: `Canal ${login} não existe na Twitch`, contaId: this.conta.id, canal: login })
       return undefined
     }
@@ -289,10 +308,13 @@ export class ContaTwitch {
 
   /** check_streamer_online disparado por mensagem do PubSub (o ciclo do watcher só revisa quem está ao vivo). */
   private checarOnline(c: CanalConta): void {
+    if (this.checando.has(c.login)) return
+    this.checando.add(c.login)
     const antes = c.aoVivo
     this.watcher!.atualizarStream(c)
       .then(() => { if (c.aoVivo !== antes) this.emitirEstado() })
       .catch((e) => this.falha(e, 'live de ' + c.login))
+      .finally(() => this.checando.delete(c.login))
   }
 
   /** WebSocketsPool.on_message (só os tópicos que o Hub assina). */
@@ -320,7 +342,7 @@ export class ContaTwitch {
         if (m.tipo === 'stream-up') {
           c.streamUp = this.d.relogio.agora()
         } else if (m.tipo === 'stream-down') {
-          if (c.aoVivo) { c.offlineDesde = this.d.relogio.agora(); c.aoVivo = false; this.emitirEstado() }
+          const era = c.aoVivo; this.watcher!.marcarOffline(c); if (era) this.emitirEstado()
         } else if (m.tipo === 'viewcount') {
           // stream_up_elapsed: nunca houve stream-up ou já faz mais de 120 s
           if (c.streamUp === 0 || this.d.relogio.agora() - c.streamUp > 120_000) this.checarOnline(c)

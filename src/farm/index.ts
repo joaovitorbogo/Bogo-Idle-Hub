@@ -29,7 +29,7 @@ function sincronizarTwitch(): void {
       emitir({ t: 'estado', contaId: c.id, estado: 'parado', canais: [] })
       continue
     }
-    if (atual && atual.chave === chave) { atual.conta.atualizarCanais(c.canais); continue }
+    if (atual && atual.chave === chave) { atual.conta.atualizarCanais(c.canais, c.usuario); continue }
     atual?.conta.parar()
     const conta = new ContaTwitch({ conta: c, http: httpFetch, relogio: relogioReal, emitir })
     twitch.set(c.id, { conta, chave })
