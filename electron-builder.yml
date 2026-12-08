@@ -1,0 +1,16 @@
+appId: io.github.joaovitorbogo.bogoidlehub
+productName: Bogo-Idle-Hub
+directories: { output: release, buildResources: resources }
+files: ["out/**", "package.json"]
+# Fora do asar: lidos em tempo de execução por caminho (process.resourcesPath).
+# modulos/ é criado pela Task 20 (módulos nativos do PokeIdle).
+extraResources:
+  - { from: games, to: games }
+  - { from: resources, to: resources }
+  - { from: modulos, to: modulos }
+asarUnpack: ["node_modules/electron-chrome-extensions/**"]
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: resources/icon.png
+nsis: { oneClick: false, allowToChangeInstallationDirectory: true, artifactName: "Bogo-Idle-Hub-Setup-${version}.exe" }
+publish: { provider: github, owner: joaovitorbogo, repo: Bogo-Idle-Hub }

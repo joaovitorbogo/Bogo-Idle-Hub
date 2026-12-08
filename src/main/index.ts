@@ -39,16 +39,25 @@ const MINIMIZADO = process.argv.includes('--minimizado')
 const ARG_SCREENSHOT = process.argv.find((a) => a.startsWith('--screenshot='))?.slice('--screenshot='.length)
 const ARG_MODO = process.argv.find((a) => a.startsWith('--modo='))?.slice('--modo='.length)
 const SCREENSHOT_ESPERA_MS = 5000
+/** --bench=<segundos>: liga todos os perfis, mede CPU/RAM nos 3 modos e grava bench-<data>.json. */
+const ARG_BENCH = process.argv.find((a) => a.startsWith('--bench='))?.slice('--bench='.length)
+const BENCH_SEGUNDOS = ARG_BENCH !== undefined ? Number(ARG_BENCH) : undefined
+const BENCH = BENCH_SEGUNDOS !== undefined && Number.isFinite(BENCH_SEGUNDOS) && BENCH_SEGUNDOS > 0
+/** Opcional: roda o bench num userData à parte (ex.: perfis de teste), sem tocar nos dados reais. */
+const ARG_BENCH_DADOS = process.argv.find((a) => a.startsWith('--bench-dados='))?.slice('--bench-dados='.length)
+/** Auto-update só no app instalado e nunca nos modos de teste. */
+const SEM_UPDATE = SMOKE || SMOKE_EXT || DEMO || !!ARG_SCREENSHOT || BENCH
 
 app.setName('Bogo-Idle-Hub')
 // O smoke roda num userData temporário e isolado: nunca toca nos dados reais
 // (e o lock de instância única, que é por userData, não briga com a app aberta).
 // --smoke-ext, --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
+if (BENCH && ARG_BENCH_DADOS) app.setPath('userData', ARG_BENCH_DADOS)
 if (SMOKE || SMOKE_EXT || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 // Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
 // imprime e sai 1.
-if (SMOKE || SMOKE_EXT) {
-  const rotulo = SMOKE ? 'SMOKE FALHOU' : 'EXT FALHOU'
+if (SMOKE || SMOKE_EXT || BENCH) {
+  const rotulo = SMOKE ? 'SMOKE FALHOU' : BENCH ? 'BENCH FALHOU' : 'EXT FALHOU'
   const morrer = (tipo: string) => (e: unknown) => {
     console.error(`${rotulo}: ${tipo}: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
     sairJa(1)
@@ -62,9 +71,11 @@ let limiteSmoke: ReturnType<typeof setTimeout> | undefined
 /** true a partir do app.quit(): aí fechar a janela é para valer (senão vai para a bandeja). */
 let saindo = false
 let bandejaAtual: BandejaHub | null = null
+let farmAtual: FarmHost | null = null
 /** app.exit não emite before-quit/closed: destrói a bandeja antes, para o ícone não ficar órfão na área de notificação. */
 function sairJa(codigo: number): void {
   if (bandejaAtual && !bandejaAtual.isDestroyed()) bandejaAtual.destroy()
+  try { farmAtual?.parar() } catch { /* já parado */ } // senão o utilityProcess do farm fica órfão
   app.exit(codigo)
 }
 app.on('before-quit', () => { saindo = true })
@@ -122,7 +133,7 @@ function iniciar(): App {
 
   const j = new BaseWindow({
     width: 1280, height: 800, minWidth: 800, minHeight: 500,
-    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !MINIMIZADO
+    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !BENCH && !MINIMIZADO
   })
   janela = j
 
@@ -155,6 +166,7 @@ function iniciar(): App {
   const governor = new PerfGovernor(gvm)
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
   const farm = new FarmHost(join(aqui, 'farm.js'))
+  farmAtual = farm
   const estadosStream: Record<string, { estado: EstadoStream; canais: CanalStatus[] }> = {}
   let marcarPronto: () => void = () => {}
   const farmPronto = new Promise<void>((ok) => { marcarPronto = ok })
@@ -217,7 +229,7 @@ function iniciar(): App {
   }
   // Notificações: Windows (se ligado), Discord (se webhook) e Telegram (se token + chat). As regras vêm da config atual.
   // Nas fumaças/demo nada é enviado (nem toast na tela do usuário).
-  const semAvisos = SMOKE || SMOKE_EXT || DEMO || !!ARG_SCREENSHOT
+  const semAvisos = SMOKE || SMOKE_EXT || DEMO || !!ARG_SCREENSHOT || BENCH
   const canaisNomeados = (): { nome: ResultadoTeste['canal']; canal: Canal }[] => {
     return montarCanais(store.dados.config.notificacoes, vault)
   }
@@ -459,6 +471,68 @@ function capturarTela(a: App, arquivo: string): void {
   if (a.painel.webContents.isLoading()) a.painel.webContents.once('did-finish-load', salvar); else salvar()
 }
 
+/** Checa atualização 30 s depois do boot e a cada 6 h. Só no app instalado e fora dos modos de teste. */
+function iniciarAutoUpdate(): void {
+  if (!app.isPackaged || SEM_UPDATE) return
+  // electron-updater é CommonJS: import dinâmico (nunca estático, senão um erro de carga escapa dos tratadores).
+  const checar = () => {
+    void import('electron-updater')
+      .then((m) => {
+        const upd = (m as unknown as { autoUpdater?: typeof import('electron-updater').autoUpdater; default?: { autoUpdater: typeof import('electron-updater').autoUpdater } })
+        const au = upd.autoUpdater ?? upd.default?.autoUpdater
+        return au?.checkForUpdatesAndNotify()
+      })
+      .catch((e: Error) => console.warn('Falha ao checar atualização:', e.message))
+  }
+  setTimeout(checar, 30_000)
+  setInterval(checar, 6 * 60 * 60 * 1000)
+}
+
+interface Medida { ramMB: number[]; cpu: number[] }
+const media = (v: number[]) => (v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : 0)
+const pico = (v: number[]) => (v.length ? Math.round(Math.max(...v) * 10) / 10 : 0)
+
+/** --bench=<s>: liga todos os perfis, alterna painel/foco/grade (1/3 do tempo cada), amostra CPU/RAM
+ *  e grava bench-<data>.json no diretório atual. Sai 0 ao terminar, 1 em qualquer falha. */
+async function bench(a: App, segundos: number): Promise<void> {
+  const perfis = a.store.dados.perfis
+  if (perfis.length === 0) throw new Error('nenhum perfil para medir')
+  for (const p of [...perfis]) if (!p.ligado) a.store.salvarPerfil({ ...p, ligado: true })
+  const modos = ['painel', 'foco', 'grade'] as const
+  const terco = (segundos * 1000) / 3
+  const intervalo = Math.min(10_000, Math.max(200, terco / 3))
+  const medidas: Record<string, Medida> = Object.fromEntries(modos.map((m) => [m, { ramMB: [], cpu: [] }]))
+  const area = () => { const { width, height } = a.janela.getContentBounds(); return { x: 0, y: 0, width, height } }
+  const foco = a.gvm.ids()[0]
+  let atual = -1
+  const inicio = Date.now()
+  await new Promise<void>((ok) => {
+    const passo = () => {
+      const i = Math.min(2, Math.floor((Date.now() - inicio) / terco))
+      if (i !== atual) { atual = i; a.governor.aplicar(modos[i], area(), { focoId: foco }) }
+      const am = a.governor.amostrar()
+      medidas[modos[i]].ramMB.push(am.total.ramMB)
+      medidas[modos[i]].cpu.push(am.total.cpu)
+      if (Date.now() - inicio >= segundos * 1000) { clearInterval(t); ok() }
+    }
+    const t = setInterval(passo, intervalo)
+    passo()
+  })
+  const resultado = {
+    data: new Date().toISOString(), segundos, perfis: perfis.length,
+    modos: Object.fromEntries(modos.map((m) => [m, {
+      amostras: medidas[m].ramMB.length,
+      ramMediaMB: media(medidas[m].ramMB), ramPicoMB: pico(medidas[m].ramMB),
+      cpuMediaPct: media(medidas[m].cpu), cpuPicoPct: pico(medidas[m].cpu)
+    }]))
+  }
+  const arquivo = join(process.cwd(), `bench-${resultado.data.slice(0, 19).replace(/[:T]/g, '-')}.json`)
+  writeFileSync(arquivo, JSON.stringify(resultado, null, 2))
+  console.log(`BENCH OK ${arquivo}`)
+  console.log(`BENCH_JSON ${JSON.stringify(resultado)}`)
+  sairJa(0)
+}
+
 /** --smoke: perfil temporário numa página local, espera carregar (painel e jogo), confere
  *  preload do jogo e cofre, imprime SMOKE OK e sai 0; qualquer falha ou 20 s → sai 1. */
 async function smoke(a: App): Promise<void> {
@@ -518,12 +592,14 @@ if (!app.requestSingleInstanceLock()) {
     if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); sairJa(1) }, SMOKE_TIMEOUT_MS)
     if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); sairJa(1) }, SMOKE_EXT_TIMEOUT_MS)
     const a = iniciar()
+    iniciarAutoUpdate()
     if (SMOKE) void smoke(a)
     else if (SMOKE_EXT) {
       void smokeExt(a, join(dirDados(), 'smoke-ext'))
         .then((r) => { clearTimeout(limiteSmoke); console.log(`EXT OK (${r})`); sairJa(0) })
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); sairJa(1) })
     }
+    else if (BENCH) void bench(a, BENCH_SEGUNDOS!).catch((e: Error) => { console.error(`BENCH FALHOU: ${e.message}`); sairJa(1) })
     else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)
   }).catch((e) => { console.error(e); sairJa(1) })
   app.on('window-all-closed', () => app.quit())

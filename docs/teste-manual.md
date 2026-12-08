@@ -1,0 +1,61 @@
+# Teste manual
+
+Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. Marque cada item e anote o que falhar.
+
+## Twitch
+
+- [ ] Login por código: adicionar conta Twitch, o código aparece, `twitch.tv/activate` abre, autorizar, a conta fica "conectada".
+- [ ] Farm por 1 h: assistir 1 ou 2 canais e comparar o saldo de pontos antes e depois com o da própria Twitch (deve bater, com a margem do bônus).
+- [ ] Saldo via PubSub após uma troca: depois de trocar, o saldo no Hub atualiza sozinho, sem esperar o próximo ciclo.
+- [ ] Troca real numa recompensa barata: criar a regra, deixar disparar e conferir na Twitch que a recompensa foi resgatada.
+- [ ] Troca real no Chromium: `uploadData` e headers da requisição de troca chegam certos (o molde capturado reproduz a troca).
+- [ ] Diagnóstico: o botão de diagnóstico faz uma troca real e mostra sucesso ou o motivo da falha.
+- [ ] Modo aprender: "Ensinar a troca" captura o molde; depois a troca automática usa o molde (com Client-Integrity, na página oculta).
+
+## Kick
+
+- [ ] Login: abrir a janela da Kick, entrar e fechar; a conta fica conectada.
+- [ ] Farm: o saldo de pontos sobe nos canais assistidos.
+- [ ] Cloudflare: se aparecer o desafio, o botão "Resolver" abre a janela, e ao fechar a conta volta a farmar.
+- [ ] Troca de recompensa na Kick (endpoint e molde).
+
+## Jogos e contas
+
+- [ ] Perfil com PokeIdle: logar no jogo e ver a sessão persistir ao reabrir o app.
+- [ ] pokeidle-hub: instalar a extensão (Configurações), ligar no perfil e abrir o jogo real: a UI do `auto-capture` aparece, e `potencial`, `rate` (inclusive em iframes), `voto` e `content_script.js` rodam; `items_db.js` e `injected.js` carregam do pokeidle.io.
+- [ ] Popup da pokeidle-hub funciona com o jogo aberto; o cockpit (`chrome.windows.create` tipo popup) abre numa janela filha.
+- [ ] Modos painel, foco e grade: trocar entre eles, FPS reduzido nas contas fora de foco, áudio mudo nas que não são a do foco.
+- [ ] Queda de rede simulada: desligar o Wi-Fi por alguns minutos e religar; o watchdog recarrega e as contas voltam sozinhas.
+
+## Módulos do PokeIdle (nativos)
+
+- [ ] Editor do perfil PokeIdle mostra a seção "Módulos PokeIdle" com todos os switches e o campo do intervalo do auto capturar (mín. 150 ms).
+- [ ] Ligar "Onde caçar?": o ranking e o Auto Hunt aparecem no jogo; desligar e a injeção some após recarregar.
+- [ ] Ligar "Auto capturar": captura os pokémon da lista, inclusive com a aba oculta (via WebSocket).
+- [ ] "Potencial" mostra o selo nos cards; "/rate" e "/rate Mercado" respondem na ficha.
+- [ ] Toggle "ao vivo" (auto capturar, potencial, passe, voto, Rotom Sniper) tem efeito imediato, sem recarregar.
+- [ ] Toggle sem chave ao vivo (onde caçar, rate, manter ativo) recarrega a view da conta.
+- [ ] Com a extensão "PokeIdle Hub" ligada no mesmo perfil, os módulos nativos não são injetados e o editor avisa.
+- [ ] Duas contas com módulos diferentes não misturam configuração (cada perfil tem o seu store).
+- [ ] Rotom Sniper: ligar, abrir o Cockpit pelo botão do cartão/barra, definir uma regra e conferir que a compra acontece só na conta daquele Cockpit.
+- [ ] Cockpit de duas contas abertos ao mesmo tempo: nenhum comando vaza para a outra conta (sem compra duplicada).
+- [ ] Exportar e importar regras no Cockpit salva o arquivo em Downloads.
+- [ ] Voto automático: logar no idlehub.io pelo botão "Entrar no idlehub.io nesta conta", ligar o voto, e ver o voto sair sozinho quando disponível; o editor mostra "último" e "próximo".
+- [ ] Voto que precisa de você (login, captcha): a janela aparece e o evento "precisa de você" é registrado e notificado.
+- [ ] Passe de Batalha: o resgate automático acontece quando o prêmio aparece.
+
+## Bandeja, autostart e notificações
+
+- [ ] Menu da bandeja: abrir, pausar/retomar farm e sair funcionam.
+- [ ] Tooltip da bandeja mostra contas ligadas e farmando, e atualiza.
+- [ ] Fechar a janela esconde na bandeja (as contas continuam rodando); "Sair" encerra de verdade.
+- [ ] Iniciar com o Windows: ligar na configuração, reiniciar o PC e conferir que o app sobe escondido na bandeja; desligar remove a entrada.
+- [ ] Notificação real no Windows (toast), no Discord (webhook) e no Telegram, pelo botão de teste e por um evento real (queda, precisa de atenção).
+- [ ] Aviso de teste mostra o resultado por canal, sem expor o segredo.
+
+## Dados
+
+- [ ] Exportar: o diálogo "Salvar" abre; o arquivo não tem tokens, senhas nem webhooks.
+- [ ] Importar: o diálogo "Abrir" abre; perfis e contas voltam, e o login precisa ser refeito onde o segredo não vai no arquivo.
+- [ ] Atualização automática (instalado): com uma release nova no GitHub, o app baixa e avisa em até 30 s do boot.
+- [ ] Instalador: SmartScreen "Mais informações → Executar assim mesmo", pasta de instalação escolhível, atalho criado.
