@@ -68,4 +68,70 @@ describe('TwitchPubSub', () => {
     socks[0].onmessage({ data: JSON.stringify({ type: 'MESSAGE', data: { topic: 'video-playback-by-id.9', message: JSON.stringify({ type: 'stream-down', server_time: 1700000000 }) } }) })
     expect(got[0]).toMatchObject({ canalId: '9', tipo: 'stream-down', topico: 'video-playback-by-id', alvo: '9' })
   })
+
+  const msg = (topic: string, message: any) => ({ data: JSON.stringify({ type: 'MESSAGE', data: { topic, message: JSON.stringify(message) } }) })
+
+  it('parar() com espera de reconexão pendente: nenhum socket novo depois', async () => {
+    const { r, socks, ps } = montar(); ps.iniciar(); socks[0].onopen(); socks[0].onclose()
+    ps.parar(); await r.avancar(120000)
+    expect(socks).toHaveLength(1)
+  })
+  it('RECONNECT + onclose juntos geram um único socket novo', async () => {
+    const { r, socks, ps } = montar(); ps.iniciar(); socks[0].onopen()
+    socks[0].onmessage({ data: '{"type":"RECONNECT"}' }); socks[0].onclose()
+    await r.avancar(60000); expect(socks).toHaveLength(2)
+  })
+  it('mais de 50 tópicos: reconexão reinscreve todos', async () => {
+    const { r, socks, ps } = montar(); for (let i = 0; i < 51; i++) ps.inscrever('raid.' + i)
+    ps.iniciar(); socks[0].onopen(); socks[1].onopen()
+    socks[0].onclose(); socks[1].onclose(); await r.avancar(30000)
+    expect(socks).toHaveLength(4); socks[2].onopen(); socks[3].onopen()
+    const ls = (s: SockFalso) => s.enviados.filter((e) => e.type === 'LISTEN').map((e) => e.data.topics[0])
+    expect(ls(socks[2])).toHaveLength(50); expect(ls(socks[3])).toEqual(['raid.50'])
+  })
+  it('mesmo id com timestamp diferente é entregue', () => {
+    const { socks, ps, msgs } = montar(); ps.iniciar(); socks[0].onopen()
+    const mk = (t: string) => msg('community-points-user-v1.42', { type: 'claim-available', data: { timestamp: t, claim: { id: 'C', channel_id: '7' } } })
+    socks[0].onmessage(mk('T1')); socks[0].onmessage(mk('T2'))
+    expect(msgs).toHaveLength(2)
+  })
+  it('parar() e iniciar(): reabre com os tópicos, volta a pingar e a reconectar', async () => {
+    const { r, socks, ps } = montar(); ps.inscrever('raid.7'); ps.iniciar(); socks[0].onopen()
+    ps.parar(); await r.avancar(60000); expect(socks).toHaveLength(1)
+    ps.iniciar(); expect(socks).toHaveLength(2); socks[1].onopen()
+    expect(socks[1].enviados.some((e) => e.type === 'LISTEN' && e.data.topics[0] === 'raid.7')).toBe(true)
+    const antes = socks[1].enviados.filter((e) => e.type === 'PING').length
+    for (let i = 0; i < 4; i++) { socks[1].onmessage({ data: '{"type":"PONG"}' }); await r.avancar(30000) }
+    expect(socks[1].enviados.filter((e) => e.type === 'PING').length).toBeGreaterThan(antes + 1)
+    socks[1].onclose(); await r.avancar(30000); expect(socks).toHaveLength(3)
+  })
+  it('espera de reconexão de antes do parar() não age depois do iniciar()', async () => {
+    const { r, socks, ps } = montar(); ps.iniciar(); socks[0].onopen(); socks[0].onclose()
+    await r.avancar(10000); ps.parar(); ps.iniciar(); expect(socks).toHaveLength(2)
+    await r.avancar(60000); expect(socks).toHaveLength(2)
+  })
+  it('abrir que lança: avisa via aoErro e tenta de novo em 30 s', async () => {
+    const r = new RelogioFalso(); const socks: SockFalso[] = []; const erros: any[] = []; let falhar = false
+    const ps = new TwitchPubSub({ token: () => 'T', relogio: r, aoMensagem: () => {}, aoErro: (m, b) => erros.push([m, b]),
+      abrir: () => { if (falhar) throw new Error('sem ws'); const s = new SockFalso(); socks.push(s); return s as any } })
+    ps.iniciar(); socks[0].onopen(); falhar = true; socks[0].onclose()
+    await r.avancar(30000); expect(erros).toHaveLength(1); expect(erros[0][1]).toBe(false)
+    falhar = false; await r.avancar(30000); expect(socks).toHaveLength(2)
+  })
+  it('tópico inscrito duas vezes antes de abrir gera um LISTEN só', () => {
+    const { socks, ps } = montar(); ps.inscrever('raid.7'); ps.inscrever('raid.7'); ps.iniciar(); socks[0].onopen()
+    expect(socks[0].enviados.filter((e) => e.type === 'LISTEN')).toHaveLength(1)
+  })
+  it('socket antigo para de entregar assim que a reconexão é agendada', async () => {
+    const { r, socks, ps, msgs } = montar(); ps.iniciar(); socks[0].onopen()
+    socks[0].onclose()
+    socks[0].onmessage?.(msg('video-playback-by-id.9', { type: 'stream-down', server_time: 1 }))
+    expect(msgs).toHaveLength(0); await r.avancar(30000)
+  })
+  it('prediction/claim/balance sem channel_id caem no alvo do tópico', () => {
+    const { socks, ps, msgs } = montar(); ps.iniciar(); socks[0].onopen()
+    socks[0].onmessage(msg('predictions-user-v1.5', { type: 'event-created', data: { timestamp: 'A', prediction: { id: 'x' } } }))
+    socks[0].onmessage(msg('community-points-user-v1.5', { type: 'points-earned', data: { timestamp: 'B', balance: { balance: 1 } } }))
+    expect(msgs.map((m) => m.canalId)).toEqual(['5', '5'])
+  })
 })

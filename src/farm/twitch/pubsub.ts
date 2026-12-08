@@ -63,6 +63,7 @@ export class TwitchPubSub {
   private iniciado = false
   private parado = false
   private geracao = 0
+  private ac: AbortController | null = null
   private readonly rnd: () => number
 
   constructor(private d: OpcoesPubSub) {
@@ -85,15 +86,17 @@ export class TwitchPubSub {
     if (this.iniciado) return
     this.iniciado = true; this.parado = false
     const g = ++this.geracao
-    if (this.conns.length === 0) this.conns.push(this.novaConn(0, []))
-    for (const c of this.conns) this.conectar(c)
-    void this.vigia(g)
+    this.ac = new AbortController()
+    this.conns = this.conns.length === 0 ? [this.novaConn(0, [])] : this.conns.map((c, i) => this.novaConn(i, c.topics))
+    for (const c of [...this.conns]) this.conectar(c)
+    void this.vigia(g, this.ac.signal)
   }
 
   parar(): void {
     this.parado = true; this.iniciado = false; this.geracao++
+    this.ac?.abort(); this.ac = null
     for (const c of this.conns) {
-      c.forced = true; c.closed = true
+      c.forced = true; c.closed = true; c.substituida = true
       try { c.sock?.close() } catch { /* já fechado */ }
     }
   }
@@ -104,8 +107,15 @@ export class TwitchPubSub {
   }
 
   private conectar(c: Conn): void {
-    const abrir = this.d.abrir ?? ((url: string) => new WebSocket(url) as unknown as SocketLike)
-    const s = abrir(PUBSUB_URL)
+    let s: SocketLike
+    try {
+      const abrir = this.d.abrir ?? ((url: string) => new WebSocket(url) as unknown as SocketLike)
+      s = abrir(PUBSUB_URL)
+    } catch (e) {
+      this.aoErro?.(`WebSocket #${c.idx}: falha ao abrir: ${String(e)}`, false)
+      this.reconectar(c)
+      return
+    }
     c.sock = s
     s.onopen = () => { if (!c.substituida) this.aoAbrir(c) }
     s.onmessage = (e) => { if (!c.substituida) this.aoReceber(c, String(e.data)) }
@@ -134,7 +144,7 @@ export class TwitchPubSub {
 
   private enviarTopico(c: Conn, topico: string): void {
     if (!c.topics.includes(topico)) c.topics.push(topico)
-    if (!c.opened) c.pending.push(topico)
+    if (!c.opened) { if (!c.pending.includes(topico)) c.pending.push(topico) }
     else this.listen(c, topico)
   }
 
@@ -143,24 +153,24 @@ export class TwitchPubSub {
     this.aoEstado?.('aberto')
     this.ping(c)
     for (const t of c.pending) this.listen(c, t)
-    void this.lacoPing(c)
+    if (this.ac) void this.lacoPing(c, this.ac.signal)
   }
 
   /** Thread do on_open: PING, espera 25-30 s, confere o PONG (minutos inteiros > 5). */
-  private async lacoPing(c: Conn): Promise<void> {
-    while (!c.closed && !this.parado) {
+  private async lacoPing(c: Conn, sinal: AbortSignal): Promise<void> {
+    while (!c.closed && !this.parado && !sinal.aborted) {
       if (c.reconnecting) return
       this.ping(c)
-      await this.d.relogio.esperar(aleatorio(25000, 30000, this.rnd))
-      if (this.parado) return
+      try { await this.d.relogio.esperar(aleatorio(25000, 30000, this.rnd), sinal) } catch { return }
+      if (this.parado || sinal.aborted || c.closed) return
       if (Math.floor((this.d.relogio.agora() - c.lastPong) / 60000) > 5) this.reconectar(c)
     }
   }
 
   /** Vigia externo (TwitchChannelPointsMiner.py): último PING há mais de 10 min reconecta. */
-  private async vigia(g: number): Promise<void> {
+  private async vigia(g: number, sinal: AbortSignal): Promise<void> {
     while (g === this.geracao && !this.parado) {
-      await this.d.relogio.esperar(aleatorio(20000, 60000, this.rnd))
+      try { await this.d.relogio.esperar(aleatorio(20000, 60000, this.rnd), sinal) } catch { return }
       if (g !== this.geracao || this.parado) return
       for (const c of [...this.conns]) {
         if (!c.reconnecting && Math.floor((this.d.relogio.agora() - c.lastPing) / 60000) > 10) this.reconectar(c)
@@ -172,13 +182,14 @@ export class TwitchPubSub {
     if (c.reconnecting) return
     c.closed = true
     c.reconnecting = true
-    if (c.forced || this.parado) return
+    if (c.forced || this.parado || !this.ac) return
+    const sinal = this.ac.signal; const g = this.geracao
+    c.substituida = true
+    try { c.sock?.close() } catch { /* já fechado */ }
     this.aoEstado?.('reconectando')
     void (async () => {
-      await this.d.relogio.esperar(30000)
-      if (this.parado || this.conns[c.idx] !== c) return
-      c.substituida = true
-      try { c.sock?.close() } catch { /* já fechado */ }
+      try { await this.d.relogio.esperar(30000, sinal) } catch { return }
+      if (this.parado || g !== this.geracao || this.conns[c.idx] !== c) return
       const n = this.novaConn(c.idx, c.topics)
       this.conns[c.idx] = n
       this.conectar(n)
@@ -218,10 +229,10 @@ export class TwitchPubSub {
     const dados = 'data' in msg ? msg.data : null
     const timestamp = dados == null ? this.serverTime(msg) : ('timestamp' in dados ? dados.timestamp : this.serverTime(dados))
     const canalId = dados == null ? alvo
-      : 'prediction' in dados ? dados.prediction.channel_id
-      : 'claim' in dados ? dados.claim.channel_id
-      : 'channel_id' in dados ? dados.channel_id
-      : 'balance' in dados ? dados.balance.channel_id
+      : 'prediction' in dados ? (dados.prediction?.channel_id ?? alvo)
+      : 'claim' in dados ? (dados.claim?.channel_id ?? alvo)
+      : 'channel_id' in dados ? (dados.channel_id ?? alvo)
+      : 'balance' in dados ? (dados.balance?.channel_id ?? alvo)
       : alvo
     return { topico, alvo, tipo: msg.type, dados, canalId: String(canalId), timestamp, bruta: msg }
   }

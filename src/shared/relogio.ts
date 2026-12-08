@@ -8,8 +8,9 @@ export const relogioReal: Relogio = {
   esperar: (ms, sinal) =>
     new Promise((ok, falha) => {
       if (sinal?.aborted) return falha(new Error('abortado'))
-      const t = setTimeout(ok, ms)
-      sinal?.addEventListener('abort', () => { clearTimeout(t); falha(new Error('abortado')) }, { once: true })
+      const ao = () => { clearTimeout(t); falha(new Error('abortado')) }
+      const t = setTimeout(() => { sinal?.removeEventListener('abort', ao); ok() }, ms)
+      sinal?.addEventListener('abort', ao, { once: true })
     })
 }
 
@@ -19,8 +20,18 @@ export class RelogioFalso implements Relogio {
   private fila: { quando: number; ok: () => void }[] = []
   constructor(inicio = 1_700_000_000_000) { this.t = inicio }
   agora() { return this.t }
-  esperar(ms: number) {
-    return new Promise<void>((ok) => { this.fila.push({ quando: this.t + ms, ok }) })
+  esperar(ms: number, sinal?: AbortSignal) {
+    return new Promise<void>((ok, falha) => {
+      if (sinal?.aborted) return falha(new Error('abortado'))
+      const e = { quando: this.t + ms, ok: () => { sinal?.removeEventListener('abort', ao); ok() } }
+      const ao = () => {
+        const i = this.fila.indexOf(e)
+        if (i >= 0) this.fila.splice(i, 1)
+        falha(new Error('abortado'))
+      }
+      sinal?.addEventListener('abort', ao, { once: true })
+      this.fila.push(e)
+    })
   }
   async avancar(ms: number) {
     const fim = this.t + ms
