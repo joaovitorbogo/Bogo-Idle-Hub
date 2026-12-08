@@ -1,4 +1,4 @@
-import type { OnBeforeRequestListenerDetails, OnCompletedListenerDetails, Session } from 'electron'
+import type { OnBeforeRequestListenerDetails, OnBeforeSendHeadersListenerDetails, OnCompletedListenerDetails, Session } from 'electron'
 
 /** Casa uma URL com um padrão estilo match pattern: `*` no host não atravessa `/`, no caminho vale qualquer trecho, e
  *  `*://` no começo aceita http e https. O padrão inteiro é ancorado (^…$). */
@@ -29,6 +29,7 @@ function regexDe(padrao: string): RegExp {
 }
 
 interface Assinante<D> { filtro: string[]; cb: (d: D) => void }
+export type AlteraHeaders = (d: OnBeforeSendHeadersListenerDetails) => Record<string, string> | undefined | void
 
 /** Cada session aceita um só listener por evento de webRequest; o hub instala um listener
  *  real por evento (só enquanto houver assinantes) e repassa para todos os que casam. */
@@ -43,6 +44,7 @@ export class WebRequestHub {
 
   private readonly completos = new Set<Assinante<OnCompletedListenerDetails>>()
   private readonly antes = new Set<Assinante<OnBeforeRequestListenerDetails>>()
+  private readonly headers = new Set<{ filtro: string[]; cb: AlteraHeaders }>()
 
   private constructor(private readonly sessao: Session) {}
 
@@ -70,6 +72,30 @@ export class WebRequestHub {
     return () => {
       if (!this.antes.delete(a)) return
       if (this.antes.size === 0) this.sessao.webRequest.onBeforeRequest(null)
+    }
+  }
+
+  /** onBeforeSendHeaders encadeado: cada assinante que casa recebe os headers já alterados pelos anteriores e pode
+   *  devolver novos headers (ou nada, para não mexer). O callback sempre é chamado, mesmo se um assinante lançar. */
+  antesDosHeaders(filtro: string[], cb: AlteraHeaders): () => void {
+    const a = { filtro, cb }
+    this.headers.add(a)
+    if (this.headers.size === 1) {
+      this.sessao.webRequest.onBeforeSendHeaders((d, callback) => {
+        let requestHeaders = d.requestHeaders
+        try {
+          for (const x of [...this.headers]) {
+            try {
+              if (!x.filtro.some((p) => casaPadrao(d.url, p))) continue
+              requestHeaders = x.cb({ ...d, requestHeaders }) ?? requestHeaders
+            } catch (e) { console.error('Erro num assinante do WebRequestHub:', e) }
+          }
+        } finally { callback({ requestHeaders }) }
+      })
+    }
+    return () => {
+      if (!this.headers.delete(a)) return
+      if (this.headers.size === 0) this.sessao.webRequest.onBeforeSendHeaders(null)
     }
   }
 

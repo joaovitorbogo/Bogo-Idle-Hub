@@ -4,6 +4,7 @@
   import { t } from '../lib/i18n'
   import { corEstadoConta, corEstadoStream, duracao, horaLocal, numero } from '../lib/visual'
   import IconeStream from './IconeStream.svelte'
+  import { kickLogin } from '../lib/api'
 
   let { perfil }: { perfil: Profile } = $props()
 
@@ -46,6 +47,10 @@
         <div class="conta">
           <IconeStream plataforma={plat} cor={corEstadoStream[st?.estado ?? 'parado']} titulo={$t('stream.' + (st?.estado ?? 'parado'))} />
           <span class="usuario">{conta.usuario}</span>
+          {#if plat === 'kick' && (st?.estado === 'precisa_atencao' || st?.estado === 'relogar')}
+            <button type="button" class="resolver" title={$t('perfil.resolver_dica')}
+              onclick={(e) => { e.stopPropagation(); void kickLogin(conta.id).catch(() => {}) }}>{$t('perfil.resolver')}</button>
+          {/if}
           {#each st?.canais ?? [] as c (c.slug)}
             <span class="canal" class:vivo={c.aoVivo} title={c.aoVivo ? 'ao vivo' : 'offline'}>
               {c.slug}{c.assistindo ? ' ▶' : ''} <b>{numero(c.saldo)}</b>
@@ -82,6 +87,7 @@
   .contas { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
   .conta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .usuario { font-weight: 600; }
+  .resolver { font-size: 11px; padding: 1px 8px; color: var(--aviso); border-color: var(--aviso); }
   .canal { color: var(--texto2); }
   .canal.vivo { color: var(--texto); }
   .canal b { color: var(--ok); font-variant-numeric: tabular-nums; }

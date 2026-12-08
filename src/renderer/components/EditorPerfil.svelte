@@ -4,7 +4,7 @@
   import { dados, jogos } from '../lib/stores'
   import { onDestroy } from 'svelte'
   import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
-  import { acaoPerfil, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { acaoPerfil, kickLogin, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, twitchLogin, twitchLoginCancelar } from '../lib/api'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
 
@@ -41,7 +41,7 @@
     clearInterval(relogio); parar()
     if (login && rascunho.twitchId) void twitchLoginCancelar(rascunho.twitchId).catch(() => {})
     // Contas criadas nesta sessão e não usadas pelo perfil salvo viram órfãs: remove.
-    for (const cid of criadas) if (!salvo || cid !== rascunho.twitchId) void removerConta(cid).catch(() => {})
+    for (const cid of criadas) if (!salvo || (cid !== rascunho.twitchId && cid !== rascunho.kickId)) void removerConta(cid).catch(() => {})
   })
   let criadas: string[] = []
   let salvo = false
@@ -62,6 +62,21 @@
     if (criando) return
     criando = true
     try { await salvarConta(c); criadas.push(c.id); rascunho.twitchId = c.id } catch (e) { erro = (e as Error).message } finally { criando = false }
+  }
+  // Kick: login normal (2FA/captcha) numa janela com a partition da conta; o main lê o usuário e fecha.
+  let kickAberta = $state(false)
+  const contaKick = $derived($dados?.contas.find((c) => c.id === rascunho.kickId))
+  async function novaContaKick() {
+    const c = { id: crypto.randomUUID(), plataforma: 'kick' as const, usuario: $t('kick.nova_nome'),
+      partition: `persist:kick-${crypto.randomUUID()}`, canais: [], regras: [] }
+    if (criando) return
+    criando = true
+    try { await salvarConta(c); criadas.push(c.id); rascunho.kickId = c.id } catch (e) { erro = (e as Error).message } finally { criando = false }
+  }
+  async function conectarKick() {
+    if (!rascunho.kickId) return
+    erro = ''
+    try { await kickLogin(rascunho.kickId); kickAberta = true } catch (e) { erro = (e as Error).message }
   }
   async function copiar() {
     try { await navigator.clipboard.writeText(login?.userCode ?? ''); copiado = true; setTimeout(() => { copiado = false }, 1500) } catch { /* sem permissão de área de transferência */ }
@@ -110,11 +125,7 @@
             <option value="">{$t('editor.nenhuma')}</option>
             {#each contas(plat) as c (c.id)}<option value={c.id}>{c.usuario}</option>{/each}
           </select>
-          {#if plat === 'twitch'}
-            <button type="button" disabled={criando} onclick={novaContaTwitch}>{$t('editor.nova_conta')}</button>
-          {:else}
-            <button type="button" disabled title={$t('em_breve')}>{$t('editor.nova_conta')}</button>
-          {/if}
+          <button type="button" disabled={criando} onclick={plat === 'twitch' ? novaContaTwitch : novaContaKick}>{$t('editor.nova_conta')}</button>
         </div>
         {#if plat === 'twitch' && rascunho.twitchId}
           <div class="linha2">
@@ -132,6 +143,13 @@
               <span class="mudo">{$t('twitch.restante')} {Math.floor(restante / 60)}:{String(restante % 60).padStart(2, '0')}</span>
             </div>
           {/if}
+        {/if}
+        {#if plat === 'kick' && rascunho.kickId}
+          <div class="linha2">
+            <button type="button" onclick={conectarKick}>{$t('kick.conectar')}</button>
+            {#if contaKick?.userId}<span class="ok">{$t('twitch.conectada')} {contaKick.usuario}</span>{/if}
+          </div>
+          {#if kickAberta && !contaKick?.userId}<span class="mudo">{$t('kick.aguardando')}</span>{/if}
         {/if}
         <div class="linha2">
           <label class="check"><input type="checkbox" bind:checked={rascunho.vinculoConfirmado[plat]} /> {$t('editor.ja_vinculei')}</label>

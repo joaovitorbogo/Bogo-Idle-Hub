@@ -72,3 +72,34 @@ describe('WebRequestHub fan-out', () => {
     erro.mockRestore()
   })
 })
+
+describe('WebRequestHub — onBeforeSendHeaders', () => {
+  function sessao() {
+    const s = { fn: null as null | ((d: any, cb: (r: any) => void) => void), webRequest: { onBeforeSendHeaders(f: never) { s.fn = f } } }
+    return s
+  }
+  it('encadeia as alterações de quem casa e sempre chama o callback', () => {
+    const s = sessao()
+    const hub = WebRequestHub.de(s as never)
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sai1 = hub.antesDosHeaders(['*://kick.com/*'], (d) => ({ ...d.requestHeaders, A: '1' }))
+    hub.antesDosHeaders(['*://kick.com/*'], () => { throw new Error('boom') })
+    hub.antesDosHeaders(['*://kick.com/*'], (d) => ({ ...d.requestHeaders, B: d.requestHeaders.A + '2' }))
+    hub.antesDosHeaders(['*://outro.com/*'], () => ({ C: '3' }))
+    const cb = vi.fn()
+    s.fn!({ url: 'https://kick.com/x', requestHeaders: { X: '0' } }, cb)
+    expect(cb).toHaveBeenCalledWith({ requestHeaders: { X: '0', A: '1', B: '12' } })
+    const cb2 = vi.fn()
+    s.fn!({ url: 'https://nada.com/', requestHeaders: { X: '0' } }, cb2)
+    expect(cb2).toHaveBeenCalledWith({ requestHeaders: { X: '0' } })
+    sai1()
+    expect(s.fn).not.toBeNull()
+    erro.mockRestore()
+  })
+  it('tira o listener quando sai o último', () => {
+    const s = sessao()
+    const sai = WebRequestHub.de(s as never).antesDosHeaders(['*://kick.com/*'], () => undefined)
+    sai()
+    expect(s.fn).toBeNull()
+  })
+})

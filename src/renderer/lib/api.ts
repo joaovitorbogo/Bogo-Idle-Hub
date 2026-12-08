@@ -22,3 +22,4 @@ export const enviarAreaViews = (a: AreaViews): void => hub().send(IPC.areaViews,
 export const ouvir = (canal: string, cb: (v: any) => void): (() => void) => hub().on(canal, cb)
 export const twitchLogin = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLogin, { contaId })
 export const twitchLoginCancelar = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLoginCancelar, { contaId })
+export const kickLogin = (contaId: string): Promise<void> => hub().invoke(IPC.kickLogin, { contaId })

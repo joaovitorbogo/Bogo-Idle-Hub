@@ -16,6 +16,7 @@ import { GameViewManager } from './views/game-view-manager'
 import { Watchdog } from './watchdog/watchdog'
 import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
+import { KickBridge } from './kick/kick-bridge'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
 const SMOKE = process.argv.includes('--smoke')
@@ -113,6 +114,7 @@ function iniciar(): App {
     return {
       id: c.id, plataforma: c.plataforma, usuario: c.usuario, canais: c.canais, regras: c.regras, podeTrocar,
       twitch: c.plataforma === 'twitch' ? vault?.get<{ token: string; deviceId: string; userId: string }>(`twitch:${c.id}`) : undefined,
+      kick: c.plataforma === 'kick' && c.userId ? { userId: c.userId } : undefined,
       molde: vault?.get<MoldeTroca>(`molde:${c.id}`)
     }
   })
@@ -135,8 +137,15 @@ function iniciar(): App {
     void w.loadURL('https://www.twitch.tv/activate')
   }
   const enviarConfig = () => farm.enviar({ t: 'config', contas: montarContas() })
+  // Kick: REST dentro da sessão Chromium da conta; a janela de login/"Resolver" reenvia a config ao fechar
+  // (o farm acorda a conta que estava em relogar/precisa_atencao).
+  const kick = new KickBridge(store)
+  kick.on('fechou', () => enviarConfig())
+  // Respostas da ponte só valem para o processo do farm que pediu (reqId recomeça quando ele reinicia).
+  let geracaoFarm = 0
   // Farm caiu: nada está farmando; limpa o "farmando" velho da UI.
   farm.on('caiu', () => {
+    geracaoFarm++
     for (const id of Object.keys(estadosStream)) {
       estadosStream[id] = { estado: 'parado', canais: estadosStream[id].canais.map((c) => ({ ...c, assistindo: false })) }
     }
@@ -163,11 +172,19 @@ function iniciar(): App {
     } else if (m.t === 'estado') {
       estadosStream[m.contaId] = { estado: m.estado, canais: m.canais }
       enviar(IPC.estadosStream, { ...estadosStream })
+    } else if (m.t === 'kick:requisicao') {
+      const g = geracaoFarm
+      void kick.executar(m.contaId, { method: m.method, url: m.url, headers: m.headers, body: m.body }).then((r) => {
+        if (g !== geracaoFarm) return
+        farm.enviar({ t: 'kick:resposta', reqId: m.reqId, ok: r.ok, status: r.status, corpo: r.corpo, ...(r.erro !== undefined ? { erro: r.erro } : {}) })
+      })
     }
   })
   registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog, estadosStream: () => estadosStream,
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
-    twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) } })
+    twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
+    kickLogin: (contaId) => { kick.abrirLogin(contaId) },
+    contaRemovida: (c) => { if (c.plataforma === 'kick') void kick.descartar(c) } })
 
   log.on('evento', (e) => enviar(IPC.evento, e))
   governor.on('perf', (a) => enviar(IPC.perf, a))

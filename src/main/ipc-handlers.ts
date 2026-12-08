@@ -23,6 +23,10 @@ export interface DepsHandlers {
   /** Login Twitch por device code (inicia/cancela no farm). */
   twitchLogin?: (contaId: string) => void
   twitchLoginCancelar?: (contaId: string) => void
+  /** Abre a janela da partition da conta Kick em kick.com/login (login e "Resolver"). */
+  kickLogin?: (contaId: string) => void
+  /** Conta removida (a Kick apaga a sessão da partition). */
+  contaRemovida?: (c: StreamAccount) => void
 }
 
 const MODOS = new Set(['grade', 'foco', 'painel'])
@@ -59,6 +63,11 @@ export function registrarHandlers(d: DepsHandlers): void {
     if (!ehTexto(contaId)) throw new Error('Id inválido')
     d.twitchLoginCancelar?.(contaId)
   })
+  handle(IPC.kickLogin, ({ contaId }: { contaId: string }) => {
+    const c = d.store.dados.contas.find((x) => x.id === contaId)
+    if (!c || c.plataforma !== 'kick') throw new Error('Conta Kick não encontrada')
+    d.kickLogin?.(contaId)
+  })
 
   handle(IPC.salvarPerfil, (p: Profile) => {
     if (!p || !ehTexto(p.id) || !ehTexto(p.gameId) || !ehTexto(p.partition)) throw new Error('Perfil inválido')
@@ -76,7 +85,9 @@ export function registrarHandlers(d: DepsHandlers): void {
   })
   handle(IPC.removerConta, (id: string) => {
     if (!ehTexto(id)) throw new Error('Id inválido')
+    const c = d.store.dados.contas.find((x) => x.id === id)
     d.store.removerConta(id)
+    if (c) d.contaRemovida?.(c)
   })
   handle(IPC.salvarConfig, (c: Configuracoes) => {
     if (!c || !MODOS.has(c.modo)) throw new Error('Configuração inválida')

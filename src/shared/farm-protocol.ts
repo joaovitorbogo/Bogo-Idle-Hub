@@ -8,6 +8,8 @@ export interface ContaFarm {
   regras: RegraTroca[]
   podeTrocar: boolean // vinculoConfirmado da plataforma em algum perfil que usa a conta
   twitch?: { token: string; deviceId: string; userId: string }
+  /** Kick já logada (userId lido de /api/v1/user). O token fica no main, no cookie da partition. */
+  kick?: { userId: string }
   molde?: MoldeTroca
 }
 
