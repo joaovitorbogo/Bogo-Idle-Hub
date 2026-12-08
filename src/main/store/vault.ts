@@ -24,9 +24,18 @@ export class Vault {
 
   constructor(private readonly arquivo: string, private readonly cifra: Cifra) {}
 
+  /** Se o arquivo existe mas não decifra/parseia (corrompido ou DPAPI de outro perfil do Windows),
+   *  move para `<arquivo>.corrompido` (sobrescrevendo um anterior) e começa com cofre vazio. Nunca lança. */
   carregar(): void {
     if (!existsSync(this.arquivo)) { this.dados = {}; return }
-    this.dados = JSON.parse(this.cifra.decifrar(readFileSync(this.arquivo))) as Record<string, unknown>
+    try {
+      this.dados = JSON.parse(this.cifra.decifrar(readFileSync(this.arquivo))) as Record<string, unknown>
+    } catch {
+      const backup = this.arquivo + '.corrompido'
+      renameSync(this.arquivo, backup)
+      console.warn(`Cofre ilegível (corrompido ou de outro usuário do Windows). Movido para ${backup}; começando vazio.`)
+      this.dados = {}
+    }
   }
 
   get<T>(chave: string): T | undefined {

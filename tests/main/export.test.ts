@@ -26,4 +26,16 @@ describe('exportar/importar', () => {
   it('rejeita arquivo de outro formato', () => {
     expect(() => importar('{"formato":"outro"}', base)).toThrow(/formato/i)
   })
+  it('rejeita versão diferente de 1', () => {
+    const j = JSON.stringify({ formato: 'bogo-idle-hub', versao: 2, perfis: [], contas: [] })
+    expect(() => importar(j, base)).toThrow(/versão/i)
+  })
+  it('rejeita contas que não são lista', () => {
+    const j = JSON.stringify({ formato: 'bogo-idle-hub', versao: 1, perfis: [], contas: 'x' })
+    expect(() => importar(j, base)).toThrow(/formato/i)
+  })
+  it('rejeita perfis que não são lista', () => {
+    const j = JSON.stringify({ formato: 'bogo-idle-hub', versao: 1, perfis: {}, contas: [] })
+    expect(() => importar(j, base)).toThrow(/formato/i)
+  })
 })

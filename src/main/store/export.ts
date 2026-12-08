@@ -13,18 +13,26 @@ export function exportar(d: HubData): string {
   return JSON.stringify({ formato: 'bogo-idle-hub', versao: 1, perfis, contas, config }, null, 2)
 }
 
-/** Importa criando ids e partitions novos; não toca no cofre. Mantém a config atual. */
+/** Importa perfis e contas do arquivo: os itens importados são ACRESCENTADOS aos existentes
+ *  (importar duas vezes duplica). A config atual é mantida — a do arquivo é só informativa.
+ *  Cria ids e partitions novos; não toca no cofre. */
 export function importar(json: string, atual: HubData): HubData {
-  let bruto: { formato?: string; perfis?: PerfilExp[]; contas?: ContaExp[] }
+  let bruto: { formato?: unknown; versao?: unknown; perfis?: unknown; contas?: unknown }
   try { bruto = JSON.parse(json) } catch { throw new Error('Arquivo inválido: formato não reconhecido (JSON quebrado).') }
   if (bruto?.formato !== 'bogo-idle-hub') throw new Error('Arquivo inválido: formato diferente de bogo-idle-hub.')
+  if (bruto.versao !== 1) throw new Error('Arquivo inválido: versão não suportada (esperada 1).')
+  if (!Array.isArray(bruto.perfis) || !Array.isArray(bruto.contas)) {
+    throw new Error('Arquivo inválido: formato incorreto, perfis e contas devem ser listas.')
+  }
+  const perfisIn = bruto.perfis as PerfilExp[]
+  const contasIn = bruto.contas as ContaExp[]
 
   const mapa = new Map<string, string>()
-  const contas: StreamAccount[] = (bruto.contas ?? []).map((c) => {
+  const contas: StreamAccount[] = contasIn.map((c) => {
     const id = randomUUID(); mapa.set(c.id, id)
     return { ...c, id, partition: `persist:${c.plataforma}-${randomUUID()}` }
   })
-  const perfis: Profile[] = (bruto.perfis ?? []).map((p) => {
+  const perfis: Profile[] = perfisIn.map((p) => {
     const novo: Profile = {
       ...p, id: randomUUID(), partition: `persist:game-${randomUUID()}`,
       vinculoConfirmado: { twitch: false, kick: false }

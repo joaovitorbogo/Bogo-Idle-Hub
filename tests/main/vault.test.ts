@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Vault, type Cifra } from '../../src/main/store/vault'
@@ -30,5 +30,25 @@ describe('Vault', () => {
   })
   it('arquivo inexistente = cofre vazio', () => {
     const v = new Vault(arq, cifraFalsa); v.carregar(); expect(v.chaves()).toEqual([])
+  })
+  it('arquivo corrompido vira .corrompido e começa vazio', () => {
+    writeFileSync(arq, Buffer.from([1, 2, 3, 255, 0, 7]))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const v = new Vault(arq, cifraFalsa)
+    expect(() => v.carregar()).not.toThrow()
+    expect(v.chaves()).toEqual([])
+    expect(existsSync(arq + '.corrompido')).toBe(true)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+  it('falha de decifragem (ex.: DPAPI) vira .corrompido e começa vazio', () => {
+    writeFileSync(arq, Buffer.from('qualquer coisa'))
+    const cifraQuebrada: Cifra = { cifrar: cifraFalsa.cifrar, decifrar: () => { throw new Error('DPAPI') } }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const v = new Vault(arq, cifraQuebrada)
+    expect(() => v.carregar()).not.toThrow()
+    expect(v.chaves()).toEqual([])
+    expect(existsSync(arq + '.corrompido')).toBe(true)
+    warn.mockRestore()
   })
 })
