@@ -37,6 +37,7 @@ import { dadosParaPainel, montarCanais, migrarSegredosNotificacao } from './noti
 import { relogioReal } from '../shared/relogio'
 import { fpsMaximoValido } from '../shared/fps'
 import { gpuLigadaNoArquivo } from './gpu'
+import { bloquearPasskeys } from './sem-passkey'
 import type { ResultadoTeste } from '../shared/ipc'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
@@ -76,6 +77,8 @@ if (BENCH && ARG_BENCH_DADOS) app.setPath('userData', ARG_BENCH_DADOS)
 if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || ARG_SCREENSHOT || DEMO || (BENCH && !ARG_BENCH_DADOS)) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 // Aceleração de GPU desligada por padrão (ver gpu.ts): tem de ser decidida antes do app ficar pronto.
 if (!gpuLigadaNoArquivo(arqPerfis())) app.disableHardwareAcceleration()
+// Toda sessão (jogo, popups de login, Twitch, Kick) sem o diálogo de passkey do Windows (ver sem-passkey.ts).
+app.on('session-created', bloquearPasskeys)
 // Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
 // imprime e sai 1.
 if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH || ARG_SCREENSHOT) {
