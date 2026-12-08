@@ -91,4 +91,14 @@ describe('ModoAprender', () => {
     const { ses, w } = falsos()
     expect(() => new ModoAprender({ sessao: () => ses as any, janela: () => w as any }).iniciar(conta, { canal: '../x', rewardId: 'R1', cost: 5 }, () => {})).toThrow()
   })
+  it('cancelar(contaId) fecha a janela aberta e não captura mais nada (conta removida)', async () => {
+    const { ses, w, ouvintes } = falsos()
+    const aoMolde = vi.fn(); const aoFim = vi.fn()
+    const m = new ModoAprender({ sessao: () => ses as any, janela: () => w as any })
+    m.iniciar(conta, { canal: 'pokeidle', rewardId: 'R1', cost: 5 }, aoMolde, aoFim)
+    m.cancelar('c1')
+    expect(w.close).toHaveBeenCalled()
+    expect(aoFim).toHaveBeenCalledWith(false)
+    m.cancelar('inexistente') // sem janela: não faz nada
+  })
 })

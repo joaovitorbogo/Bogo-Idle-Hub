@@ -127,6 +127,9 @@ export class ModoAprender {
     this.janela = opts.janela ?? janelaPadrao
   }
 
+  /** Fecha a janela do aprender da conta (se houver), p.ex. quando a conta é removida. */
+  cancelar(contaId: string): void { this.abertas.get(contaId)?.() }
+
   /** Abre a janela da plataforma na partition da conta e espera a troca manual. Devolve a função que cancela.
    *  `aoFim(capturou)` roda quando a janela fecha (capturou ou o usuário fechou). */
   iniciar(conta: StreamAccount, alvo: AlvoAprender, aoMolde: (m: MoldeTroca) => void, aoFim?: (capturou: boolean) => void): () => void {

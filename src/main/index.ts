@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, WebContentsView, dialog } from 'electron'
+import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, session } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -19,6 +19,7 @@ import { registrarHandlers } from './ipc-handlers'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
+import { limparConta } from './limpeza-conta'
 import { ExtensionHost } from './extensions/extension-host'
 import { prepararSmokeExt, smokeExt } from './smoke-ext'
 import { prepararSmokeModulos, smokeModulos, urlVotoSmoke } from './smoke-modulos'
@@ -345,11 +346,18 @@ function iniciar(): App {
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
     twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
     kickLogin: (contaId) => { kick.abrirLogin(contaId) },
-    contaRemovida: (c) => {
-      if (c.plataforma === 'kick') void kick.descartar(c)
-      paginaTwitch.fechar(c.id)
-      if (vault?.get(`molde:${c.id}`) !== undefined) vault.apagar(`molde:${c.id}`)
-    },
+    contaRemovida: (c) => limparConta(c, {
+      apagarSegredo: (k) => { if (vault?.get(k) !== undefined) vault.apagar(k) },
+      fecharAtivacao, cancelarLogin: (id) => farm.enviar({ t: 'twitch:login:cancelar', contaId: id }),
+      cancelarAprender: (id) => aprender.cancelar(id), fecharPaginaTwitch: (id) => paginaTwitch.fechar(id),
+      descartarKick: (x) => { void kick.descartar(x) },
+      limparSessao: (p) => { void session.fromPartition(p).clearStorageData().catch(() => {}) },
+      esquecerEstado: (id) => {
+        delete estadosStream[id]
+        enviar(IPC.estadosStream, { ...estadosStream })
+        atualizarTooltip()
+      }
+    }),
     recompensas: (contaId, canal) => esperarFarm<Recompensa[]>(pedidosRecompensas, `${contaId}|${canal}`, 30_000, [],
       () => farm.enviar({ t: 'recompensas:listar', contaId, canal })),
     diagnostico: (p) => esperarFarm(pedidosDiagnostico, p.contaId, 120_000, { ok: false, detalhe: 'O farm não respondeu em 2 min.' },
@@ -357,6 +365,7 @@ function iniciar(): App {
     aprender: (c, p) => {
       if (!vault) throw new Error('Cofre indisponível: o molde não teria onde ficar')
       aprender.iniciar(c, { canal: p.canal, rewardId: p.rewardId, cost: p.custo, title: p.titulo }, (molde) => {
+        if (!store.dados.contas.some((x) => x.id === c.id)) return // conta removida durante o aprender: nada de molde órfão
         vault.set(`molde:${c.id}`, molde)
         enviarConfig()
         log.registrar({ tipo: 'info', texto: `Troca aprendida para ${c.usuario}${exigeIntegridade(molde) ? ' (com Client-Integrity: a troca roda numa página oculta da Twitch)' : ''}`, contaId: c.id })
