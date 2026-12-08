@@ -54,4 +54,18 @@ describe('FarmHost', () => {
     const cfgs = procs[1].enviados.filter((m) => m.t === 'config')
     expect(cfgs).toEqual([{ t: 'config', contas: [{ id: '2' }] }])
   })
+  it('pausa sobrevive ao reinício do farm e retomar limpa', async () => {
+    const r = new RelogioFalso(); const procs: Falso[] = []
+    const host = new FarmHost('x', { fork: () => { const p = new Falso(); procs.push(p); return p as any }, relogio: r })
+    host.iniciar(); procs[0].emit('message', { t: 'pronto' })
+    host.enviar({ t: 'pausar', pausado: true })
+    expect(procs[0].enviados).toContainEqual({ t: 'pausar', pausado: true })
+    procs[0].emit('exit', 1)
+    await r.avancar(1000)
+    procs[1].emit('message', { t: 'pronto' })
+    expect(procs[1].enviados).toContainEqual({ t: 'pausar', pausado: true })
+    host.enviar({ t: 'pausar', pausado: false })
+    host.parar(); host.iniciar(); procs[2].emit('message', { t: 'pronto' })
+    expect(procs[2].enviados).not.toContainEqual({ t: 'pausar', pausado: true })
+  })
 })

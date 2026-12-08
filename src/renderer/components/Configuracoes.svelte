@@ -2,20 +2,27 @@
   import type { Configuracoes } from '../../shared/types'
   import { get } from 'svelte/store'
   import { dados } from '../lib/stores'
-  import { salvarConfig } from '../lib/api'
+  import { exportarDados, importarDados, salvarConfig } from '../lib/api'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import Diagnostico from './Diagnostico.svelte'
   import Extensoes from './Extensoes.svelte'
+  import Notificacoes from './Notificacoes.svelte'
 
   let { onfechar }: { onfechar: () => void } = $props()
 
   const cfg: Configuracoes = $state(structuredClone($state.snapshot($dados!.config)))
+  // Campos opcionais nascem vazios para o bind funcionar; gravar() normaliza (vazio vira ausente).
+  cfg.notificacoes.discordWebhook ??= ''
+  cfg.notificacoes.telegram ??= { botToken: '', chatId: '' }
   // Cada mudança é gravada na hora, aplicada sobre a config MAIS RECENTE da store (modo/foco podem ter mudado
   // enquanto o modal estava aberto); só os campos editados aqui entram.
   function gravar() {
     const q = Math.max(1, Math.round(Number(cfg.notificacoes.quedasPorHora)) || 1)
     cfg.notificacoes.quedasPorHora = q
+    const n = $state.snapshot(cfg.notificacoes)
+    const webhook = n.discordWebhook?.trim()
+    const token = n.telegram?.botToken.trim(); const chat = n.telegram?.chatId.trim()
     const atual = get(dados)?.config
     if (!atual) return
     const novo: Configuracoes = {
@@ -23,11 +30,24 @@
       idioma: cfg.idioma,
       iniciarComWindows: cfg.iniciarComWindows,
       fecharParaBandeja: cfg.fecharParaBandeja,
-      notificacoes: { ...atual.notificacoes, windows: cfg.notificacoes.windows, som: cfg.notificacoes.som, quedasPorHora: q }
+      notificacoes: {
+        ...atual.notificacoes, windows: n.windows, som: n.som, quedasPorHora: q, tipos: n.tipos,
+        discordWebhook: webhook || undefined, telegram: token && chat ? { botToken: token, chatId: chat } : undefined
+      }
     }
     void salvarConfig(novo).catch((e) => console.error(e))
   }
   const soon = () => $t('em_breve')
+  let msgDados = $state(''); let erroDados = $state(false)
+  async function mover(acao: 'exportar' | 'importar') {
+    msgDados = ''; erroDados = false
+    try {
+      const r = await (acao === 'exportar' ? exportarDados() : importarDados())
+      if (r.cancelou) return
+      if (!r.ok) { erroDados = true; msgDados = `${$t(acao === 'exportar' ? 'cfg.exportar_erro' : 'cfg.importar_erro')}: ${r.erro ?? ''}`; return }
+      msgDados = acao === 'exportar' ? $t('cfg.exportado') : $t('cfg.importado', { perfis: r.perfis ?? 0, contas: r.contas ?? 0 })
+    } catch (e) { erroDados = true; msgDados = (e as Error).message }
+  }
 </script>
 
 <Modal titulo={$t('cfg.titulo')} {onfechar} largura={560}>
@@ -38,14 +58,7 @@
     <label class="check"><input type="checkbox" bind:checked={cfg.iniciarComWindows} onchange={gravar} /> {$t('cfg.iniciar')}</label>
     <label class="check"><input type="checkbox" bind:checked={cfg.fecharParaBandeja} onchange={gravar} /> {$t('cfg.bandeja')}</label>
 
-    <fieldset>
-      <legend>{$t('cfg.notif')}</legend>
-      <label class="check"><input type="checkbox" bind:checked={cfg.notificacoes.windows} onchange={gravar} /> {$t('cfg.notif_windows')}</label>
-      <label class="check"><input type="checkbox" bind:checked={cfg.notificacoes.som} onchange={gravar} /> {$t('cfg.notif_som')}</label>
-      <label>{$t('cfg.quedas')}
-        <input type="number" min="1" max="20" bind:value={cfg.notificacoes.quedasPorHora} onchange={gravar} />
-      </label>
-    </fieldset>
+    <Notificacoes {cfg} {gravar} />
 
     <fieldset>
       <legend>{$t('cfg.contas')}</legend>
@@ -65,9 +78,10 @@
     <fieldset>
       <legend>{$t('cfg.dados')}</legend>
       <div class="botoes">
-        <button disabled title={soon()}>{$t('cfg.exportar')}</button>
-        <button disabled title={soon()}>{$t('cfg.importar')}</button>
+        <button onclick={() => mover('exportar')}>{$t('cfg.exportar')}</button>
+        <button onclick={() => mover('importar')}>{$t('cfg.importar')}</button>
       </div>
+      {#if msgDados}<p class="msg" class:erro={erroDados}>{msgDados}</p>{/if}
     </fieldset>
     <footer><button class="primario" onclick={onfechar}>{$t('cfg.fechar')}</button></footer>
   </div>
@@ -81,5 +95,7 @@
   legend { font-size: 12px; color: var(--texto2); padding: 0 4px; }
   .botoes { display: flex; gap: 8px; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .msg { margin: 0; font-size: 12px; color: var(--texto2); }
+  .msg.erro { color: #ff6b6b; }
   footer { display: flex; justify-content: flex-end; }
 </style>

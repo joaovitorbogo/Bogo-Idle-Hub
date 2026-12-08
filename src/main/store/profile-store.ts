@@ -59,6 +59,11 @@ export class ProfileStore extends EventEmitter {
     this.gravar()
   }
 
+  /** Importação: troca perfis e contas de uma vez (uma gravação, um 'mudou'). */
+  substituirPerfisEContas(perfis: Profile[], contas: StreamAccount[]): void {
+    this.d.perfis = perfis; this.d.contas = contas; this.gravar()
+  }
+
   salvarConfig(c: Configuracoes): void { this.d.config = c; this.gravar() }
 
   salvarExtensoes(e: ExtensaoInfo[]): void { this.d.extensoes = e; this.gravar() }

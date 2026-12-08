@@ -10,6 +10,7 @@ import { ContaKick } from './kick/kick-account'
 import { KickApi } from './kick/kick-api'
 import { PontesKick } from './kick/kick-ponte'
 import { Redeemer } from './redeem/redeemer'
+import { ControlePausa } from './pausa'
 
 const emitir = (m: FarmParaMain) => process.parentPort.postMessage(m)
 let contas: ContaFarm[] = []
@@ -19,6 +20,8 @@ const kick = new Map<string, { conta: ContaKick; chave: string }>()
 const pontes = new PontesKick(emitir, relogioReal)
 /** Um Redeemer por conta rodando; morre junto com a conta. `molde`: JSON do molde atual (para notar molde novo). */
 const redeemers = new Map<string, { red: Redeemer; molde: string }>()
+
+const pausa = new ControlePausa<ContaFarm>()
 
 const cfg = (id: string) => contas.find((c) => c.id === id)
 const chaveMolde = (c: ContaFarm) => (c.molde ? JSON.stringify(c.molde) : '')
@@ -195,11 +198,24 @@ async function loginTwitch(contaId: string): Promise<void> {
   }
 }
 
+/** Aplica a lista de contas: o que sumiu dela (conta removida ou farm pausado) para, junto com o Redeemer. */
+function aplicarContas(lista: ContaFarm[]): void {
+  contas = lista
+  sincronizarTwitch()
+  sincronizarKick()
+}
+
 function rotear(m: MainParaFarm): void {
   if (m.t === 'config') {
-    contas = m.contas
-    sincronizarTwitch()
-    sincronizarKick()
+    const lista = pausa.config(m.contas)
+    if (lista) aplicarContas(lista) // pausado: fica guardada e entra na retomada
+  } else if (m.t === 'pausar') {
+    const antes = [...twitch.keys(), ...kick.keys()]
+    const lista = pausa.pausar(m.pausado)
+    if (!lista) return
+    aplicarContas(lista)
+    // Contas paradas pela pausa aparecem como paradas na UI (a retomada reemite o estado real ao reconectar).
+    if (m.pausado) for (const id of antes) emitir({ t: 'estado', contaId: id, estado: 'parado', canais: [] })
   } else if (m.t === 'kick:resposta' || m.t === 'twitch:pagina:resposta') {
     pontes.resposta(m)
   } else if (m.t === 'diagnostico:trocar') {

@@ -1,5 +1,5 @@
 // Funções tipadas finas sobre window.hub.
-import { IPC, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoDiagnostico } from '../../shared/ipc'
+import { IPC, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 
@@ -32,3 +32,8 @@ export const removerExtensao = (id: string): Promise<void> => hub().invoke(IPC.e
 export const acoesExtensao = (perfilId: string): Promise<AcaoExtensao[]> => hub().invoke(IPC.extAcoes, perfilId)
 export const abrirPopupExtensao = (p: PedidoPopup): Promise<void> => hub().invoke(IPC.extPopup, p)
 export const apagarMolde = (contaId: string): Promise<InfoMolde> => hub().invoke(IPC.molde, { contaId, acao: 'apagar' })
+export const gravarLoginJogo = (perfilId: string, email?: string, senha?: string): Promise<void> => hub().invoke(IPC.cofreLogin, { perfilId, email, senha })
+export const temLoginJogo = (perfilId: string): Promise<boolean> => hub().invoke(IPC.cofreTem, perfilId)
+export const exportarDados = (): Promise<ResultadoArquivo> => hub().invoke(IPC.exportar)
+export const importarDados = (): Promise<ResultadoArquivo> => hub().invoke(IPC.importar)
+export const testarNotificacao = (): Promise<ResultadoTeste[]> => hub().invoke(IPC.testarNotificacao)

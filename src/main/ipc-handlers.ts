@@ -1,10 +1,12 @@
+import { readFileSync, writeFileSync } from 'node:fs'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
+import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
 import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
 import type { ExtensionHost } from './extensions/extension-host'
 import type { ProfileStore } from './store/profile-store'
 import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
+import { exportar, importar } from './store/export'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
 import type { Watchdog } from './watchdog/watchdog'
@@ -40,7 +42,11 @@ export interface DepsHandlers {
   ext?: ExtensionHost
   /** Seletor nativo: pasta com manifest.json, ou arquivo .zip. undefined = cancelou. */
   escolherExtensao?: (zip: boolean) => Promise<string | undefined>
-  /** Aviso do Windows para um report 'alerta' de extensão. */
+  /** Seletor "Salvar como"/"Abrir" do exportar/importar. undefined = cancelou. */
+  escolherArquivo?: (modo: 'salvar' | 'abrir') => Promise<string | undefined>
+  /** Aviso de teste em cada canal de notificação ligado. */
+  testarNotificacao?: () => Promise<ResultadoTeste[]>
+  /** Aviso (canais de notificação) para um report 'alerta' de extensão. */
   avisar?: (texto: string, perfilId: string) => void
 }
 
@@ -218,6 +224,41 @@ export function registrarHandlers(d: DepsHandlers): void {
     d.log.registrar({ tipo: 'ext', perfilId, texto, ...(valor !== undefined ? { valor } : {}) })
     if (r.tipo === 'alerta' && d.store.dados.config.notificacoes.tipos.ext) d.avisar?.(texto, perfilId)
   })
+
+  handle(IPC.cofreLogin, (p: PedidoCofreLogin) => {
+    if (!p || !ehTexto(p.perfilId) || !d.store.dados.perfis.some((x) => x.id === p.perfilId)) throw new Error('Perfil não encontrado')
+    if (!d.vault) throw new Error('Cofre indisponível: o login não teria onde ficar')
+    const chave = `game:${p.perfilId}`
+    if (typeof p.senha === 'string' && p.senha !== '') {
+      if (typeof p.email !== 'string' || p.email.trim() === '') throw new Error('Informe o e-mail')
+      d.vault.set(chave, { email: p.email.trim(), senha: p.senha })
+    } else if (d.vault.get(chave) !== undefined) d.vault.apagar(chave)
+  })
+  handle(IPC.cofreTem, (perfilId: string) => ehTexto(perfilId) && d.vault?.get(`game:${perfilId}`) !== undefined)
+
+  handle(IPC.exportar, async (): Promise<ResultadoArquivo> => {
+    const arq = await d.escolherArquivo?.('salvar')
+    if (!arq) return { ok: false, cancelou: true }
+    try { writeFileSync(arq, exportar(d.store.dados), 'utf8'); return { ok: true } } catch (e) { return { ok: false, erro: (e as Error).message } }
+  })
+  handle(IPC.importar, async (): Promise<ResultadoArquivo> => {
+    const arq = await d.escolherArquivo?.('abrir')
+    if (!arq) return { ok: false, cancelou: true }
+    try {
+      const atual = d.store.dados
+      const novo = importar(readFileSync(arq, 'utf8'), atual)
+      const jogos = new Set(d.catalogo.map((g) => g.id))
+      const instaladas = new Set(atual.extensoes.map((x) => x.id))
+      const perfisNovos = novo.perfis.slice(atual.perfis.length)
+        .filter((p) => jogos.has(p.gameId)) // jogo que não existe aqui não vira view quebrada
+        .map((p) => ({ ...p, extensoes: (p.extensoes ?? []).filter((x) => instaladas.has(x)) }))
+      const contasNovas = novo.contas.slice(atual.contas.length)
+      // Um 'mudou' só: o painel recebe os dados e o GameViewManager cria as views dos perfis ligados.
+      d.store.substituirPerfisEContas([...atual.perfis, ...perfisNovos], [...atual.contas, ...contasNovas])
+      return { ok: true, perfis: perfisNovos.length, contas: contasNovas.length }
+    } catch (e) { return { ok: false, erro: (e as Error).message } }
+  })
+  handle(IPC.testarNotificacao, () => d.testarNotificacao?.() ?? [])
 
   handle(IPC.recentes, (filtro?: FiltroRecentes) => d.log.recentes(filtro ?? {}))
   handle(IPC.resumo, () => d.log.resumoDoDia())

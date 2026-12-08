@@ -83,7 +83,16 @@ const ptBR: Dic = {
   'tipo.conectada': 'Conectada', 'tipo.caiu': 'Caiu', 'tipo.recarregou': 'Recarregou', 'tipo.voltou': 'Voltou',
   'tipo.precisa_atencao': 'Precisa de atenção', 'tipo.pontos': 'Pontos', 'tipo.bonus': 'Bônus', 'tipo.raid': 'Raid',
   'tipo.troca_ok': 'Troca feita', 'tipo.troca_falhou': 'Troca falhou', 'tipo.troca_pulada': 'Troca pulada',
-  'tipo.relogar': 'Relogar', 'tipo.ext': 'Extensão', 'tipo.info': 'Info', 'tipo.erro': 'Erro'
+  'tipo.relogar': 'Relogar', 'tipo.ext': 'Extensão', 'tipo.info': 'Info', 'tipo.erro': 'Erro',
+  'notif.tipos': 'Avisar quando acontecer', 'notif.discord': 'Webhook do Discord (opcional)',
+  'notif.telegram_token': 'Token do bot do Telegram (opcional)', 'notif.telegram_chat': 'Chat ID do Telegram',
+  'notif.testar': 'Enviar aviso de teste', 'notif.testando': 'Enviando…', 'notif.nenhum_canal': 'Nenhum canal ligado.',
+  'notif.ok': 'enviado', 'notif.falhou': 'falhou',
+  'notif.segredo': 'O webhook e o token ficam só neste computador e não entram no arquivo exportado.',
+  'cfg.exportado': 'Exportado. O arquivo não leva senhas nem tokens.', 'cfg.importado': 'Importado: {perfis} perfil(is) e {contas} conta(s) acrescentados. Entre de novo nas contas de streaming.',
+  'cfg.importar_erro': 'Não foi possível importar', 'cfg.exportar_erro': 'Não foi possível exportar',
+  'editor.relogin_tem': 'Login salvo no cofre. Preencha de novo só para trocar.',
+  'editor.relogin_senha_ph': 'Senha (fica só no cofre cifrado)', 'editor.relogin_titulo': 'Login do jogo (cofre)', 'editor.relogin_remover': 'Remover login salvo', 'editor.relogin_aviso': 'Preencha e-mail e senha para salvar no cofre.'
 }
 
 const en: Dic = {
@@ -162,7 +171,16 @@ const en: Dic = {
   'tipo.conectada': 'Connected', 'tipo.caiu': 'Dropped', 'tipo.recarregou': 'Reloaded', 'tipo.voltou': 'Recovered',
   'tipo.precisa_atencao': 'Needs attention', 'tipo.pontos': 'Points', 'tipo.bonus': 'Bonus', 'tipo.raid': 'Raid',
   'tipo.troca_ok': 'Redeemed', 'tipo.troca_falhou': 'Redeem failed', 'tipo.troca_pulada': 'Redeem skipped',
-  'tipo.relogar': 'Relogin', 'tipo.ext': 'Extension', 'tipo.erro': 'Error'
+  'tipo.relogar': 'Relogin', 'tipo.ext': 'Extension', 'tipo.info': 'Info', 'tipo.erro': 'Error',
+  'notif.tipos': 'Alert me when', 'notif.discord': 'Discord webhook (optional)',
+  'notif.telegram_token': 'Telegram bot token (optional)', 'notif.telegram_chat': 'Telegram chat ID',
+  'notif.testar': 'Send a test alert', 'notif.testando': 'Sending…', 'notif.nenhum_canal': 'No channel is on.',
+  'notif.ok': 'sent', 'notif.falhou': 'failed',
+  'notif.segredo': 'The webhook and token stay on this computer only and are left out of the exported file.',
+  'cfg.exportado': 'Exported. The file has no passwords or tokens.', 'cfg.importado': 'Imported: {perfis} profile(s) and {contas} account(s) added. Sign in to the streaming accounts again.',
+  'cfg.importar_erro': 'Could not import', 'cfg.exportar_erro': 'Could not export',
+  'editor.relogin_tem': 'Login saved in the vault. Fill in again only to replace it.',
+  'editor.relogin_senha_ph': 'Password (stored only in the encrypted vault)', 'editor.relogin_titulo': 'Game login (vault)', 'editor.relogin_remover': 'Remove saved login', 'editor.relogin_aviso': 'Fill in e-mail and password to save to the vault.'
 }
 
 const dicionarios: Record<Idioma, Dic> = { 'pt-BR': ptBR, en }

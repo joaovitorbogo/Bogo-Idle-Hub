@@ -31,7 +31,11 @@ export const IPC = {
   extRemover: 'hub:extRemover',    // invoke id: descarrega, apaga e desliga dos perfis
   extAcoes: 'hub:extAcoes',        // invoke perfilId → AcaoExtensao[] (botões da BarraConta)
   extPopup: 'hub:extPopup',        // invoke PedidoPopup: abre o popup da extensão ancorado no botão
-  // Tasks seguintes acrescentam: twitchLogin, kickLogin, recompensas, diagnostico, extensoes, exportar, importar, cofreLogin
+  cofreLogin: 'hub:cofreLogin',    // invoke {perfilId, email?, senha?}: grava (ou apaga, sem senha) o login do jogo no cofre
+  cofreTem: 'hub:cofreTem',        // invoke perfilId → boolean (só se há login salvo; nunca devolve o segredo)
+  exportar: 'hub:exportar',        // invoke → ResultadoArquivo: seletor "Salvar como" e grava o JSON sem segredos
+  importar: 'hub:importar',        // invoke → ResultadoArquivo: seletor "Abrir", acrescenta perfis/contas e recarrega as views
+  testarNotificacao: 'hub:testarNotificacao', // invoke → ResultadoTeste[]: manda um aviso de teste a cada canal ligado
 } as const
 
 /** Botão de extensão na BarraConta (manifest "action"); ícone como data: URL. */
@@ -42,6 +46,11 @@ export interface PedidoPopup { perfilId: string; extId: string; ancora: Ret }
 /** Canal do window.idleHub.report (preload do jogo → main); fora do prefixo "hub:" de propósito. */
 export const CANAL_REPORT = 'idleHub:report'
 export interface ReportExtensao { tipo: 'info' | 'conquista' | 'alerta'; texto: string; valor?: number }
+
+export interface PedidoCofreLogin { perfilId: string; email?: string; senha?: string }
+/** cancelou: o usuário fechou o seletor. perfis/contas: quantos itens entraram (importar). */
+export interface ResultadoArquivo { ok: boolean; cancelou?: boolean; erro?: string; perfis?: number; contas?: number }
+export interface ResultadoTeste { canal: 'windows' | 'discord' | 'telegram'; ok: boolean; erro?: string }
 
 export interface PedidoRecompensas { contaId: string; canal: string }
 export interface PedidoDiagnostico { contaId: string; canal: string; rewardId: string }

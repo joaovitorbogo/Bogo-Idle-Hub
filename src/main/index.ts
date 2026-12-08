@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, Notification, WebContentsView, dialog } from 'electron'
+import { app, BaseWindow, BrowserWindow, WebContentsView, dialog } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -21,6 +21,11 @@ import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
 import { ExtensionHost } from './extensions/extension-host'
 import { prepararSmokeExt, smokeExt } from './smoke-ext'
+import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
+import { FiltroNotificacao } from './notify/regras'
+import { Notifier, canalDiscord, canalTelegram, canalWindows, type Canal } from './notify/notifier'
+import { relogioReal } from '../shared/relogio'
+import type { ResultadoTeste } from '../shared/ipc'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
 const SMOKE = process.argv.includes('--smoke')
@@ -28,6 +33,8 @@ const SMOKE_TIMEOUT_MS = 20_000
 const SMOKE_EXT = process.argv.includes('--smoke-ext')
 const SMOKE_EXT_TIMEOUT_MS = 90_000
 const DEMO = process.argv.includes('--demo')
+/** Iniciado pelo Windows no login: a janela começa escondida (só a bandeja). */
+const MINIMIZADO = process.argv.includes('--minimizado')
 const ARG_SCREENSHOT = process.argv.find((a) => a.startsWith('--screenshot='))?.slice('--screenshot='.length)
 const ARG_MODO = process.argv.find((a) => a.startsWith('--modo='))?.slice('--modo='.length)
 const SCREENSHOT_ESPERA_MS = 5000
@@ -43,7 +50,7 @@ if (SMOKE || SMOKE_EXT) {
   const rotulo = SMOKE ? 'SMOKE FALHOU' : 'EXT FALHOU'
   const morrer = (tipo: string) => (e: unknown) => {
     console.error(`${rotulo}: ${tipo}: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
-    app.exit(1)
+    sairJa(1)
   }
   process.on('uncaughtException', morrer('exceção não tratada'))
   process.on('unhandledRejection', morrer('promessa rejeitada sem tratamento'))
@@ -51,6 +58,21 @@ if (SMOKE || SMOKE_EXT) {
 
 let janela: BaseWindow | null = null
 let limiteSmoke: ReturnType<typeof setTimeout> | undefined
+/** true a partir do app.quit(): aí fechar a janela é para valer (senão vai para a bandeja). */
+let saindo = false
+let bandejaAtual: BandejaHub | null = null
+/** app.exit não emite before-quit/closed: destrói a bandeja antes, para o ícone não ficar órfão na área de notificação. */
+function sairJa(codigo: number): void {
+  if (bandejaAtual && !bandejaAtual.isDestroyed()) bandejaAtual.destroy()
+  app.exit(codigo)
+}
+app.on('before-quit', () => { saindo = true })
+
+/** Registra/remove a app no início do Windows. Só instalada: em dev o executável seria o electron.exe puro. */
+function aplicarAutostart(ligado: boolean): void {
+  if (!app.isPackaged) return
+  try { app.setLoginItemSettings({ openAtLogin: ligado, args: ['--minimizado'] }) } catch (e) { console.warn('Não foi possível ajustar o início com o Windows:', (e as Error).message) }
+}
 
 interface App {
   janela: BaseWindow
@@ -64,6 +86,7 @@ interface App {
   governor: PerfGovernor
   farm: FarmHost
   farmPronto: Promise<void>
+  bandeja: BandejaHub
 }
 
 function iniciar(): App {
@@ -96,7 +119,7 @@ function iniciar(): App {
 
   const j = new BaseWindow({
     width: 1280, height: 800, minWidth: 800, minHeight: 500,
-    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT
+    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !MINIMIZADO
   })
   janela = j
 
@@ -189,10 +212,29 @@ function iniciar(): App {
     const f = mapa.get(chave); mapa.delete(chave)
     for (const cb of f ?? []) cb(r)
   }
-  const avisar = (texto: string) => {
-    if (!store.dados.config.notificacoes.windows || !Notification.isSupported()) return
-    try { new Notification({ title: 'Bogo-Idle-Hub', body: texto, silent: !store.dados.config.notificacoes.som }).show() } catch { /* sem notificação */ }
+  // Notificações: Windows (se ligado), Discord (se webhook) e Telegram (se token + chat). As regras vêm da config atual.
+  // Nas fumaças/demo nada é enviado (nem toast na tela do usuário).
+  const semAvisos = SMOKE || SMOKE_EXT || DEMO || !!ARG_SCREENSHOT
+  const canaisNomeados = (): { nome: ResultadoTeste['canal']; canal: Canal }[] => {
+    const n = store.dados.config.notificacoes
+    const lista: { nome: ResultadoTeste['canal']; canal: Canal }[] = []
+    if (n.windows) lista.push({ nome: 'windows', canal: canalWindows(n.som) })
+    if (n.discordWebhook?.startsWith('https://')) lista.push({ nome: 'discord', canal: canalDiscord(n.discordWebhook) })
+    if (n.telegram?.botToken && n.telegram.chatId) lista.push({ nome: 'telegram', canal: canalTelegram(n.telegram.botToken, n.telegram.chatId) })
+    return lista
   }
+  const filtroNotif = new FiltroNotificacao(store.dados.config.notificacoes, () => relogioReal.agora())
+  const notifier = new Notifier(filtroNotif, () => canaisNomeados().map((c) => c.canal))
+  const apelidoDe = (id?: string) => store.dados.perfis.find((p) => p.id === id)?.apelido
+  const avisar = (texto: string, perfilId: string) => {
+    if (semAvisos) return
+    void notifier.aoEvento({ ts: relogioReal.agora(), tipo: 'ext', texto, perfilId }, apelidoDe(perfilId))
+  }
+  const testarNotificacao = async (): Promise<ResultadoTeste[]> =>
+    Promise.all(canaisNomeados().map(async ({ nome, canal }): Promise<ResultadoTeste> => {
+      try { await canal.enviar('Bogo-Idle-Hub', 'Aviso de teste: as notificações estão funcionando.'); return { canal: nome, ok: true } }
+      catch (e) { return { canal: nome, ok: false, erro: (e as Error).message } }
+    }))
   // Respostas da ponte só valem para o processo do farm que pediu (reqId recomeça quando ele reinicia).
   let geracaoFarm = 0
   // Farm caiu: nada está farmando; limpa o "farmando" velho da UI.
@@ -202,6 +244,7 @@ function iniciar(): App {
       estadosStream[id] = { estado: 'parado', canais: estadosStream[id].canais.map((c) => ({ ...c, assistindo: false })) }
     }
     enviar(IPC.estadosStream, { ...estadosStream })
+    atualizarTooltip()
   })
   farm.on('mensagem', (m) => {
     if (m.t === 'pronto') { console.log('farm pronto'); marcarPronto() }
@@ -224,6 +267,7 @@ function iniciar(): App {
     } else if (m.t === 'estado') {
       estadosStream[m.contaId] = { estado: m.estado, canais: m.canais }
       enviar(IPC.estadosStream, { ...estadosStream })
+      atualizarTooltip()
     } else if (m.t === 'recompensas') {
       responderFarm(pedidosRecompensas, `${m.contaId}|${m.canal}`, m.recompensas)
     } else if (m.t === 'diagnostico:resultado') {
@@ -232,7 +276,6 @@ function iniciar(): App {
       const c = store.dados.contas.find((x) => x.id === m.contaId)
       const nome = c ? `${c.plataforma === 'twitch' ? 'Twitch' : 'Kick'} ${c.usuario}` : 'conta'
       log.registrar({ tipo: 'precisa_atencao', texto: `Ensine a troca uma vez (${nome}): a troca automática não funcionou (${m.motivo}). Use "Ensinar a troca" no diagnóstico.`, contaId: m.contaId })
-      avisar(`Ensine a troca uma vez (${nome}): Configurações → Diagnóstico de trocas → Ensinar a troca.`)
     } else if (m.t === 'regra:desativar') {
       const c = store.dados.contas.find((x) => x.id === m.contaId)
       if (c && c.regras.some((r) => r.id === m.regraId && r.ativa)) {
@@ -299,14 +342,50 @@ function iniciar(): App {
         : { title: 'Instalar extensão (pasta com manifest.json)', properties: ['openDirectory'] })
       return r.canceled ? undefined : r.filePaths[0]
     },
-    avisar: (texto, perfilId) => {
-      const apelido = store.dados.perfis.find((p) => p.id === perfilId)?.apelido
-      avisar(apelido ? `${apelido}: ${texto}` : texto)
-    } })
+    escolherArquivo: async (modo) => {
+      const filtros = [{ name: 'Bogo-Idle-Hub (JSON)', extensions: ['json'] }]
+      if (modo === 'salvar') {
+        const r = await dialog.showSaveDialog(j, { title: 'Exportar perfis e contas', defaultPath: 'bogo-idle-hub.json', filters: filtros })
+        return r.canceled ? undefined : r.filePath
+      }
+      const r = await dialog.showOpenDialog(j, { title: 'Importar perfis e contas', properties: ['openFile'], filters: filtros })
+      return r.canceled ? undefined : r.filePaths[0]
+    },
+    testarNotificacao,
+    avisar })
 
-  log.on('evento', (e) => enviar(IPC.evento, e))
+  log.on('evento', (e) => {
+    enviar(IPC.evento, e)
+    // 'ext' (relatos das extensões) só avisa pelo 'alerta' (handler do report); info/conquista não viram notificação.
+    if (!semAvisos && e.tipo !== 'ext') void notifier.aoEvento(e, apelidoDe(e.perfilId))
+  })
   governor.on('perf', (a) => enviar(IPC.perf, a))
+  // Bandeja: menu, tooltip com contas ligadas e farmando.
+  const bandeja = criarBandeja({
+    janela: j, icone: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', 'tray.png'),
+    pausarFarm: (pausado) => farm.enviar({ t: 'pausar', pausado }),
+    sair: () => app.quit()
+  })
+  const atualizarTooltip = () => bandeja.atualizarTooltip(
+    store.dados.perfis.filter((p) => p.ligado).length,
+    Object.values(estadosStream).filter((s) => s.estado === 'farmando').length)
+  bandejaAtual = bandeja
+  atualizarTooltip()
+  let autostart = store.dados.config.iniciarComWindows
+  if (!semAvisos) aplicarAutostart(autostart)
+  // Fechar a janela esconde na bandeja (as views continuam vivas); "Sair" e app.quit() fecham de verdade.
+  j.on('close', (ev) => {
+    if (saindo || !store.dados.config.fecharParaBandeja) return
+    ev.preventDefault()
+    j.hide()
+  })
   store.on('mudou', (dados) => {
+    filtroNotif.atualizar(dados.config.notificacoes)
+    if (dados.config.iniciarComWindows !== autostart) {
+      autostart = dados.config.iniciarComWindows
+      if (!semAvisos) aplicarAutostart(autostart)
+    }
+    atualizarTooltip()
     gvm.sincronizar()
     ext.atualizarEnergia()
     governor.reaplicar()
@@ -326,6 +405,7 @@ function iniciar(): App {
 
   j.on('closed', () => {
     janela = null
+    bandeja.destroy()
     watchdog.parar()
     governor.parar()
     farm.parar()
@@ -336,7 +416,7 @@ function iniciar(): App {
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, governor, farm, farmPronto }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, governor, farm, farmPronto, bandeja }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -374,8 +454,8 @@ function capturarTela(a: App, arquivo: string): void {
         writeFileSync(arquivo.replace(/\.png$/i, '') + `-view-${id.slice(0, 6)}.png`, vi.toPNG())
       }
       console.log(`SCREENSHOT OK (${arquivo})`)
-      app.exit(0)
-    }).catch((e: Error) => { console.error(`SCREENSHOT FALHOU: ${e.message}`); app.exit(1) })
+      sairJa(0)
+    }).catch((e: Error) => { console.error(`SCREENSHOT FALHOU: ${e.message}`); sairJa(1) })
   }, SCREENSHOT_ESPERA_MS)
   if (a.painel.webContents.isLoading()) a.painel.webContents.once('did-finish-load', salvar); else salvar()
 }
@@ -383,7 +463,7 @@ function capturarTela(a: App, arquivo: string): void {
 /** --smoke: perfil temporário numa página local, espera carregar (painel e jogo), confere
  *  preload do jogo e cofre, imprime SMOKE OK e sai 0; qualquer falha ou 20 s → sai 1. */
 async function smoke(a: App): Promise<void> {
-  const falhar = (motivo: string) => { console.error(`SMOKE FALHOU: ${motivo}`); app.exit(1) }
+  const falhar = (motivo: string) => { console.error(`SMOKE FALHOU: ${motivo}`); sairJa(1) }
   try {
     const carregou = (wc: Electron.WebContents) => new Promise<void>((ok, erro) => {
       if (!wc.isLoading() && wc.getURL()) return ok()
@@ -413,11 +493,12 @@ async function smoke(a: App): Promise<void> {
     releitura.carregar()
     if (releitura.get<{ ok: number }>('smoke:teste')?.ok !== 42) throw new Error('cofre não releu o valor gravado')
 
+    if (a.bandeja.isDestroyed()) throw new Error('a bandeja não foi criada')
     await a.farmPronto // o limite de 20 s do smoke cobre a espera
 
     clearTimeout(limiteSmoke)
     console.log(`SMOKE OK (userData ${dirDados()}, jogos no catálogo: ${a.catalogo.map((g) => g.id).join(', ')})`)
-    app.exit(0)
+    sairJa(0)
   } catch (e) {
     clearTimeout(limiteSmoke)
     falhar((e as Error).message)
@@ -430,23 +511,21 @@ if (!app.requestSingleInstanceLock()) {
   // Segunda instância: foca a janela já aberta.
   app.on('second-instance', () => {
     if (janela) {
-      if (janela.isMinimized()) janela.restore()
-      janela.show()
-      janela.focus()
+      mostrarJanela(janela)
     }
   })
   void app.whenReady().then(() => {
     // O limite do smoke vale desde antes da inicialização: init que falha ou trava sai 1, não pendura.
-    if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); app.exit(1) }, SMOKE_TIMEOUT_MS)
-    if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); app.exit(1) }, SMOKE_EXT_TIMEOUT_MS)
+    if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); sairJa(1) }, SMOKE_TIMEOUT_MS)
+    if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); sairJa(1) }, SMOKE_EXT_TIMEOUT_MS)
     const a = iniciar()
     if (SMOKE) void smoke(a)
     else if (SMOKE_EXT) {
       void smokeExt(a, join(dirDados(), 'smoke-ext'))
-        .then((r) => { clearTimeout(limiteSmoke); console.log(`EXT OK (${r})`); app.exit(0) })
-        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); app.exit(1) })
+        .then((r) => { clearTimeout(limiteSmoke); console.log(`EXT OK (${r})`); sairJa(0) })
+        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); sairJa(1) })
     }
     else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)
-  }).catch((e) => { console.error(e); app.exit(1) })
+  }).catch((e) => { console.error(e); sairJa(1) })
   app.on('window-all-closed', () => app.quit())
 }

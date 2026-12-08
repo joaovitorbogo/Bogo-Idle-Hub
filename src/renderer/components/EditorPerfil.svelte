@@ -4,7 +4,7 @@
   import { dados, jogos } from '../lib/stores'
   import { onDestroy } from 'svelte'
   import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
-  import { acaoPerfil, kickLogin, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { acaoPerfil, gravarLoginJogo, kickLogin, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
@@ -44,6 +44,13 @@
     // Contas criadas nesta sessão e não usadas pelo perfil salvo viram órfãs: remove.
     for (const cid of criadas) if (!salvo || (cid !== rascunho.twitchId && cid !== rascunho.kickId)) void removerConta(cid).catch(() => {})
   })
+  // Login do jogo (auto-relogin): vai direto para o cofre cifrado do main; a senha nunca volta para a tela.
+  let loginEmail = $state(''); let loginSenha = $state(''); let loginSalvo = $state(false)
+  if (existente) void temLoginJogo(existente.id).then((v) => { loginSalvo = v }).catch(() => {})
+  async function removerLogin() {
+    if (!existente) return
+    try { await gravarLoginJogo(existente.id); loginSalvo = false } catch (e) { erro = (e as Error).message }
+  }
   let criadas: string[] = []
   let salvo = false
   let criando = $state(false)
@@ -94,12 +101,17 @@
     if (!novo && !atual) { erro = $t('editor.removido'); return }
     const final: Profile = atual
       ? { ...atual, apelido: editado.apelido, cor: editado.cor, ligado: editado.ligado, twitchId: editado.twitchId, kickId: editado.kickId,
-          vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras, extensoes: editado.extensoes }
+          vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras, extensoes: editado.extensoes, autoRelogin: editado.autoRelogin }
       : editado
     // Extensão removida com o editor aberto não volta para o perfil.
     const instaladas = new Set(get(dados)?.extensoes.map((x) => x.id))
     final.extensoes = final.extensoes.filter((x) => instaladas.has(x))
-    try { await salvarPerfil(final); salvo = true; onfechar() } catch (e) { erro = (e as Error).message }
+    try {
+      await salvarPerfil(final)
+      // E-mail e senha preenchidos gravam no cofre; em branco mantém o que já estava salvo.
+      if (loginEmail.trim() && loginSenha) await gravarLoginJogo(final.id, loginEmail, loginSenha)
+      salvo = true; onfechar()
+    } catch (e) { erro = (e as Error).message }
   }
   async function remover() {
     if (!confirmando) { confirmando = true; return }
@@ -189,12 +201,15 @@
       <button type="button" onclick={() => rascunho.abasExtras.push({ titulo: '', url: 'https://' })}>{$t('editor.aba_add')}</button>
     </fieldset>
 
-    <fieldset disabled title={$t('em_breve')}>
-      <legend>{$t('editor.relogin')} — {$t('em_breve')}</legend>
+    <fieldset>
+      <legend>{$t('editor.relogin_titulo')}</legend>
+      <label class="check"><input type="checkbox" bind:checked={rascunho.autoRelogin} /> {$t('editor.relogin')}</label>
       <div class="linha2">
-        <input type="email" placeholder={$t('editor.email')} autocomplete="off" />
-        <input type="password" placeholder={$t('editor.senha')} autocomplete="off" />
+        <input type="email" placeholder={$t('editor.email')} autocomplete="off" bind:value={loginEmail} />
+        <input type="password" placeholder={$t('editor.relogin_senha_ph')} autocomplete="new-password" bind:value={loginSenha} />
       </div>
+      <span class="mudo">{loginSalvo ? $t('editor.relogin_tem') : $t('editor.relogin_aviso')}</span>
+      {#if loginSalvo}<button type="button" onclick={removerLogin}>{$t('editor.relogin_remover')}</button>{/if}
     </fieldset>
 
     {#if erro}<p class="erro">{erro}</p>{/if}

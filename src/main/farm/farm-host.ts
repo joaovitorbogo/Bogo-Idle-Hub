@@ -32,6 +32,7 @@ export class FarmHost extends EventEmitter {
   private tentativa = 0
   private ultimaConfig: MainParaFarm | null = null
   private fila: MainParaFarm[] = []
+  private pausado = false
   private readonly fork: (c: string) => ProcessoFilho
   private readonly relogio: Relogio
 
@@ -56,6 +57,8 @@ export class FarmHost extends EventEmitter {
         this.pronto = true
         this.tentativa = 0
         if (this.ultimaConfig) p.postMessage(this.ultimaConfig)
+        // Farm reiniciado enquanto pausado continua pausado (o estado não é do processo, é do host).
+        if (this.pausado) p.postMessage({ t: 'pausar', pausado: true })
         const fila = this.fila; this.fila = []
         for (const f of fila) p.postMessage(f)
       }
@@ -76,6 +79,13 @@ export class FarmHost extends EventEmitter {
     if (m.t === 'config') {
       this.ultimaConfig = m
       this.fila = this.fila.filter((f) => f.t !== 'config')
+    }
+    if (m.t === 'pausar') {
+      this.pausado = m.pausado
+      this.fila = this.fila.filter((f) => f.t !== 'pausar')
+      // Fora do ar ou ainda subindo: o 'pronto' reaplica a pausa a partir de this.pausado.
+      if (this.proc && this.pronto) this.proc.postMessage(m)
+      return
     }
     if (this.proc && this.pronto) this.proc.postMessage(m)
     else if (m.t !== 'config') this.fila.push(m)
