@@ -13,6 +13,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
-      - run: npm run dist -- --publish always
+      # Chama o electron-builder direto: o script "dist" traz --publish never e a flag não pode vir duas vezes.
+      - run: npx electron-vite build && npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
