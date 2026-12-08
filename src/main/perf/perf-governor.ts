@@ -76,12 +76,14 @@ export class PerfGovernor extends EventEmitter {
     this.timer = undefined
   }
 
-  /** Soma memória (working set, KB→MB) e CPU de todos os processos e por perfil (pid da view). */
+  /** Soma memória (KB→MB) e CPU de todos os processos e por perfil (pid da view). Memória = privada (Windows),
+   *  como no Gerenciador de Tarefas: o working set conta as DLLs compartilhadas uma vez POR processo e, com 8-9
+   *  processos, mostrava ~1,7 GB para ~0,95 GB de memória realmente do Hub. */
   amostrar(): AmostraPerf {
     const porPid = new Map<number, Uso>()
     const total: Uso = { ramMB: 0, cpu: 0 }
     for (const p of app.getAppMetrics()) {
-      const uso = { ramMB: p.memory.workingSetSize / 1024, cpu: p.cpu.percentCPUUsage }
+      const uso = { ramMB: (p.memory.privateBytes ?? p.memory.workingSetSize) / 1024, cpu: p.cpu.percentCPUUsage }
       porPid.set(p.pid, uso)
       total.ramMB += uso.ramMB
       total.cpu += uso.cpu

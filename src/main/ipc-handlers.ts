@@ -160,7 +160,7 @@ export function registrarHandlers(d: DepsHandlers): void {
     if (!c || !MODOS.has(c.modo)) throw new Error('Configuração inválida')
     // Os indicadores dos segredos só mudam por notifSegredo: o painel não os controla.
     const atual = d.store.dados.config.notificacoes
-    d.store.salvarConfig({ ...c, fpsMaximo: fpsMaximoValido(c.fpsMaximo), notificacoes: {
+    d.store.salvarConfig({ ...c, fpsMaximo: fpsMaximoValido(c.fpsMaximo), aceleracaoGpu: c.aceleracaoGpu === true, notificacoes: {
       ...c.notificacoes, discordConfigurado: atual.discordConfigurado, telegramConfigurado: atual.telegramConfigurado
     } })
   })

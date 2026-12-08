@@ -30,6 +30,7 @@
       iniciarComWindows: cfg.iniciarComWindows,
       fecharParaBandeja: cfg.fecharParaBandeja,
       fpsMaximo: fpsMaximoValido(Number(cfg.fpsMaximo)),
+      aceleracaoGpu: cfg.aceleracaoGpu === true,
       notificacoes: {
         ...atual.notificacoes, windows: n.windows, som: n.som, quedasPorHora: q, tipos: n.tipos,
         telegramChatId: chat || undefined
@@ -37,6 +38,7 @@
     }
     void salvarConfig(novo).catch((e) => console.error(e))
   }
+  let gpuMudou = $state(false)
   const soon = () => $t('em_breve')
   let msgDados = $state(''); let erroDados = $state(false)
   async function mover(acao: 'exportar' | 'importar') {
@@ -63,6 +65,11 @@
       </select>
       <span class="dica">{$t('cfg.fps_dica')}</span>
     </label>
+    <div class="opcao">
+      <label class="check"><input type="checkbox" bind:checked={cfg.aceleracaoGpu} onchange={() => { gpuMudou = true; gravar() }} /> {$t('cfg.gpu')}</label>
+      <span class="dica">{$t('cfg.gpu_dica')}</span>
+      {#if gpuMudou}<span class="dica aviso">{$t('cfg.gpu_reiniciar')}</span>{/if}
+    </div>
 
     <Notificacoes {cfg} {gravar} />
 
@@ -101,6 +108,8 @@
   legend { font-size: 12px; color: var(--texto2); padding: 0 4px; }
   .botoes { display: flex; gap: 8px; }
   .dica { font-size: 11px; color: var(--texto2); line-height: 1.35; }
+  .opcao { display: flex; flex-direction: column; gap: 4px; }
+  .dica.aviso { color: var(--aviso, #f0b429); }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   .msg { margin: 0; font-size: 12px; color: var(--texto2); }
   .msg.erro { color: #ff6b6b; }

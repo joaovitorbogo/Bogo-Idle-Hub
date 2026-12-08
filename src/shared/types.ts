@@ -114,6 +114,8 @@ export interface Configuracoes {
   idioma: 'pt-BR' | 'en'
   /** Teto de fps dos jogos (ver shared/fps.ts); config antiga sem o campo recebe o padrão do store. */
   fpsMaximo: number
+  /** Aceleração de GPU do Chromium (main/gpu.ts); vale a partir do próximo início do Hub. */
+  aceleracaoGpu: boolean
   notificacoes: RegrasNotificacao
 }
 
@@ -143,6 +145,7 @@ export const CONFIG_PADRAO: Configuracoes = {
   fecharParaBandeja: true,
   idioma: 'pt-BR',
   fpsMaximo: FPS_PADRAO,
+  aceleracaoGpu: false,
   notificacoes: {
     windows: true,
     som: false,
