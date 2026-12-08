@@ -7,7 +7,7 @@ import { IPC } from '../shared/ipc'
 import type { Game, EstadoStream, CanalStatus, MoldeTroca, Recompensa } from '../shared/types'
 import type { ContaFarm } from '../shared/farm-protocol'
 import { FarmHost } from './farm/farm-host'
-import { arqPerfis, arqVault, dirDados, dirEventos, dirExtensoes } from './paths'
+import { arqPerfis, arqVault, dirDados, dirEventos, dirExtensoes, dirModulos, raizModulosPokeIdle } from './paths'
 import { ProfileStore } from './store/profile-store'
 import { Vault, cifraSafeStorage } from './store/vault'
 import { EventLog } from './store/event-log'
@@ -21,6 +21,9 @@ import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
 import { ExtensionHost } from './extensions/extension-host'
 import { prepararSmokeExt, smokeExt } from './smoke-ext'
+import { prepararSmokeModulos, smokeModulos } from './smoke-modulos'
+import { StoreModulos } from './modulos/store-modulos'
+import { ModulosHost } from './modulos/modulos-host'
 import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
 import { FiltroNotificacao } from './notify/regras'
 import { Notifier, type Canal } from './notify/notifier'
@@ -33,6 +36,8 @@ const SMOKE = process.argv.includes('--smoke')
 const SMOKE_TIMEOUT_MS = 20_000
 const SMOKE_EXT = process.argv.includes('--smoke-ext')
 const SMOKE_EXT_TIMEOUT_MS = 90_000
+const SMOKE_MODULOS = process.argv.includes('--smoke-modulos')
+const SMOKE_MODULOS_TIMEOUT_MS = 60_000
 const DEMO = process.argv.includes('--demo')
 /** Iniciado pelo Windows no login: a janela começa escondida (só a bandeja). */
 const MINIMIZADO = process.argv.includes('--minimizado')
@@ -43,12 +48,12 @@ const SCREENSHOT_ESPERA_MS = 5000
 app.setName('Bogo-Idle-Hub')
 // O smoke roda num userData temporário e isolado: nunca toca nos dados reais
 // (e o lock de instância única, que é por userData, não briga com a app aberta).
-// --smoke-ext, --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
-if (SMOKE || SMOKE_EXT || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
+// --smoke-ext, --smoke-modulos, --screenshot e --demo também usam userData temporário (nunca semeiam perfis de teste nos dados reais).
+if (SMOKE || SMOKE_EXT || SMOKE_MODULOS || ARG_SCREENSHOT || DEMO) app.setPath('userData', mkdtempSync(join(tmpdir(), 'bogo-idle-hub-smoke-')))
 // Nas fumaças nenhum erro vira a caixa modal do Electron (que trava o processo até alguém clicar OK):
 // imprime e sai 1.
-if (SMOKE || SMOKE_EXT) {
-  const rotulo = SMOKE ? 'SMOKE FALHOU' : 'EXT FALHOU'
+if (SMOKE || SMOKE_EXT || SMOKE_MODULOS) {
+  const rotulo = SMOKE ? 'SMOKE FALHOU' : SMOKE_EXT ? 'EXT FALHOU' : 'MODULOS FALHOU'
   const morrer = (tipo: string) => (e: unknown) => {
     console.error(`${rotulo}: ${tipo}: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
     sairJa(1)
@@ -84,6 +89,8 @@ interface App {
   catalogo: Game[]
   gvm: GameViewManager
   ext: ExtensionHost
+  modulos: ModulosHost
+  storeModulos: StoreModulos
   governor: PerfGovernor
   farm: FarmHost
   farmPronto: Promise<void>
@@ -117,12 +124,13 @@ function iniciar(): App {
   }
 
   if (SMOKE_EXT) catalogo.push(prepararSmokeExt(join(dirDados(), 'smoke-ext')))
+  if (SMOKE_MODULOS) prepararSmokeModulos(catalogo)
 
   if (DEMO) semearDemo(store, log, catalogo)
 
   const j = new BaseWindow({
     width: 1280, height: 800, minWidth: 800, minHeight: 500,
-    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !MINIMIZADO
+    backgroundColor: '#14161b', title: 'Bogo-Idle-Hub', show: !SMOKE && !SMOKE_EXT && !SMOKE_MODULOS && !MINIMIZADO
   })
   janela = j
 
@@ -151,6 +159,10 @@ function iniciar(): App {
   ext.on('erro', (perfilId: string, texto: string) => log.registrar({ tipo: 'erro', texto, perfilId }))
   const gvm = new GameViewManager(j, store, catalogo, log, (perfil, wc) => ext.aplicar(perfil, wc, j))
   gvm.on('destruida', (perfilId: string) => ext.soltar(perfilId))
+  // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
+  const storeModulos = new StoreModulos(dirModulos())
+  const modulos = new ModulosHost({ store, gvm, modulos: storeModulos, raiz: raizModulosPokeIdle(),
+    urlAceita: SMOKE_MODULOS ? (u) => u.startsWith('data:') : undefined })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   const governor = new PerfGovernor(gvm)
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
@@ -217,7 +229,7 @@ function iniciar(): App {
   }
   // Notificações: Windows (se ligado), Discord (se webhook) e Telegram (se token + chat). As regras vêm da config atual.
   // Nas fumaças/demo nada é enviado (nem toast na tela do usuário).
-  const semAvisos = SMOKE || SMOKE_EXT || DEMO || !!ARG_SCREENSHOT
+  const semAvisos = SMOKE || SMOKE_EXT || SMOKE_MODULOS || DEMO || !!ARG_SCREENSHOT
   const canaisNomeados = (): { nome: ResultadoTeste['canal']; canal: Canal }[] => {
     return montarCanais(store.dados.config.notificacoes, vault)
   }
@@ -350,7 +362,8 @@ function iniciar(): App {
       return r.canceled ? undefined : r.filePaths[0]
     },
     testarNotificacao,
-    avisar })
+    avisar,
+    modulos: storeModulos })
 
   log.on('evento', (e) => {
     enviar(IPC.evento, e)
@@ -386,6 +399,7 @@ function iniciar(): App {
     }
     atualizarTooltip()
     gvm.sincronizar()
+    modulos.sincronizar()
     ext.atualizarEnergia()
     governor.reaplicar()
     watchdog.emitirEstados()
@@ -415,7 +429,7 @@ function iniciar(): App {
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, governor, farm, farmPronto, bandeja }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, storeModulos, governor, farm, farmPronto, bandeja }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -517,12 +531,18 @@ if (!app.requestSingleInstanceLock()) {
     // O limite do smoke vale desde antes da inicialização: init que falha ou trava sai 1, não pendura.
     if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); sairJa(1) }, SMOKE_TIMEOUT_MS)
     if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); sairJa(1) }, SMOKE_EXT_TIMEOUT_MS)
+    if (SMOKE_MODULOS) limiteSmoke = setTimeout(() => { console.error('MODULOS FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_MODULOS_TIMEOUT_MS)
     const a = iniciar()
     if (SMOKE) void smoke(a)
     else if (SMOKE_EXT) {
       void smokeExt(a, join(dirDados(), 'smoke-ext'))
         .then((r) => { clearTimeout(limiteSmoke); console.log(`EXT OK (${r})`); sairJa(0) })
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); sairJa(1) })
+    }
+    else if (SMOKE_MODULOS) {
+      void smokeModulos({ store: a.store, gvm: a.gvm, modulos: a.modulos, storeModulos: a.storeModulos, dirModulos: dirModulos() })
+        .then((r) => { clearTimeout(limiteSmoke); console.log(`MODULOS OK (${r})`); sairJa(0) })
+        .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`MODULOS FALHOU: ${e.message}`); sairJa(1) })
     }
     else if (ARG_SCREENSHOT) capturarTela(a, ARG_SCREENSHOT)
   }).catch((e) => { console.error(e); sairJa(1) })

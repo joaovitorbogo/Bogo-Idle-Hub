@@ -1,0 +1,198 @@
+import { readFileSync } from 'node:fs'
+import { relative } from 'node:path'
+import { ipcMain, powerSaveBlocker, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents, type WebContentsView } from 'electron'
+import { CANAL_MODULOS, type RespostaDaView, type RespostaScriptsModulos } from '../../shared/ipc'
+import { flagsDoPerfil, nenhumModulo, planoDeMudanca, type FlagsModulos } from '../../shared/modulos'
+import type { Profile } from '../../shared/types'
+import type { ProfileStore } from '../store/profile-store'
+import type { GameViewManager } from '../views/game-view-manager'
+import type { Mudancas, StoreModulos } from './store-modulos'
+import { cssDoPerfil, scriptsDoPerfil } from './manifesto'
+
+/** Mesmo escopo do manifest: só https://pokeidle.io/*. */
+export const URL_POKEIDLE = /^https:\/\/pokeidle\.io\//
+const ESPERA_RESPOSTA_MS = 30_000
+const NAO_IMPLEMENTADO = { ok: false, erro: 'não implementado' }
+
+/** O que a página atual do perfil recebeu (para o CSS no dom-ready, a energia e decidir recarregar). */
+interface Pagina { wc: WebContents; flags: FlagsModulos; css: string[] }
+type Acao = (perfilId: string, msg: Record<string, unknown>) => unknown
+
+export interface DepsModulos {
+  store: ProfileStore
+  gvm: GameViewManager
+  modulos: StoreModulos
+  /** Pasta com a cópia da extensão (modulos/pokeidle-hub). */
+  raiz: string
+  /** Páginas que recebem os módulos (o smoke usa data:). */
+  urlAceita?: (url: string) => boolean
+}
+
+/**
+ * Os módulos da PokeIdle Hub dentro do Hub: entrega os scripts ao preload do jogo, faz o papel do
+ * chrome.storage/chrome.runtime da extensão (por perfil), injeta o CSS, segura o PC acordado e recarrega
+ * a conta quando um módulo muda de um jeito que a página atual não acompanha ao vivo.
+ */
+export class ModulosHost {
+  private readonly paginas = new Map<string, Pagina>()
+  private readonly codigos = new Map<string, string>()
+  private readonly acoes = new Map<string, Acao>()
+  private readonly pendentes = new Map<number, { wc: WebContents; ok: (v: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
+  private antes = new Map<string, FlagsModulos>()
+  private seq = 0
+  private bloqueio: number | undefined
+  private readonly urlAceita: (url: string) => boolean
+
+  constructor(private readonly d: DepsModulos) {
+    this.urlAceita = d.urlAceita ?? ((u) => URL_POKEIDLE.test(u))
+    for (const p of d.store.dados.perfis) this.antes.set(p.id, this.flags(p))
+    // Ações das Tasks 21 (Cockpit) e 22 (voto): por ora respondem que não estão prontas.
+    for (const a of ['OPEN_COCKPIT', 'VOTO_DISPONIVEL', 'VOTO_AUTO_PERGUNTA', 'VOTO_AUTO_ATENCAO', 'VOTO_AUTO_FIM']) {
+      this.acoes.set(a, () => NAO_IMPLEMENTADO)
+    }
+
+    ipcMain.on(CANAL_MODULOS.scripts, (e, url: unknown) => {
+      try { e.returnValue = this.scriptsPara(e.sender, typeof url === 'string' ? url : '') } catch (err) {
+        console.error('Módulos PokeIdle: falha ao montar os scripts:', (err as Error).message)
+        e.returnValue = null
+      }
+    })
+    ipcMain.handle(CANAL_MODULOS.storageGet, (e, chaves: unknown) => {
+      if (chaves !== null && typeof chaves !== 'string' && typeof chaves !== 'object') throw new Error('Chaves inválidas')
+      return d.modulos.get(this.perfilDoRemetente(e), chaves as Parameters<StoreModulos['get']>[1])
+    })
+    ipcMain.handle(CANAL_MODULOS.storageSet, (e, itens: unknown) => {
+      if (!itens || typeof itens !== 'object' || Array.isArray(itens)) throw new Error('Itens inválidos')
+      d.modulos.set(this.perfilDoRemetente(e), itens as Record<string, unknown>)
+    })
+    ipcMain.handle(CANAL_MODULOS.storageRemove, (e, chaves: unknown) => {
+      if (typeof chaves !== 'string' && !(Array.isArray(chaves) && chaves.every((k) => typeof k === 'string'))) throw new Error('Chaves inválidas')
+      d.modulos.remove(this.perfilDoRemetente(e), chaves)
+    })
+    ipcMain.handle(CANAL_MODULOS.mensagem, (e, msg: unknown) => {
+      const perfilId = this.perfilDoRemetente(e)
+      const m = (msg && typeof msg === 'object' ? msg : {}) as Record<string, unknown>
+      const acao = typeof m.action === 'string' ? this.acoes.get(m.action) : undefined
+      return acao ? acao(perfilId, m) : undefined
+    })
+    ipcMain.handle(CANAL_MODULOS.resposta, (e, r: RespostaDaView) => {
+      const p = this.pendentes.get(r?.id)
+      if (!p || p.wc !== e.sender) return
+      this.pendentes.delete(r.id); clearTimeout(p.timer); p.ok(r.resposta)
+    })
+
+    // chrome.storage.onChanged: a mudança vai só para a view do perfil dono do storage.
+    d.modulos.on('mudou', (perfilId: string, changes: Mudancas) => {
+      const wc = this.paginas.get(perfilId)?.wc
+      if (wc && !wc.isDestroyed()) wc.send(CANAL_MODULOS.storageMudou, changes)
+    })
+    d.gvm.on('criada', (perfilId: string, view: WebContentsView) => {
+      const wc = view.webContents
+      wc.on('dom-ready', () => this.inserirCss(perfilId, wc))
+    })
+    d.gvm.on('destruida', (perfilId: string) => this.soltar(perfilId))
+  }
+
+  /** Handler de chrome.runtime.sendMessage({ action }) vindo da página (Tasks 21 e 22). */
+  registrarAcao(action: string, fn: Acao): void { this.acoes.set(action, fn) }
+
+  /** Entrega a mensagem no chrome.runtime.onMessage da view do perfil e devolve o sendResponse (undefined sem resposta). */
+  enviarParaView(perfilId: string, msg: unknown): Promise<unknown> {
+    const p = this.paginas.get(perfilId)
+    if (!p || p.wc.isDestroyed() || !algumLigado(p.flags)) return Promise.resolve(undefined)
+    const id = ++this.seq
+    return new Promise((ok) => {
+      const timer = setTimeout(() => { this.pendentes.delete(id); ok(undefined) }, ESPERA_RESPOSTA_MS)
+      this.pendentes.set(id, { wc: p.wc, ok, timer })
+      p.wc.send(CANAL_MODULOS.paraView, { id, msg })
+    })
+  }
+
+  /** Chamar a cada 'mudou' do ProfileStore, depois do gvm.sincronizar(). */
+  sincronizar(): void {
+    const agora = new Map<string, FlagsModulos>()
+    for (const perfil of this.d.store.dados.perfis) {
+      const depois = this.flags(perfil)
+      agora.set(perfil.id, depois)
+      const antes = this.antes.get(perfil.id) ?? this.flagsPadrao(perfil)
+      const pag = this.paginas.get(perfil.id)
+      const atual = pag && !pag.wc.isDestroyed() && this.d.gvm.view(perfil.id)?.webContents === pag.wc ? pag.flags : null
+      const plano = planoDeMudanca(antes, depois, atual)
+      if (Object.keys(plano.gravar).length > 0) this.d.modulos.set(perfil.id, plano.gravar)
+      if (plano.recarregar) this.d.gvm.recarregar(perfil.id)
+    }
+    // Perfil removido: o storage dos módulos dele vai junto.
+    for (const id of this.antes.keys()) if (!agora.has(id)) this.d.modulos.apagarPerfil(id)
+    this.antes = agora
+  }
+
+  acordado(): boolean {
+    return this.bloqueio !== undefined && powerSaveBlocker.isStarted(this.bloqueio)
+  }
+
+  private flags(perfil: Profile): FlagsModulos { return flagsDoPerfil(perfil, this.d.store.dados.extensoes) }
+
+  /** Perfil ainda não visto (acabou de ser criado): compara com os padrões, que é de onde o editor partiu. */
+  private flagsPadrao(perfil: Profile): FlagsModulos { return this.flags({ ...perfil, modulos: undefined }) }
+
+  private perfilDaView(wc: WebContents): Profile | undefined {
+    const id = this.d.gvm.ids().find((x) => this.d.gvm.view(x)?.webContents === wc)
+    return id ? this.d.store.dados.perfis.find((p) => p.id === id) : undefined
+  }
+
+  /** Só a view de um perfil cuja página atual recebeu módulos fala com o storage/runtime. */
+  private perfilDoRemetente(e: IpcMainEvent | IpcMainInvokeEvent): string {
+    for (const [perfilId, p] of this.paginas) if (p.wc === e.sender && algumLigado(p.flags)) return perfilId
+    throw new Error('Remetente sem módulos PokeIdle')
+  }
+
+  private scriptsPara(wc: WebContents, url: string): RespostaScriptsModulos | null {
+    const perfil = this.perfilDaView(wc)
+    if (!perfil) return null
+    const flags = this.urlAceita(url) ? this.flags(perfil) : nenhumModulo()
+    const scripts = scriptsDoPerfil(this.d.raiz, flags).map((s) => ({ codigo: this.ler(s.arquivo, true), quando: s.quando }))
+    this.paginas.set(perfil.id, { wc, flags, css: cssDoPerfil(this.d.raiz, flags) })
+    this.atualizarEnergia()
+    return scripts.length > 0 ? { scripts } : null
+  }
+
+  private inserirCss(perfilId: string, wc: WebContents): void {
+    const p = this.paginas.get(perfilId)
+    if (!p || p.wc !== wc || wc.isDestroyed()) return
+    for (const arq of p.css) {
+      wc.insertCSS(this.ler(arq, false)).catch((e: Error) => console.warn(`Módulos PokeIdle: CSS ${arq} não entrou:`, e.message))
+    }
+  }
+
+  private soltar(perfilId: string): void {
+    const p = this.paginas.get(perfilId)
+    this.paginas.delete(perfilId)
+    if (p) {
+      for (const [id, x] of this.pendentes) if (x.wc === p.wc) { this.pendentes.delete(id); clearTimeout(x.timer); x.ok(undefined) }
+    }
+    this.atualizarEnergia()
+  }
+
+  /** Lido uma vez e guardado; os scripts ganham sourceURL (aparecem pelo nome no DevTools da conta). */
+  private ler(arquivo: string, script: boolean): string {
+    let c = this.codigos.get(arquivo)
+    if (c === undefined) {
+      c = readFileSync(arquivo, 'utf8').replace(/^\uFEFF/, '')
+      if (script) c += `\n//# sourceURL=bogo-modulos://${relative(this.d.raiz, arquivo).replace(/\\/g, '/')}`
+      this.codigos.set(arquivo, c)
+    }
+    return c
+  }
+
+  /** O background da extensão segurava o PC acordado com ≥ 1 aba do jogo; aqui, com ≥ 1 página PokeIdle com módulos. */
+  private atualizarEnergia(): void {
+    const precisa = [...this.paginas.values()].some((p) => !p.wc.isDestroyed() && algumLigado(p.flags))
+    if (precisa && this.bloqueio === undefined) this.bloqueio = powerSaveBlocker.start('prevent-app-suspension')
+    else if (!precisa && this.bloqueio !== undefined) {
+      powerSaveBlocker.stop(this.bloqueio)
+      this.bloqueio = undefined
+    }
+  }
+}
+
+function algumLigado(f: FlagsModulos): boolean { return Object.values(f).some(Boolean) }

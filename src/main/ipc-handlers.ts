@@ -3,6 +3,7 @@ import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents }
 import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
 import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
 import type { ExtensionHost } from './extensions/extension-host'
+import type { StoreModulos } from './modulos/store-modulos'
 import type { ProfileStore } from './store/profile-store'
 import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
@@ -49,6 +50,8 @@ export interface DepsHandlers {
   testarNotificacao?: () => Promise<ResultadoTeste[]>
   /** Aviso (canais de notificação) para um report 'alerta' de extensão. */
   avisar?: (texto: string, perfilId: string) => void
+  /** Storage dos módulos PokeIdle (o editor lê/grava o intervalo do auto capturar). */
+  modulos?: StoreModulos
 }
 
 const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
@@ -270,6 +273,19 @@ export function registrarHandlers(d: DepsHandlers): void {
     } catch (e) { return { ok: false, erro: (e as Error).message } }
   })
   handle(IPC.testarNotificacao, () => d.testarNotificacao?.() ?? [])
+
+  const perfilDosModulos = (perfilId: unknown): string => {
+    if (!d.modulos) throw new Error('Módulos PokeIdle indisponíveis')
+    if (!ehTexto(perfilId) || !d.store.dados.perfis.some((p) => p.id === perfilId)) throw new Error('Perfil não encontrado')
+    return perfilId
+  }
+  handle(IPC.modulosGet, ({ perfilId, chaves }: { perfilId: string; chaves: null | string | string[] | Record<string, unknown> }) =>
+    d.modulos!.get(perfilDosModulos(perfilId), chaves ?? null))
+  handle(IPC.modulosSet, ({ perfilId, itens }: { perfilId: string; itens: Record<string, unknown> }) => {
+    const id = perfilDosModulos(perfilId)
+    if (!itens || typeof itens !== 'object' || Array.isArray(itens)) throw new Error('Itens inválidos')
+    d.modulos!.set(id, itens)
+  })
 
   handle(IPC.recentes, (filtro?: FiltroRecentes) => d.log.recentes(filtro ?? {}))
   handle(IPC.resumo, () => d.log.resumoDoDia())

@@ -4,7 +4,8 @@
   import { dados, jogos } from '../lib/stores'
   import { onDestroy } from 'svelte'
   import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
-  import { acaoPerfil, gravarLoginJogo, kickLogin, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { acaoPerfil, gravarLoginJogo, gravarModulos, kickLogin, lerModulos, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
@@ -101,7 +102,8 @@
     if (!novo && !atual) { erro = $t('editor.removido'); return }
     const final: Profile = atual
       ? { ...atual, apelido: editado.apelido, cor: editado.cor, ligado: editado.ligado, twitchId: editado.twitchId, kickId: editado.kickId,
-          vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras, extensoes: editado.extensoes, autoRelogin: editado.autoRelogin }
+          vinculoConfirmado: editado.vinculoConfirmado, abasExtras: editado.abasExtras, extensoes: editado.extensoes, autoRelogin: editado.autoRelogin,
+          modulos: editado.modulos }
       : editado
     // Extensão removida com o editor aberto não volta para o perfil.
     const instaladas = new Set(get(dados)?.extensoes.map((x) => x.id))
@@ -110,6 +112,9 @@
       await salvarPerfil(final)
       // E-mail e senha preenchidos gravam no cofre; em branco mantém o que já estava salvo.
       if (loginEmail.trim() && loginSenha) await gravarLoginJogo(final.id, loginEmail, loginSenha)
+      // Mesma regra do popup da extensão: max(150, n || 800).
+      const ms = Math.max(150, Number(intervalo) || INTERVALO_PADRAO)
+      if (final.gameId === JOGO_POKEIDLE && ms !== intervaloLido) await gravarModulos(final.id, { intervalMs: ms })
       salvo = true; onfechar()
     } catch (e) { erro = (e as Error).message }
   }
@@ -117,6 +122,17 @@
     if (!confirmando) { confirmando = true; return }
     try { await removerPerfil(rascunho.id); onfechar() } catch (e) { erro = (e as Error).message }
   }
+  // Módulos PokeIdle: liga/desliga por conta (Profile.modulos) e o intervalo do auto capturar (storage dos módulos).
+  const ehPokeIdle = $derived(rascunho.gameId === JOGO_POKEIDLE)
+  const flags = $derived(flagsEfetivas(rascunho.modulos))
+  const extPokeIdle = $derived(temExtensaoPokeIdle(rascunho, $dados?.extensoes ?? []))
+  const INTERVALO_PADRAO = 800
+  let intervalo = $state(INTERVALO_PADRAO)
+  let intervaloLido = INTERVALO_PADRAO
+  if (existente) void lerModulos(existente.id, { intervalMs: INTERVALO_PADRAO }).then((r) => {
+    const v = Number(r.intervalMs); intervalo = intervaloLido = Number.isFinite(v) ? v : INTERVALO_PADRAO
+  }).catch(() => {})
+  function mudarModulo(id: ModuloPokeIdle, ligado: boolean) { rascunho.modulos = { ...rascunho.modulos, [id]: ligado } }
   const abrirVinculo = (p: 'twitch' | 'kick') => void acaoPerfil({ perfilId: rascunho.id, acao: 'abrirVinculo', arg: p }).catch((e) => { erro = (e as Error).message })
 </script>
 
@@ -189,6 +205,21 @@
       {#if !novo && ($dados?.extensoes.length ?? 0) > 0}<span class="mudo">{$t('editor.ext_recarrega')}</span>{/if}
     </fieldset>
 
+    {#if ehPokeIdle}
+      <fieldset>
+        <legend>{$t('modulos.titulo')}</legend>
+        {#if extPokeIdle}<p class="aviso">{$t('modulos.aviso_ext')}</p>{/if}
+        {#each MODULOS_POKEIDLE as m (m.id)}
+          <label class="check modulo"><input type="checkbox" role="switch" checked={flags[m.id]}
+            onchange={(e) => mudarModulo(m.id, e.currentTarget.checked)} />
+            <span><strong>{m.titulo}</strong><span class="mudo">{m.descricao}</span></span></label>
+        {/each}
+        <label>{$t('modulos.intervalo')}
+          <input type="number" min="150" step="50" bind:value={intervalo} disabled={!flags.autoCaptura} /></label>
+        <span class="mudo">{$t('modulos.recarrega')}</span>
+      </fieldset>
+    {/if}
+
     <fieldset>
       <legend>{$t('editor.abas')}</legend>
       {#each rascunho.abasExtras as aba, i (i)}
@@ -243,4 +274,8 @@
   footer { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
   .esp { flex: 1; }
   .perigo { color: var(--erro); border-color: var(--erro); }
+  label.modulo { align-items: flex-start; }
+  label.modulo input { margin-top: 2px; }
+  label.modulo > span { display: flex; flex-direction: column; gap: 2px; }
+  .aviso { color: var(--aviso, #f0b429); font-size: 12px; margin: 0; }
 </style>

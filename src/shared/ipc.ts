@@ -37,6 +37,8 @@ export const IPC = {
   importar: 'hub:importar',        // invoke → ResultadoArquivo: seletor "Abrir", acrescenta perfis/contas e recarrega as views
   notifSegredo: 'hub:notifSegredo', // invoke {canal, valor: string|null}: grava (ou apaga, com null) webhook/token no cofre; nunca devolve o segredo
   testarNotificacao: 'hub:testarNotificacao', // invoke → ResultadoTeste[]: manda um aviso de teste a cada canal ligado
+  modulosGet: 'hub:modulosGet',    // invoke {perfilId, chaves}: lê o storage dos módulos PokeIdle do perfil (semântica do chrome.storage.local.get)
+  modulosSet: 'hub:modulosSet',    // invoke {perfilId, itens}: grava no storage dos módulos PokeIdle do perfil
 } as const
 
 /** Botão de extensão na BarraConta (manifest "action"); ícone como data: URL. */
@@ -47,6 +49,24 @@ export interface PedidoPopup { perfilId: string; extId: string; ancora: Ret }
 /** Canal do window.idleHub.report (preload do jogo → main); fora do prefixo "hub:" de propósito. */
 export const CANAL_REPORT = 'idleHub:report'
 export interface ReportExtensao { tipo: 'info' | 'conquista' | 'alerta'; texto: string; valor?: number }
+
+/**
+ * Canais dos módulos PokeIdle (preload do jogo ⇄ main); fora do prefixo "hub:" de propósito.
+ * O perfil sempre vem do webContents remetente, nunca do conteúdo.
+ */
+export const CANAL_MODULOS = {
+  scripts: 'modulos:scripts',               // sendSync(urlDaPagina) → RespostaScriptsModulos | null
+  storageGet: 'modulos:storage:get',        // invoke chaves → Record<string, unknown>
+  storageSet: 'modulos:storage:set',        // invoke itens
+  storageRemove: 'modulos:storage:remove',  // invoke chaves
+  storageMudou: 'modulos:storage:mudou',    // main → view: changes (chrome.storage.onChanged)
+  mensagem: 'modulos:mensagem',             // invoke msg: chrome.runtime.sendMessage da página → resposta do main
+  paraView: 'modulos:paraView',             // main → view: {id, msg}, entregue no chrome.runtime.onMessage
+  resposta: 'modulos:resposta'              // invoke {id, resposta}: o sendResponse da view
+} as const
+export interface RespostaScriptsModulos { scripts: { codigo: string; quando: 'start' | 'idle' }[] }
+export interface MensagemParaView { id: number; msg: unknown }
+export interface RespostaDaView { id: number; resposta: unknown }
 
 export interface PedidoCofreLogin { perfilId: string; email?: string; senha?: string }
 /** cancelou: o usuário fechou o seletor. perfis/contas: quantos itens entraram (importar). */

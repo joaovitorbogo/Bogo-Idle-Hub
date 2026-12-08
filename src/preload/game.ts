@@ -1,5 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import { CANAL_REPORT, type ReportExtensao } from '../shared/ipc'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import { CANAL_MODULOS, CANAL_REPORT, type ReportExtensao, type RespostaScriptsModulos } from '../shared/ipc'
+import { ID_EXTENSAO_MODULOS } from '../shared/modulos'
+import { criarChromeShim } from './chrome-shim'
 // Limitador de rAF no mundo da página: fps controlado pelo main.
 // A função é serializada para o mundo da página: não pode usar nada de fora dela.
 contextBridge.executeInMainWorld({
@@ -36,3 +38,23 @@ contextBridge.exposeInMainWorld('idleHub', {
     ipcRenderer.send(CANAL_REPORT, { tipo: String(r?.tipo ?? ''), texto: String(r?.texto ?? '').slice(0, 500), valor })
   }
 })
+
+// Módulos PokeIdle: o main só devolve scripts para a view de um perfil PokeIdle (em https://pokeidle.io/*)
+// sem a extensão PokeIdle Hub ligada. O shim `chrome` fica no mundo da página como __bogoChrome (o
+// window.chrome do Chromium fica intacto) e cada script recebe o shim como parâmetro `chrome`.
+// webFrame.executeJavaScript roda o texto no mundo da página sem passar pelo CSP do jogo (que barra
+// eval e <script> inline) e, chamado aqui no corpo do preload, antes de qualquer script da página.
+const modulos = ipcRenderer.sendSync(CANAL_MODULOS.scripts, location.href) as RespostaScriptsModulos | null
+if (modulos && modulos.scripts.length > 0) {
+  contextBridge.exposeInMainWorld('__bogoChrome', criarChromeShim({
+    invoke: (canal, arg) => ipcRenderer.invoke(canal, arg),
+    on: (canal, cb) => { ipcRenderer.on(canal, (_e, v) => cb(v)) }
+  }, { extensaoId: ID_EXTENSAO_MODULOS }))
+  const rodar = (codigo: string) => {
+    webFrame.executeJavaScript(`(function(chrome){\n${codigo}\n})(window.__bogoChrome)`)
+      .catch((e: unknown) => console.error('[Bogo-Idle-Hub] módulo PokeIdle falhou:', e))
+  }
+  for (const s of modulos.scripts) if (s.quando === 'start') rodar(s.codigo)
+  const idle = modulos.scripts.filter((s) => s.quando === 'idle')
+  if (idle.length > 0) document.addEventListener('DOMContentLoaded', () => { for (const s of idle) rodar(s.codigo) }, { once: true })
+}

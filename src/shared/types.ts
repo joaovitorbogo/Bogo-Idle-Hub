@@ -1,3 +1,5 @@
+import type { ModuloPokeIdle } from './modulos'
+
 export type Plataforma = 'twitch' | 'kick'
 
 export interface Game {
@@ -25,6 +27,8 @@ export interface Profile {
   vinculoConfirmado: { twitch: boolean; kick: boolean }
   autoRelogin: boolean
   ligado: boolean
+  /** Módulos PokeIdle ligados/desligados nesta conta (só perfis do PokeIdle); o que falta usa o padrão do módulo. */
+  modulos?: Partial<Record<ModuloPokeIdle, boolean>>
 }
 
 export interface CanalFarm { slug: string; ativo: boolean }
