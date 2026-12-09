@@ -33,6 +33,8 @@ export interface OpAutoCfg {
   selar: boolean
   /** Frasco usado nas sombras. */
   frasco: string
+  /** Avisar (Histórico e notificações) quando aparece sombra croma ou desta raridade para cima, e se foi selada. */
+  avisoSombra: AvisoSombraOp
   /** Depois de recarregar: clicar em "Entrar" na página inicial e em "Zarpar" na tela de entrada (ligado por padrão). */
   entrar: boolean
   /** Nível de referência: o menor da tripulação (todos podem lutar), o maior ou o do pirata selecionado no jogo. */
@@ -45,6 +47,10 @@ export interface OpAutoCfg {
 }
 
 export type BaseNivelOp = 'menor' | 'maior' | 'ativo'
+/** 'croma' = só as cromas; uma raridade = as cromas e as dessa raridade para cima (TIER do jogo). */
+export type AvisoSombraOp = 'desligado' | 'croma' | 'raro' | 'epico' | 'lendario' | 'mitico'
+export const AVISOS_SOMBRA_OP: readonly AvisoSombraOp[] = ['desligado', 'croma', 'raro', 'epico', 'lendario', 'mitico']
+export const AVISO_SOMBRA_PADRAO: AvisoSombraOp = 'lendario'
 export const BASES_NIVEL_OP: readonly BaseNivelOp[] = ['menor', 'maior', 'ativo']
 export const FRASCO_OP_PADRAO = 'Frasco de Sombra'
 
@@ -102,6 +108,7 @@ export function normalizarOpAuto(v: unknown): OpAutoCfg {
     selar: !!o.selar,
     entrar: o.entrar !== false,
     frasco: texto(o.frasco, 60) ?? FRASCO_OP_PADRAO,
+    avisoSombra: AVISOS_SOMBRA_OP.includes(o.avisoSombra as AvisoSombraOp) ? (o.avisoSombra as AvisoSombraOp) : AVISO_SOMBRA_PADRAO,
     base: BASES_NIVEL_OP.includes(o.base as BaseNivelOp) ? (o.base as BaseNivelOp) : 'menor',
     margem: Number.isFinite(margem) ? Math.max(-10, Math.min(10, margem)) : 0,
     reserva: inteiro(o.reserva),

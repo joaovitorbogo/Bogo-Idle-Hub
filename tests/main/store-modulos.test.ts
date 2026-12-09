@@ -24,6 +24,17 @@ describe('StoreModulos', () => {
     expect(s.get('a', ['x', 'z', 'nao'])).toEqual({ x: 1, z: { w: 3 } })
   })
 
+  it('hub_pulso fica só na memória: um set só dele não grava em disco, mas avisa e é lido', () => {
+    const mudou: Mudanca[] = []
+    s.on('mudou', (_id: string, m: Mudanca) => mudou.push(m))
+    s.set('a', { hub_pulso: { em: 1 } })
+    expect(existsSync(join(dir, 'a.json'))).toBe(false)
+    expect(s.get('a', 'hub_pulso')).toEqual({ hub_pulso: { em: 1 } })
+    expect(mudou).toHaveLength(1)
+    s.set('a', { x: 1 })
+    expect(JSON.parse(readFileSync(join(dir, 'a.json'), 'utf8'))).toEqual({ x: 1 })
+  })
+
   it('get devolve cópia: mexer no resultado não muda o guardado', () => {
     s.set('a', { regras: [{ id: 1 }] })
     const r = s.get('a', 'regras') as { regras: { id: number }[] }

@@ -3,7 +3,7 @@
   // e repor a loja. Grava a config inteira em `hub_op_auto` (só o editor escreve nela); a página publica loja e estado.
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
-  import { BASES_NIVEL_OP, CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, LOJA_OP_PADRAO, estadoOpDe, lojaOpDe, normalizarOpAuto, type BaseNivelOp, type EstadoOp, type ItemLojaOp, type OpAutoCfg } from '../../shared/onepiece'
+  import { AVISOS_SOMBRA_OP, BASES_NIVEL_OP, CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, LOJA_OP_PADRAO, estadoOpDe, lojaOpDe, normalizarOpAuto, type AvisoSombraOp, type BaseNivelOp, type EstadoOp, type ItemLojaOp, type OpAutoCfg } from '../../shared/onepiece'
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
   import VotoOnePiece from './VotoOnePiece.svelte'
@@ -106,6 +106,13 @@
           </select></label>
       </div>
     {/if}
+    <div class="sub">
+      <label class="linha">{$t('op.aviso_sombra')}
+        <select value={cfg.avisoSombra} onchange={(e) => salvar({ avisoSombra: e.currentTarget.value as AvisoSombraOp })}>
+          {#each AVISOS_SOMBRA_OP as a (a)}<option value={a}>{$t(`op.aviso_${a}`)}</option>{/each}
+        </select></label>
+      <span class="mudo">{$t('op.aviso_sombra_dica')}</span>
+    </div>
 
     <label class="check"><input type="checkbox" role="switch" checked={cfg.votar} onchange={(e) => salvar({ votar: e.currentTarget.checked })} />
       <span><strong>{$t('op.votar')}</strong><span class="mudo">{$t('op.votar_dica')}</span></span></label>

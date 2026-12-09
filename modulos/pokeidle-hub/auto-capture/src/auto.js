@@ -536,6 +536,22 @@
   }
   setInterval(avaliar, AVALIAR_A_CADA_MS);
 
+  // PATCH Hub: pulso para o Hub (src/shared/pulso.ts). A cada minuto grava `hub_pulso` com a automação ligada e desde
+  // quando a página está sem o servidor do jogo; se o pulso parar ou o jogo não voltar, o Hub recarrega a conta.
+  const CHAVE_HUB_PULSO = 'hub_pulso';
+  let semJogoDesde = 0;
+  function pulso() {
+    if (!armazem) return;
+    const t = Date.now();
+    const ativo = !!(cfg.trocarHunt || cfg.reporEstoque);
+    const conectada = PIH.socket?.readyState === 1 && !!eu;
+    if (!ativo || conectada) semJogoDesde = 0;
+    else if (!semJogoDesde) semJogoDesde = t;
+    Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB_PULSO]: { em: t, ativo, semJogoDesde } })).catch(() => {});
+  }
+  setInterval(pulso, 60_000);
+  setTimeout(pulso, 30_000);
+
   // ---- o bloco no painel "Onde caçar?" (D-11) --------------------------------------------
   // Feito com as classes do próprio jogo (`.painel`, `.painel-cab`, `.btn-painel-toggle`,
   // `.auto-linha`, `.auto-chip`, `.auto-dica`, `.selo-vip`) para ser igual ao painel de
@@ -711,6 +727,6 @@
 
   PIH.auto = {
     blocoPainel, ligarPainel, avaliar, cfg,
-    _interno: { escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano },
+    _interno: { escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano, pulso },
   };
 })(globalThis);

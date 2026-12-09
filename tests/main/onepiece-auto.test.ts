@@ -502,3 +502,123 @@ describe('onepiece/auto.js: Vote e Ganhe (TopIdle e IdleHub)', () => {
     expect(interno.esperaVoto({ topidle: { ligado: false, proximo: 3 * MIN }, idlehub: { ligado: true, proximo: 60 * MIN } }, 0)).toBe(10 * MIN)
   })
 })
+
+describe('onepiece/auto.js: aviso de sombra rara ou croma', () => {
+  const SOMBRA = (id: number, o: { k?: string; sh?: number; tier?: string } = {}) => [id, o.k ?? 'buggy', 100, 200, o.sh ?? 0, o.tier ?? 'comum', 5, 30]
+  const alertas = (r: { tipo: string; texto: string }[]) => r.filter((x) => x.tipo === 'alerta').map((x) => x.texto)
+  it('deveAvisarSombra: croma sempre (menos desligado); raridade daquela para cima', () => {
+    const { interno } = carregar()
+    const av = interno.deveAvisarSombra
+    expect(av({ sh: true, tier: 'comum' }, 'croma')).toBe(true)
+    expect(av({ sh: false, tier: 'mitico' }, 'croma')).toBe(false)
+    expect(av({ sh: false, tier: 'lendario' }, 'lendario')).toBe(true)
+    expect(av({ sh: false, tier: 'mitico' }, 'lendario')).toBe(true)
+    expect(av({ sh: false, tier: 'epico' }, 'lendario')).toBe(false)
+    expect(av({ sh: false, tier: 'raro' }, 'raro')).toBe(true)
+    expect(av({ sh: true, tier: 'mitico' }, 'desligado')).toBe(false)
+  })
+  it('avisa uma vez quando aparece (mesmo com a captura desligada) e de novo com o resultado do frasco', async () => {
+    const { ws, reports } = carregar() // padrão: "lendario"
+    await tick()
+    ws.receber(ESTADO)
+    ws.receber({ t: 'caca-ret', ilha: 'orange' })
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(7, { tier: 'lendario' }), SOMBRA(8)] })
+    expect(alertas(reports)).toEqual(['One Piece: sombra Lendária de Buggy apareceu em Orange Town'])
+    ws.receber({ t: 'caca-ret', cheio: 1, c: [SOMBRA(7, { tier: 'lendario' })] }) // a lista inteira de novo: não repete
+    expect(alertas(reports)).toHaveLength(1)
+    ws.receber({ t: 'caca-ret', ev: [{ e: 'selo', corpo: 7, ok: true, k: 'buggy', t: 'lendario' }] })
+    expect(alertas(reports).at(-1)).toBe('One Piece: selou a sombra Lendária de Buggy')
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(9, { k: 'luffy', sh: 1 })] })
+    ws.receber({ t: 'caca-ret', ev: [{ e: 'selo', corpo: 9, ok: false }] })
+    expect(alertas(reports).slice(-2)).toEqual([
+      'One Piece: sombra croma Comum de Luffy apareceu em Orange Town',
+      'One Piece: a sombra croma Comum de Luffy escapou do frasco'
+    ])
+    ws.receber({ t: 'caca-ret', ev: [{ e: 'selo', corpo: 8, ok: true }] }) // comum: nada
+    expect(alertas(reports)).toHaveLength(4)
+  })
+  it('desligado: nada', async () => {
+    const { ws, reports } = carregar({ cfg: { avisoSombra: 'desligado' } })
+    await tick()
+    ws.receber(ESTADO)
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(7, { tier: 'mitico', sh: 1 })] })
+    expect(alertas(reports)).toEqual([])
+  })
+  it('o nome da espécie vem do script do jogo (SP), senão da chave com a primeira letra maiúscula', () => {
+    const { interno } = carregar()
+    expect(interno.extrairNomes('SP={luffy:{n:"Monkey D. Luffy",t:"luta",papel:"x"},buggy:{n:"Buggy",t:"tiro"}}')).toEqual({ luffy: 'Monkey D. Luffy', buggy: 'Buggy' })
+  })
+})
+
+describe('onepiece/auto.js: avisos de falta de frasco e de berries', () => {
+  const SOMBRA = (id: number) => [id, 'buggy', 100, 200, 0, 'comum', 5, 30]
+  const alertas = (r: { tipo: string; texto: string }[]) => r.filter((x) => x.tipo === 'alerta').map((x) => x.texto)
+  const SEM_FRASCO = { ...ESTADO, itens: { Onigiri: 3 } }
+  it('captura ligada sem frasco: avisa uma vez (se a compra automática não repõe o frasco)', async () => {
+    const { ws, interno, reports } = carregar({ cfg: { selar: true } })
+    await tick()
+    ws.receber(SEM_FRASCO)
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(7)] })
+    interno.passoSelo()
+    interno.passoSelo()
+    expect(alertas(reports)).toEqual(['One Piece: acabou o Frasco de Sombra: a captura de sombras parou (compre no Mercador ou ligue a reposição dele)'])
+  })
+  it('com a reposição do frasco ligada, quem avisa é a falta de berries (se faltar)', async () => {
+    const { ws, interno, reports } = carregar({ cfg: { selar: true, comprar: true, regras: { 'Frasco de Sombra': { min: 10, alvo: 50 } } } })
+    await tick()
+    ws.receber(SEM_FRASCO)
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(7)] })
+    interno.passoSelo()
+    expect(alertas(reports)).toEqual([])
+  })
+  it('berries: avisa uma vez por item que não dá para repor; volta a avisar depois de resolver e faltar de novo', async () => {
+    const { ws, interno, reports } = carregar({ cfg: { comprar: true, reserva: 1000, regras: { Onigiri: { min: 10, alvo: 50 } } } })
+    await tick()
+    ws.receber({ ...ESTADO, conta: { berries: 1010, ilhaMax: 'orange' } })
+    interno.ciclo()
+    interno.ciclo()
+    expect(alertas(reports)).toEqual(['One Piece: sem berries para repor Onigiri (custa ฿30; livres acima da reserva: ฿10)'])
+    ws.receber({ t: 'estado-delta', itens: { Onigiri: 20 } })
+    interno.ciclo()
+    ws.receber({ t: 'estado-delta', itens: { Onigiri: 2 } })
+    interno.ciclo()
+    expect(alertas(reports)).toHaveLength(2)
+  })
+  it('itensSemBerries: só os itens abaixo do mínimo que não cabem nas berries livres', () => {
+    const { interno } = carregar()
+    const st = { ...interno.estadoVazio(), pronto: true, berries: 100, itens: { Onigiri: 0, Carne: 0 } }
+    const cfg = { comprar: true, reserva: 50, regras: { Onigiri: { min: 1, alvo: 1 }, Carne: { min: 1, alvo: 1 } } }
+    expect(interno.itensSemBerries(st, cfg, interno.LOJA_PADRAO)).toEqual([{ item: 'Carne', preco: 60, livre: 50 }])
+    expect(interno.itensSemBerries(st, { ...cfg, comprar: false }, interno.LOJA_PADRAO)).toEqual([])
+  })
+})
+
+describe('onepiece/auto.js: pulso para o Hub', () => {
+  it('grava hub_pulso: ativo só na página do jogo com alguma automação; semJogoDesde quando sem servidor', async () => {
+    let agora = 1000
+    const { ws, interno, storage } = carregar({ cfg: { comprar: true }, agora: () => agora })
+    await tick()
+    interno.pulso()
+    expect(storage.hub_pulso).toEqual({ em: 1000, ativo: true, semJogoDesde: 1000 }) // ainda sem o estado do jogo
+    ws.receber(ESTADO)
+    agora = 2000
+    interno.pulso()
+    expect(storage.hub_pulso).toEqual({ em: 2000, ativo: true, semJogoDesde: 0 })
+    ;(ws as unknown as { readyState: number }).readyState = 3
+    agora = 3000
+    interno.pulso()
+    agora = 4000
+    interno.pulso()
+    expect(storage.hub_pulso).toEqual({ em: 4000, ativo: true, semJogoDesde: 3000 })
+  })
+  it('fora do /jogar ou sem automação ligada: ativo false', async () => {
+    const fora = carregar({ cfg: { comprar: true }, pagina: '/entrar' })
+    await tick()
+    fora.interno.pulso()
+    expect(fora.storage.hub_pulso).toMatchObject({ ativo: false })
+    const nada = carregar()
+    await tick()
+    nada.interno.pulso()
+    expect(nada.storage.hub_pulso).toMatchObject({ ativo: false })
+  })
+})

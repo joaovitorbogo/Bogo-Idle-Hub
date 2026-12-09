@@ -78,6 +78,14 @@ Quando o Turnstile não passa sozinho em 45 s, a janela aparece (`VOTO_AUTO_ATEN
 agora espera mais 3 min (`ESPERA_CLIQUE_MS`) a pessoa marcar o "Confirme que é humano" e então conclui o voto
 sozinho; antes desistia na hora e a pessoa tinha de clicar em "Votar" à mão. Marcado com `PATCH Hub`.
 
+## Patch 9: pulso do Auto Hunt para o Hub (`auto-capture/src/auto.js`)
+
+A cada minuto (o primeiro aos 30 s) grava `hub_pulso` = `{ em, ativo, semJogoDesde }` no storage do perfil: `ativo`
+com a troca de hunt ou a reposição ligada; `semJogoDesde` = desde quando a página está sem o socket do jogo aberto
+(`PIH.socket`) ou sem estado (0 = conectada). O `MonitorPulso` do Hub (`src/main/modulos/monitor-pulso.ts`) recarrega
+a conta quando o pulso para ou o jogo não volta em 10 min, e avisa se continuar depois de recarregar. A chave fica só
+na memória do Hub (não vai para o disco). Marcado com `PATCH Hub`.
+
 ## Arquivos do Hub (não vêm da extensão): `comparador/`
 
 O **Comparador PvE** é do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por causa dele. Ao trazer

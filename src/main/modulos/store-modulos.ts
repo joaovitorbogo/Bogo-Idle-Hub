@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHAVE_AUTO_HUNT, mesclarAutoHunt } from '../../shared/auto-hunt'
+import { CHAVE_PULSO } from '../../shared/pulso'
 
 export type Mudancas = Record<string, { oldValue?: unknown; newValue?: unknown }>
 type Dados = Record<string, unknown>
@@ -10,6 +11,8 @@ type Dados = Record<string, unknown>
 const ID_OK = /^[A-Za-z0-9_-]{1,100}$/
 
 const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** Chaves que nunca vão para o disco (valem só enquanto o Hub está aberto). */
+const SO_MEMORIA: ReadonlySet<string> = new Set([CHAVE_PULSO])
 
 /**
  * O chrome.storage.local dos módulos PokeIdle, um por perfil, em `<dir>/<perfilId>.json`.
@@ -64,11 +67,16 @@ export class StoreModulos extends EventEmitter {
   }
 
   private concluir(perfilId: string, d: Dados, mudancas: Mudancas): void {
-    if (Object.keys(mudancas).length === 0) return
-    mkdirSync(this.dir, { recursive: true })
-    const arq = this.arquivo(perfilId)
-    writeFileSync(arq + '.tmp', JSON.stringify(d))
-    renameSync(arq + '.tmp', arq)
+    const chaves = Object.keys(mudancas)
+    if (chaves.length === 0) return
+    // Só chaves de memória (o pulso de cada minuto): não vale reescrever o arquivo da conta por elas.
+    if (chaves.some((k) => !SO_MEMORIA.has(k))) {
+      mkdirSync(this.dir, { recursive: true })
+      const arq = this.arquivo(perfilId)
+      const gravar = Object.fromEntries(Object.entries(d).filter(([k]) => !SO_MEMORIA.has(k)))
+      writeFileSync(arq + '.tmp', JSON.stringify(gravar))
+      renameSync(arq + '.tmp', arq)
+    }
     this.emit('mudou', perfilId, structuredClone(mudancas))
   }
 

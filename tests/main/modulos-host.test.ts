@@ -120,6 +120,18 @@ describe('ModulosHost: automação do One Piece Idle', () => {
     expect(carregar(op.id, 'https://accounts.google.com/')).toBeNull()
     expect(carregar(poke.id, 'https://oneidlepiece.com/jogar')).toBeNull()
   })
+  it('comAutomacao: só a página atual que recebeu uma automação com pulso (auto.js do One Piece / Auto Hunt)', () => {
+    expect(host.comAutomacao(op.id)).toBe(false) // ainda não carregou
+    carregar(op.id, 'https://oneidlepiece.com/jogar')
+    expect(host.comAutomacao(op.id)).toBe(true)
+    carregar(op.id, 'https://accounts.google.com/')
+    expect(host.comAutomacao(op.id)).toBe(false)
+    carregar(poke.id, 'https://pokeidle.io/app') // padrão: "Onde caçar? + Auto Hunt" ligado
+    expect(host.comAutomacao(poke.id)).toBe(true)
+    store.salvarPerfil({ ...poke, modulos: { ondeCacar: false } })
+    carregar(poke.id, 'https://pokeidle.io/app')
+    expect(host.comAutomacao(poke.id)).toBe(false)
+  })
   it('a página do One Piece usa o storage da própria conta (config ao vivo e estado publicado)', async () => {
     carregar(op.id, 'https://oneidlepiece.com/jogar')
     const e = { sender: gvm.views.get(op.id)!.webContents }

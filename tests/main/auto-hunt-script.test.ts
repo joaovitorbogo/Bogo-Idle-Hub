@@ -38,7 +38,7 @@ function carregar(opts: { local?: Record<string, string>; storage?: Record<strin
   vm.createContext(ctx)
   vm.runInContext(CODIGO, ctx)
   const auto = (ctx.__pokeidleHunt as any).auto
-  return { auto, local, storage, ouvintes, sets, timeouts, liberar, handlers, interno: auto._interno }
+  return { auto, local, storage, ouvintes, sets, timeouts, liberar, handlers, interno: auto._interno, pih: ctx.__pokeidleHunt as Record<string, unknown> }
 }
 const tick = () => new Promise((r) => setImmediate(r))
 
@@ -235,5 +235,32 @@ describe('auto.js: ícone e estoque para o editor do Hub', () => {
     timeouts.slice(antes).forEach((fn) => fn())
     expect(estoque()).toHaveLength(2)
     expect(estoque()[1]).toEqual({ hub_auto_estoque: { 'ball:1': 11, 'item:7': 0 } })
+  })
+})
+
+describe('auto.js: pulso para o Hub (PATCH Hub)', () => {
+  it('grava hub_pulso: ativo com a troca de hunt ou a reposição ligada; semJogoDesde enquanto sem o servidor', async () => {
+    let agora = 1000
+    const { interno, storage, handlers, pih } = carregar({ storage: { hub_auto_hunt: { trocarHunt: true } }, agora: () => agora })
+    await tick(); await tick()
+    interno.pulso()
+    expect(storage.hub_pulso).toEqual({ em: 1000, ativo: true, semJogoDesde: 1000 }) // sem conexão e sem estado
+    pih.socket = { readyState: 1 }
+    handlers.estado({})
+    agora = 2000
+    interno.pulso()
+    expect(storage.hub_pulso).toEqual({ em: 2000, ativo: true, semJogoDesde: 0 })
+    pih.socket = { readyState: 3 }
+    agora = 3000
+    interno.pulso()
+    agora = 4000
+    interno.pulso()
+    expect(storage.hub_pulso).toEqual({ em: 4000, ativo: true, semJogoDesde: 3000 })
+  })
+  it('tudo desligado: ativo false', async () => {
+    const { interno, storage } = carregar({ storage: { hub_auto_hunt: { trocarHunt: false, reporEstoque: false } } })
+    await tick(); await tick()
+    interno.pulso()
+    expect(storage.hub_pulso).toMatchObject({ ativo: false, semJogoDesde: 0 })
   })
 })

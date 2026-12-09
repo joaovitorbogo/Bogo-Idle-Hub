@@ -126,6 +126,13 @@ export class ModulosHost {
     return [...this.paginas].filter(([, p]) => !p.wc.isDestroyed() && algumLigado(p.flags)).map(([perfilId, p]) => ({ perfilId, tabId: p.wc.id }))
   }
 
+  /** A página atual da conta recebeu uma automação que grava o pulso (auto.js do One Piece, Auto Hunt do PokeIdle). */
+  comAutomacao(perfilId: string): boolean {
+    const p = this.paginas.get(perfilId)
+    if (!p || p.wc.isDestroyed() || this.d.gvm.view(perfilId)?.webContents !== p.wc) return false
+    return p.op || (p.aceita && p.flags.ondeCacar)
+  }
+
   /** Entrega a mensagem no chrome.runtime.onMessage da view do perfil e devolve o sendResponse (undefined sem resposta). */
   enviarParaView(perfilId: string, msg: unknown): Promise<unknown> {
     const p = this.paginas.get(perfilId)

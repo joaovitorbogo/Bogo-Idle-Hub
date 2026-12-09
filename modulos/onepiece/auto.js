@@ -6,7 +6,9 @@
 // - Vote e Ganhe: lê na API do jogo (com o token do próprio jogo) se o voto no TopIdle e no IdleHub está liberado e
 //   avisa o Hub (OP_VOTO), que abre a página de voto numa janela oculta (src/main/modulos/voto.ts);
 // - captura as sombras da caçada com o frasco escolhido ("caca-frasco", o mesmo comando do clique na sombra);
-// - depois de recarregar, entra sozinho: "Entrar" na página inicial (/) e "Zarpar" na tela de entrada (/entrar).
+// - depois de recarregar, entra sozinho: "Entrar" na página inicial (/) e "Zarpar" na tela de entrada (/entrar);
+// - avisa (Histórico e notificações do Hub) sombra croma/rara, falta de frasco e falta de berries para repor a loja;
+// - grava um pulso por minuto (hub_pulso) para o Hub perceber quando a automação parou (src/shared/pulso.ts).
 // Só setTimeout (nada de requestAnimationFrame): a conta oculta no Hub não tem quadros.
 ;(function () {
   'use strict'
@@ -41,6 +43,14 @@
   /** Entrar depois de recarregar: a marca (sessionStorage) diz que foi o Hub que clicou em "Entrar" na página inicial. */
   const CHAVE_ENTRAR = 'hub_op_entrar'
   const VALIDADE_ENTRAR_MS = 3 * 60000
+  /** Pulso para o Hub (MonitorPulso): a cada minuto, com a automação ligada e a conexão com o servidor do jogo. */
+  const CHAVE_PULSO = 'hub_pulso'
+  const PULSO_MS = 60000
+  /** Raridades das sombras (TIER do jogo, da mais comum para a mais rara) e o nome no feminino ("sombra Lendária"). */
+  const RARIDADES = ['comum', 'incomum', 'raro', 'epico', 'lendario', 'mitico']
+  const NOME_RARIDADE = { comum: 'Comum', incomum: 'Incomum', raro: 'Rara', epico: 'Épica', lendario: 'Lendária', mitico: 'Mítica' }
+  const AVISOS_SOMBRA = ['desligado', 'croma', 'raro', 'epico', 'lendario', 'mitico']
+  const MAX_AVISADAS = 200
   const PASSO_ENTRAR_MS = 1000
   const MAX_PASSOS_ENTRAR = 90
 
@@ -91,6 +101,7 @@
     return {
       comprar: !!o.comprar, zarpar: !!o.zarpar, economia: !!o.economia, votar: !!o.votar,
       selar: !!o.selar, entrar: o.entrar !== false, frasco,
+      avisoSombra: AVISOS_SOMBRA.includes(o.avisoSombra) ? o.avisoSombra : 'lendario',
       base: o.base === 'maior' || o.base === 'ativo' ? o.base : 'menor',
       margem: Number.isFinite(margem) ? Math.max(-10, Math.min(10, margem)) : 0,
       reserva: inteiro(o.reserva), regras
@@ -147,10 +158,44 @@
         const falta = Number(x[7])
         st.sombras[chave] = { id: x[0], k: String(x[1] || ''), sh: !!x[4], tier: String(x[5] || 'comum'),
           ate: agora() + (falta > 0 ? falta : DURACAO_SOMBRA_S) * 1000 }
+        avisarSombra(chave, st.sombras[chave])
       }
     }
     if (Array.isArray(m.cr)) for (const id of m.cr) delete st.sombras[String(id)]
-    if (Array.isArray(m.ev)) for (const e of m.ev) if (e && e.e === 'selo' && e.corpo != null) delete st.sombras[String(e.corpo)]
+    if (Array.isArray(m.ev)) {
+      for (const e of m.ev) {
+        if (!e || e.e !== 'selo' || e.corpo == null) continue
+        delete st.sombras[String(e.corpo)]
+        resultadoSombra(String(e.corpo), !!e.ok)
+      }
+    }
+  }
+
+  // ---------- avisos de sombra rara ou croma ----------
+
+  /** Croma sempre (menos com o aviso desligado); senão, a raridade escolhida para cima. */
+  function deveAvisarSombra(z, nivel) {
+    if (!nivel || nivel === 'desligado') return false
+    if (z.sh) return true
+    if (nivel === 'croma') return false
+    return RARIDADES.indexOf(z.tier) >= RARIDADES.indexOf(nivel)
+  }
+  const nomeEspecie = (k) => nomes[k] || (k ? k.charAt(0).toUpperCase() + k.slice(1) : '?')
+  const descSombra = (z) => 'sombra ' + (z.sh ? 'croma ' : '') + (NOME_RARIDADE[z.tier] || z.tier) + ' de ' + nomeEspecie(z.k)
+  /** id -> sombra avisada (para avisar o resultado do frasco uma vez; a lista "cheio" repetida não avisa de novo). */
+  const avisadas = new Map()
+  function avisarSombra(chave, z) {
+    if (avisadas.has(chave) || !deveAvisarSombra(z, cfg.avisoSombra)) return
+    if (avisadas.size >= MAX_AVISADAS) avisadas.delete(avisadas.keys().next().value)
+    avisadas.set(chave, { k: z.k, tier: z.tier, sh: z.sh, resolvida: false })
+    const ilha = st.ilha ? ilhas.find((i) => i.id === st.ilha) : null
+    alerta(descSombra(z) + ' apareceu' + (ilha ? ' em ' + ilha.n : ''))
+  }
+  function resultadoSombra(chave, ok) {
+    const z = avisadas.get(chave)
+    if (!z || z.resolvida) return
+    z.resolvida = true
+    alerta(ok ? 'selou a ' + descSombra(z) : 'a ' + descSombra(z) + ' escapou do frasco')
   }
 
   function receber(m) {
@@ -176,7 +221,7 @@
   /** caca-ret que vale ler: ilha/estado sempre; sombras só com a captura ligada; o pirata ativo só com a base "ativo". */
   function cacaRetInteressa(d) {
     if (d.indexOf('"ilha"') >= 0 || d.indexOf('"est"') >= 0) return true
-    if (cfg.selar && (d.indexOf('"c":[[') >= 0 || d.indexOf('"cr":') >= 0 || d.indexOf('"cheio":') >= 0 || d.indexOf('"selo"') >= 0)) return true
+    if ((cfg.selar || cfg.avisoSombra !== 'desligado') && (d.indexOf('"c":[[') >= 0 || d.indexOf('"cr":') >= 0 || d.indexOf('"cheio":') >= 0 || d.indexOf('"selo"') >= 0)) return true
     return cfg.base === 'ativo' && d.indexOf('"ativo"') >= 0
   }
 
@@ -311,6 +356,19 @@
     return null
   }
 
+  /** Os itens abaixo do mínimo de que nem 1 unidade cabe nas berries acima da reserva (avisados uma vez cada). */
+  function itensSemBerries(s, c, lojaL) {
+    if (!c.comprar || !s.pronto || typeof s.berries !== 'number') return []
+    const livre = s.berries - (c.reserva || 0)
+    const out = []
+    for (const it of lojaL) {
+      const r = c.regras[it.nome]
+      if (!r || !(r.min > 0) || (s.itens[it.nome] || 0) >= r.min || livre >= it.preco) continue
+      out.push({ item: it.nome, preco: it.preco, livre: Math.max(0, livre) })
+    }
+    return out
+  }
+
   /** A próxima sombra para o frasco: croma primeiro, depois a que some antes. t = agora; bloqueadoAte = frasco recusado há pouco. */
   function proximaSombra(s, c, t, bloqueadoAte) {
     if (!c.selar || !s.pronto || s.wb || bloqueadoAte > t) return null
@@ -331,6 +389,16 @@
     const out = []
     let m
     while ((m = re.exec(js))) out.push({ id: m[1], n: m[2], min: Number(m[3]), max: Number(m[4]) })
+    return out
+  }
+  /** Nome de cada espécie (SP do jogo: `luffy:{n:"Monkey D. Luffy",t:"luta",...}`). */
+  function extrairNomes(js) {
+    const i = js.indexOf('SP={')
+    const trecho = i >= 0 ? js.slice(i, i + 800000) : ''
+    const re = /([a-z0-9_]+):\{n:"([^"]{1,60})",t:"/g
+    const out = {}
+    let m
+    while ((m = re.exec(trecho))) if (!(m[1] in out)) out[m[1]] = m[2]
     return out
   }
   function extrairLoja(js) {
@@ -358,6 +426,7 @@
   let cfg = normalizar({})
   let ilhas = ILHAS_PADRAO.slice()
   let loja = LOJA_PADRAO.slice()
+  let nomes = {}
   let aguardando = false
   let ultimoZarpar = -1e12
   let portoDesde = 0
@@ -381,6 +450,24 @@
     ultimaMsg = texto
     console.info('[Bogo-Idle-Hub] One Piece:', texto)
     try { if (historico && G.idleHub) G.idleHub.report({ tipo: 'info', texto: 'One Piece: ' + texto }) } catch { /* sem Hub */ }
+  }
+  /** Vai para o Histórico como alerta (e para as notificações, se o usuário ligou as das extensões). */
+  function alerta(texto) {
+    ultimaMsg = texto
+    console.info('[Bogo-Idle-Hub] One Piece:', texto)
+    try { if (G.idleHub) G.idleHub.report({ tipo: 'alerta', texto: 'One Piece: ' + texto }) } catch { /* sem Hub */ }
+  }
+  const fmt = (n) => { try { return Math.round(n).toLocaleString('pt-BR') } catch { return String(Math.round(n)) } }
+
+  /** Avisa cada item que ficou sem berries para repor; sai da lista quando resolve (e pode avisar de novo depois). */
+  let semBerries = new Set()
+  function avisarBerries() {
+    const agoraSem = new Set()
+    for (const f of itensSemBerries(st, cfg, loja)) {
+      agoraSem.add(f.item)
+      if (!semBerries.has(f.item)) alerta('sem berries para repor ' + f.item + ' (custa ฿' + fmt(f.preco) + '; livres acima da reserva: ฿' + fmt(f.livre) + ')')
+    }
+    semBerries = agoraSem
   }
 
   function comprar(c) {
@@ -457,6 +544,7 @@
           if (z) zarpar(z, l)
         }
       }
+      avisarBerries()
       publicar(l, t)
     } catch (e) { console.warn('[Bogo-Idle-Hub] One Piece:', e) }
   }
@@ -494,11 +582,30 @@
       const temSombra = Object.values(st.sombras).some((x) => !x.lancada && x.ate > t)
       if (temSombra && st.pronto && !((st.itens[cfg.frasco] || 0) > 0) && !avisouSemFrasco) {
         avisouSemFrasco = true
-        nota('sem ' + cfg.frasco + ' para as sombras (compre no Mercador)', false)
+        // Com a reposição do frasco ligada, a compra cuida (e, sem berries, quem avisa é o avisarBerries).
+        const repoe = cfg.comprar && cfg.regras[cfg.frasco] && cfg.regras[cfg.frasco].min > 0
+        if (repoe) nota('sem ' + cfg.frasco + ' para as sombras: esperando a reposição', false)
+        else alerta('acabou o ' + cfg.frasco + ': a captura de sombras parou (compre no Mercador ou ligue a reposição dele)')
       }
     } catch (e) { console.warn('[Bogo-Idle-Hub] One Piece:', e) }
   }
   function lacoSelo() { passoSelo(); setTimeout(lacoSelo, PASSO_SELO_MS) }
+
+  // ---------- pulso para o Hub ----------
+
+  let semJogoDesde = 0
+  /** ativo = na página do jogo com alguma automação ligada; semJogoDesde = desde quando sem o servidor (0 = conectada). */
+  function pulso() {
+    try {
+      const t = agora()
+      const ativo = /^\/jogar/.test(caminho()) && !!(cfg.comprar || cfg.zarpar || cfg.economia || cfg.selar)
+      const conectada = !!sock && sock.readyState === 1 && st.pronto
+      if (!ativo || conectada) semJogoDesde = 0
+      else if (!semJogoDesde) semJogoDesde = t
+      chrome.storage.local.set({ [CHAVE_PULSO]: { em: t, ativo, semJogoDesde } })
+    } catch { /* storage indisponível */ }
+  }
+  function lacoPulso() { pulso(); setTimeout(lacoPulso, PULSO_MS) }
 
   // ---------- entrar no jogo depois de recarregar ----------
 
@@ -609,6 +716,8 @@
         if (i.length) ilhas = i
         const l = extrairLoja(js)
         if (l.length) { loja = l; lojaPublicada = false }
+        const n = extrairNomes(js)
+        if (Object.keys(n).length) nomes = n
       }).catch(() => { /* fica com a cópia de reserva */ })
     } catch { /* idem */ }
   }
@@ -646,11 +755,13 @@
   setTimeout(laco, PASSO_MS)
   setTimeout(lacoSelo, PASSO_SELO_MS)
   setTimeout(() => lacoEntrar(0), PASSO_ENTRAR_MS)
+  setTimeout(lacoPulso, PULSO_MS / 2)
 
   G.__bogoOP = {
     _interno: {
       st, ILHAS_PADRAO, LOJA_PADRAO, estadoVazio, nivelRef, liberada, ilhaSugerida, decidirZarpar, proximaCompra,
       extrairIlhas, extrairLoja, ciclo, checarVoto, esperaVoto, proximaSombra, passoSelo, passoEntrar,
+      deveAvisarSombra, extrairNomes, itensSemBerries, pulso,
       cfg: () => cfg, ultimaMsg: () => ultimaMsg, desligouEco: () => { ecoPausado = true }
     }
   }

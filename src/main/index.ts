@@ -42,6 +42,8 @@ import { relogioReal } from '../shared/relogio'
 import { fpsMaximoValido } from '../shared/fps'
 import { gpuLigadaNoArquivo } from './gpu'
 import { Manutencao } from './manutencao'
+import { MonitorPulso } from './modulos/monitor-pulso'
+import { CHAVE_PULSO } from '../shared/pulso'
 import { JanelaRelatorio } from './relatorio'
 import { Atualizador, type UpdaterLike } from './atualizador'
 import { bloquearPasskeys } from './sem-passkey'
@@ -284,6 +286,15 @@ function iniciar(): App {
   governor.pidPainel = () => (painel.webContents.isDestroyed() ? undefined : painel.webContents.getOSProcessId())
   // Recarga automática periódica e "Impedir o repouso do PC" (Configurações).
   const manutencao = new Manutencao({ gvm, blocker: powerSaveBlocker, config: () => store.dados.config, registrar: (e) => log.registrar(e) })
+  // Automação parada com a página no ar (script morto ou sem o servidor do jogo): recarrega e, se não voltar, avisa.
+  if (!SEM_UPDATE) {
+    const pulso = new MonitorPulso({
+      ids: () => gvm.ids(), comAutomacao: (id) => modulos.comAutomacao(id),
+      pulso: (id) => storeModulos.get(id, CHAVE_PULSO)[CHAVE_PULSO], recarregar: (id) => gvm.recarregar(id),
+      registrar: (e) => log.registrar(e), agora: () => Date.now()
+    })
+    setInterval(() => pulso.tick(), 60_000)
+  }
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
   const farm = new FarmHost(join(aqui, 'farm.js'))
   farmAtual = farm

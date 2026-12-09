@@ -61,6 +61,19 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   "Selou …"/"escapou"), cromas primeiro; sem o frasco, o estado da conta avisa e nada é lançado.
 - [ ] Auto-zarpar com "Nível do pirata selecionado no jogo": trocar de pirata no jogo e ver a "ilha do nível" da conta
   acompanhar o nível dele.
+- [ ] Aviso de sombra (padrão "Croma ou Lendária para cima"): ao aparecer uma, o Histórico mostra "One Piece: sombra
+  Lendária de … apareceu em …" e depois "selou a …"/"escapou do frasco"; com as notificações das extensões ligadas,
+  chega no Discord/Telegram. Escolher "Só croma" e ver que as lendárias não avisam mais.
+- [ ] Sem o frasco (e sem a reposição dele ligada): o Histórico avisa "acabou o Frasco …" uma vez. Com "Comprar itens
+  sozinho" e berries abaixo da reserva: "sem berries para repor …" uma vez por item.
+- [ ] Objetivos do One Piece: as diárias "Votar no TopIdle" e "Votar no IdleHub" aparecem e se marcam sozinhas quando
+  o voto automático de cada site dá certo.
+
+## Automação parada (os dois jogos)
+
+- [ ] Com o Auto Hunt (PokeIdle) ou alguma automação do One Piece ligada, matar a conexão do jogo (DevTools da conta →
+  Network → Offline) por mais de 10 min: o Hub registra "Automação parada (… sem o servidor do jogo): recarregando" e
+  recarrega a conta; se continuar parada mais 10 min, registra "A automação continua parada…" (precisa de atenção).
 
 ## Bandeja, autostart e notificações
 
