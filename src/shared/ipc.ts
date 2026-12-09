@@ -9,7 +9,7 @@ export const IPC = {
   salvarConta: 'hub:salvarConta', removerConta: 'hub:removerConta',
   salvarConfig: 'hub:salvarConfig',
   areaViews: 'hub:areaViews',      // send {modo, area: Ret, hoverId?, focoId?, celulas?: Record<perfilId, Ret>}
-  acaoPerfil: 'hub:acaoPerfil',    // invoke {perfilId, acao: 'recarregar'|'ligar'|'desligar'|'devtools'|'abrirVinculo'|'abrirAba', arg?}
+  acaoPerfil: 'hub:acaoPerfil',    // invoke {perfilId, acao: 'recarregar'|'ligar'|'desligar'|'devtools'|'abrirVinculo'|'abrirAba'|'cockpit'|'ultra', arg?}
   estados: 'hub:estados',          // evento → Record<perfilId, EstadoConta>
   estadosStream: 'hub:estadosStream', // evento → Record<contaId, {estado: EstadoStream; canais: CanalStatus[]}>
   estadosAtuais: 'hub:estadosAtuais',             // invoke → Record<perfilId, EstadoConta> (estado inicial/F5)
@@ -131,12 +131,12 @@ export interface AreaViews {
   ids?: string[]
 }
 
-export type AcaoPerfil = 'recarregar' | 'ligar' | 'desligar' | 'devtools' | 'abrirVinculo' | 'abrirAba' | 'cockpit'
+export type AcaoPerfil = 'recarregar' | 'ligar' | 'desligar' | 'devtools' | 'abrirVinculo' | 'abrirAba' | 'cockpit' | 'ultra'
 
 export interface PedidoAcaoPerfil {
   perfilId: string
   acao: AcaoPerfil
-  /** abrirVinculo: 'twitch' | 'kick'; abrirAba: índice em abasExtras. */
+  /** abrirVinculo: 'twitch' | 'kick'; abrirAba: índice em abasExtras; ultra: 'estado' | 'alternar' (→ EstadoUltra | null). */
   arg?: string | number
 }
 

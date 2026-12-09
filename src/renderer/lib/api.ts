@@ -1,6 +1,7 @@
 // Funções tipadas finas sobre window.hub.
 import { IPC, type EstadoRelatorio, type PedidoRelatorio, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
 import type { DadosPlataformas } from '../../shared/buffs'
+import type { EstadoUltra } from '../../shared/ultra-pokeidle'
 import type { AcaoAtualizacao, EstadoAtualizacao } from '../../shared/atualizacao'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
@@ -19,6 +20,9 @@ export const salvarConta = (c: StreamAccount): Promise<void> => hub().invoke(IPC
 export const removerConta = (id: string): Promise<void> => hub().invoke(IPC.removerConta, id)
 export const salvarConfig = (c: Configuracoes): Promise<void> => hub().invoke(IPC.salvarConfig, c)
 export const acaoPerfil = (p: PedidoAcaoPerfil): Promise<void> => hub().invoke(IPC.acaoPerfil, p)
+/** Modo ULTRA Economia do PokeIdle na conta: lê ou alterna (null = a conta não está com a página aberta). */
+export const ultraPokeidle = (perfilId: string, arg: 'estado' | 'alternar'): Promise<EstadoUltra | null> =>
+  hub().invoke(IPC.acaoPerfil, { perfilId, acao: 'ultra', arg })
 export const estatisticas = (): Promise<Record<string, ResumoSessao>> => hub().invoke(IPC.estatisticas)
 export const plataformas = (): Promise<Record<string, DadosPlataformas>> => hub().invoke(IPC.plataformas)
 export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invoke(IPC.recentes, f)

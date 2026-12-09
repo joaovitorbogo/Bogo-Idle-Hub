@@ -13,6 +13,8 @@ import { dadosParaPainel, definirSegredoNotificacao } from './notify/segredos'
 import { exportar, importar } from './store/export'
 import type { AcaoAtualizacao, EstadoAtualizacao } from '../shared/atualizacao'
 import { jogoDeLink } from '../shared/jogo-link'
+import { JOGO_POKEIDLE } from '../shared/modulos'
+import { scriptUltra, type EstadoUltra } from '../shared/ultra-pokeidle'
 import { configRelatorioValida } from '../shared/sessao-jogo'
 import { objetivosValidos } from '../shared/objetivos'
 import { sanearPlataformas } from '../shared/buffs'
@@ -260,6 +262,13 @@ export function registrarHandlers(d: DepsHandlers): void {
         if (!url) throw new Error('Este jogo não tem página de vínculo')
         d.gvm.abrirJanela(perfilId, url, `${perfil.apelido} — vincular ${arg === 'twitch' ? 'Twitch' : 'Kick'}`)
         return
+      }
+      case 'ultra': {
+        // Modo ULTRA Economia do próprio PokeIdle, pelos botões do jogo (scriptUltra); null = conta sem página aberta.
+        if (perfil.gameId !== JOGO_POKEIDLE) throw new Error('O Modo ULTRA Economia é do PokeIdle')
+        const wc = d.gvm.view(perfilId)?.webContents
+        if (!wc || wc.isDestroyed()) return null
+        return wc.executeJavaScript(scriptUltra(arg === 'alternar' ? 'alternar' : 'estado')) as Promise<EstadoUltra>
       }
       case 'abrirAba': {
         const aba = perfil.abasExtras[Number(arg)]
