@@ -93,3 +93,133 @@ describe('treinador.js: carga', () => {
     expect(interno.ativo()).toBe(false)
   })
 })
+
+// ---------- conta de mentira ----------
+type Pk = Record<string, unknown>
+const pk = (id: number, level: number, extra: Pk = {}): Pk => ({ id, level, slot: null, speciesId: 25, quality: 0, potencia: 1, ivs: {}, ...extra })
+/** Conta com as casas dadas ([raridade, postos]), os pokémons e `xp` Exp. Share na mochila. Coleção ★ = `travados`. */
+function conta(o: { casas?: [string, (number | null)[]][]; pokemons: Pk[]; travados?: number[]; xp?: number; activeId?: number }) {
+  return {
+    activeId: o.activeId ?? 999,
+    pokemons: o.pokemons,
+    items: { 70050: o.xp ?? 0 },
+    automation: { pokemonTravado: o.travados ?? o.pokemons.map((p) => p.id) },
+    casa: { lista: (o.casas ?? []).map(([raridade, postos], i) => ({ id: 100 + i, raridade, postos, emUso: true, anunciada: false })) }
+  }
+}
+const CFG = (c: Pk = {}) => ({ nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos', ...c })
+const semNota = () => null
+
+describe('treinador.js: candidatos', () => {
+  const { interno } = carregar()
+  const ids = (l: Pk[]) => l.map((p) => p.id)
+
+  it('ordem por nível crescente e decrescente; empate pelo id', () => {
+    const eu = conta({ pokemons: [pk(3, 20), pk(1, 50), pk(2, 20)] })
+    expect(ids(interno.candidatos(eu, CFG(), semNota))).toEqual([2, 3, 1])
+    expect(ids(interno.candidatos(eu, CFG({ direcao: 'desc' }), semNota))).toEqual([1, 2, 3])
+  })
+
+  it('ordem por qualidade, potência, IV total, recentes e nota', () => {
+    const eu = conta({ pokemons: [
+      pk(1, 5, { quality: 0.9, potencia: 1, ivs: { hp: 1, atk: 1 } }),
+      pk(2, 5, { quality: 0.2, potencia: 3, ivs: { hp: 30, atk: 30 } }),
+      pk(3, 5, { quality: 0.5, potencia: 2, ivs: { hp: 10, atk: 0 } })
+    ] })
+    expect(ids(interno.candidatos(eu, CFG({ ordem: 'qualidade', direcao: 'desc' }), semNota))).toEqual([1, 3, 2])
+    expect(ids(interno.candidatos(eu, CFG({ ordem: 'potencia', direcao: 'desc' }), semNota))).toEqual([2, 3, 1])
+    expect(ids(interno.candidatos(eu, CFG({ ordem: 'iv', direcao: 'desc' }), semNota))).toEqual([2, 3, 1])
+    expect(ids(interno.candidatos(eu, CFG({ ordem: 'recentes', direcao: 'desc' }), semNota))).toEqual([3, 2, 1])
+    const nota = (p: Pk) => ({ 1: 5, 2: 9, 3: 7 } as Record<number, number>)[p.id as number]
+    expect(ids(interno.candidatos(eu, CFG({ ordem: 'nota', direcao: 'desc' }), nota))).toEqual([2, 3, 1])
+  })
+
+  it('filtros: nunca o Depot nem o pokémon de batalha; local, shiny e nota mínima', () => {
+    const eu = conta({
+      activeId: 5,
+      travados: [2, 3, 4, 5],
+      pokemons: [pk(1, 5), pk(2, 5, { slot: 0 }), pk(3, 5, { shiny: true }), pk(4, 5), pk(5, 5)]
+    })
+    expect(ids(interno.candidatos(eu, CFG(), semNota))).toEqual([2, 3, 4]) // 1 = Depot, 5 = em batalha
+    expect(ids(interno.candidatos(eu, CFG({ local: 'equipe' }), semNota))).toEqual([2])
+    expect(ids(interno.candidatos(eu, CFG({ local: 'colecao' }), semNota))).toEqual([3, 4])
+    expect(ids(interno.candidatos(eu, CFG({ shiny: 'so' }), semNota))).toEqual([3])
+    expect(ids(interno.candidatos(eu, CFG({ shiny: 'sem' }), semNota))).toEqual([2, 4])
+    const nota = (p: Pk) => (p.id === 4 ? 8 : p.id === 2 ? 6 : null)
+    expect(ids(interno.candidatos(eu, CFG({ notaMin: 7 }), nota))).toEqual([4]) // nota desconhecida não passa
+  })
+
+  it('Coleção ★ também como objeto { id: true }', () => {
+    const eu = { ...conta({ pokemons: [pk(1, 5), pk(2, 5)] }), automation: { pokemonTravado: { 2: true } } }
+    expect(ids(interno.candidatos(eu, CFG(), semNota))).toEqual([2])
+  })
+})
+
+describe('treinador.js: postosDe', () => {
+  const { interno } = carregar()
+
+  it('só casas em uso, do maior % para o menor; a Lendária tem 2 postos', () => {
+    const eu = conta({ pokemons: [], casas: [['comum', [null]], ['lendaria', [7, null]], ['rara', [8]]] })
+    eu.casa.lista.push({ id: 200, raridade: 'mitica', postos: [null], emUso: true, anunciada: true }) // anunciada: fora
+    eu.casa.lista.push({ id: 201, raridade: 'incomum', postos: [null], emUso: false, anunciada: false }) // guardada: fora
+    const p = interno.postosDe(eu)
+    expect(p.map((x: Pk) => [x.casaId, x.slot, x.pct, x.atual])).toEqual([[101, 0, 100, 7], [101, 1, 100, null], [102, 0, 75, 8], [100, 0, 25, null]])
+    expect(p[0].nome).toBe('Lendária')
+  })
+})
+
+describe('treinador.js: planejar', () => {
+  const { interno } = carregar()
+  const plano = (eu: unknown, c: Pk = {}) => interno.planejar(eu, CFG(c), semNota)
+  const desejados = (pl: any) => pl.postos.map((p: Pk) => p.desejado)
+
+  it('postos antes do Exp. Share, na ordem da fila; vagas de Exp. Share = mochila + equipados', () => {
+    const eu = conta({ casas: [['rara', [null]], ['comum', [null]]], xp: 1,
+      pokemons: [pk(1, 10), pk(2, 20), pk(3, 30), pk(4, 40, { heldItemId: 70050 })] })
+    const pl = plano(eu)
+    expect(desejados(pl)).toEqual([1, 2])
+    expect(pl.xpShare).toEqual({ atuais: [4], desejados: [4, 3], total: 2, naBolsa: 1 })
+    expect(pl.abaixo).toBe(4)
+    expect(pl.candidatos).toBe(4)
+  })
+
+  it('não troca a cada nível: quem está abaixo de X fica na vaga', () => {
+    // 1 posto ocupado pelo 2 (nível 15); o 1 (nível 10) vem antes na fila, mas o 2 ainda não chegou em X.
+    const eu = conta({ casas: [['rara', [2]]], pokemons: [pk(1, 10), pk(2, 15)] })
+    expect(desejados(plano(eu))).toEqual([2])
+  })
+
+  it('captura nova abaixo de X toma a vaga de quem já passou de X', () => {
+    const eu = conta({ casas: [['rara', [2]]], pokemons: [pk(2, 100), pk(9, 5)] })
+    expect(desejados(plano(eu))).toEqual([9])
+  })
+
+  it('sem ninguém abaixo de X: fica quem já ocupa; as vagas livres vão para o topo da ordem', () => {
+    const eu = conta({ casas: [['rara', [2]], ['comum', [null]]], pokemons: [pk(1, 120), pk(2, 100), pk(3, 150)] })
+    const pl = plano(eu, { direcao: 'desc' })
+    expect(desejados(pl)).toEqual([2, 3])
+    expect(pl.abaixo).toBe(0)
+  })
+
+  it('quem saiu dos filtros perde a vaga', () => {
+    const eu = conta({ casas: [['rara', [2]]], pokemons: [pk(1, 10), pk(2, 15, { shiny: true })] })
+    expect(desejados(plano(eu, { shiny: 'sem' }))).toEqual([1])
+  })
+
+  it('menos candidatos que vagas: o resto fica vazio', () => {
+    const eu = conta({ casas: [['rara', [5]], ['comum', [null]]], pokemons: [pk(1, 10)] })
+    expect(desejados(plano(eu))).toEqual([1, null])
+  })
+
+  it('posto livre: sobe quem está no Exp. Share se vier antes na fila', () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 10, { heldItemId: 70050 }), pk(2, 20)] })
+    const pl = plano(eu)
+    expect(desejados(pl)).toEqual([1])
+    expect(pl.xpShare.desejados).toEqual([2])
+  })
+
+  it('Exp. Share de quem não passa nos filtros (ex.: o de batalha) vai para outro', () => {
+    const eu = conta({ activeId: 1, pokemons: [pk(1, 10, { heldItemId: 70050 }), pk(2, 20)] })
+    expect(plano(eu).xpShare).toEqual({ atuais: [1], desejados: [2], total: 1, naBolsa: 0 })
+  })
+})
