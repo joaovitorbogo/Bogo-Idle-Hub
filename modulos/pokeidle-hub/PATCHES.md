@@ -50,6 +50,12 @@ Revisão: a sincronização é por campo. A página guarda o que o storage conhe
 e o que o storage não tem é migrado do cache. O valor que chega pelo `onChanged` é normalizado, e um eco igual
 ao `cfg` atual não redesenha nem reavalia.
 
+## Patch 5: o voto usa o nick da conta do jogo (`voto/idlehub.js`)
+
+O Hub abre a página de voto com `?jogador=<nick>` (o `#tr-nick` lido no jogo pela `voto/jogo.js`). Se o
+formulário vier com outro nick (o site lembra o do último voto daquela conta do idlehub.io), o `idlehub.js`
+troca pelo da URL antes de enviar, marcado com `PATCH Hub`. Sem o parâmetro, nada muda.
+
 ## Arquivos do Hub (não vêm da extensão): `comparador/`
 
 O **Comparador PvE** é do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por causa dele. Ao trazer

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { CANAL_VOTO } from '../../shared/ipc'
 import type { EventoHub, Profile } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
-import { MaquinaVoto, type UltimoVoto } from './voto-maquina'
+import { MaquinaVoto, sessaoIdlehub, type UltimoVoto } from './voto-maquina'
 import type { StoreModulos } from './store-modulos'
 
 /** Sem o voto terminar em 3 min, a janela aparece para o usuário resolver (Cloudflare, login). */
@@ -29,6 +29,8 @@ export interface DepsVoto {
   limiteMs?: number
   /** Só os testes trocam: cria a janela oculta do perfil. */
   criarJanela?: (perfil: Profile, preload: string) => JanelaVoto
+  /** Só os testes trocam: os cookies do idlehub.io na partition da conta. */
+  cookiesIdlehub?: (partition: string) => Promise<{ name: string; expirationDate?: number }[]>
 }
 
 /** O que o serviço usa da janela de voto (o teste injeta uma falsa). */
@@ -92,6 +94,14 @@ export class ServicoVoto {
 
   janelaAberta(perfilId: string): boolean { return this.janelas.has(perfilId) }
 
+  /** A conta já entrou no idlehub.io (cookie de sessão na partition dela)? O painel esconde o "Entrar" quando sim. */
+  async logado(perfilId: string): Promise<boolean> {
+    const perfil = this.d.store.dados.perfis.find((p) => p.id === perfilId)
+    if (!perfil) return false
+    const ler = this.d.cookiesIdlehub ?? ((partition: string) => session.fromPartition(partition).cookies.get({ url: 'https://idlehub.io/' }))
+    try { return sessaoIdlehub(await ler(perfil.partition), (this.d.agora ?? Date.now)()) } catch { return false }
+  }
+
   /** "Entrar no idlehub.io nesta conta": janela visível na partition do perfil, para o login valer para o voto. */
   entrar(perfilId: string): void {
     const perfil = this.d.store.dados.perfis.find((p) => p.id === perfilId)
@@ -105,6 +115,18 @@ export class ServicoVoto {
     })
     this.entradas.set(perfilId, w)
     w.on('closed', () => { if (this.entradas.get(perfilId) === w) this.entradas.delete(perfilId) })
+    // Aberta sem login: fecha sozinha quando o login der certo (o site volta para o idlehub.io com a sessão).
+    // Aberta já logada ("trocar conta") fica à vista até a pessoa fechar.
+    void this.logado(perfilId).then((ja) => {
+      if (ja) return
+      w.webContents.on('did-navigate', () => {
+        void this.logado(perfilId).then((ok) => {
+          if (!ok || w.isDestroyed()) return
+          this.d.log.registrar({ tipo: 'info', texto: 'Login no idlehub.io feito: o voto automático usa esta conta', perfilId })
+          w.close()
+        })
+      })
+    })
     void w.loadURL('https://idlehub.io/')
   }
 

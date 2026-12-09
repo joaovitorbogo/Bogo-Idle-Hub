@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MaquinaVoto } from '../../src/main/modulos/voto-maquina'
+import { MaquinaVoto, sessaoIdlehub } from '../../src/main/modulos/voto-maquina'
 
 const MIN = 60_000
 function criar(inicial?: ConstructorParameters<typeof MaquinaVoto>[1]) {
@@ -64,5 +64,18 @@ describe('MaquinaVoto', () => {
     expect(m.estado('p1').proxima).toBe(agora() + 30 * MIN)
     m.zerar('p1')
     expect(m.estado('p1').proxima).toBe(0)
+  })
+})
+
+describe('sessaoIdlehub (login no idlehub.io desta conta)', () => {
+  const agora = 1_800_000_000_000
+  it('o cookie de sessão __Host-idlehub válido conta como logado', () => {
+    expect(sessaoIdlehub([{ name: '__Host-idlehub', expirationDate: agora / 1000 + 3600 }], agora)).toBe(true)
+    expect(sessaoIdlehub([{ name: '__Host-idlehub' }], agora)).toBe(true) // cookie de sessão (sem validade)
+  })
+  it('sem o cookie, vencido ou só o do login em andamento: não está logado', () => {
+    expect(sessaoIdlehub([], agora)).toBe(false)
+    expect(sessaoIdlehub([{ name: '__Host-idlehub', expirationDate: agora / 1000 - 1 }], agora)).toBe(false)
+    expect(sessaoIdlehub([{ name: '__Host-idlehub-login', expirationDate: agora / 1000 + 600 }], agora)).toBe(false)
   })
 })

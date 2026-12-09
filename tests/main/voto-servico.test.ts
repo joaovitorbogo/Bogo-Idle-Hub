@@ -26,7 +26,7 @@ class Falsa implements JanelaVoto {
   aoFechar(cb: () => void) { this.aoFecharCb = cb }
 }
 
-function montar(opts: { falhaAoCarregar?: boolean } = {}) {
+function montar(opts: { falhaAoCarregar?: boolean; cookies?: { name: string; expirationDate?: number }[] } = {}) {
   let t = 1_000_000
   const dados = new Map<string, Record<string, unknown>>([['p1', { hub_voto_auto: true }]])
   const modulos = Object.assign(new EventEmitter(), {
@@ -40,7 +40,8 @@ function montar(opts: { falhaAoCarregar?: boolean } = {}) {
   const srv = new ServicoVoto({
     store: store as any, modulos: modulos as any, registrarAcao: (a, f) => { acoes.set(a, f) }, log,
     raiz: '', preload: '', agora: () => t,
-    criarJanela: () => { const j = new Falsa(opts.falhaAoCarregar); janelas.push(j); return j }
+    criarJanela: () => { const j = new Falsa(opts.falhaAoCarregar); janelas.push(j); return j },
+    cookiesIdlehub: async (partition) => (partition === 'persist:x' ? opts.cookies ?? [] : [])
   })
   const votar = () => acoes.get('VOTO_DISPONIVEL')!('p1', { nick: 'ash' })
   const msg = (j: Falsa, m: unknown) => handlers.get('voto:mensagem')!({ sender: { id: j.id } }, m)
@@ -106,5 +107,16 @@ describe('ServicoVoto: ciclo de vida da janela', () => {
     c.store.emit('mudou')
     expect(c.janelas[0].destruida).toBe(true)
     expect(c.srv.maquina.estado('p1')).toEqual({ proxima: 0, aberto: false })
+  })
+})
+
+describe('ServicoVoto: login no idlehub.io', () => {
+  beforeEach(() => { handlers.clear() })
+  it('logado: lê os cookies da partition da conta', async () => {
+    expect(await montar({ cookies: [{ name: '__Host-idlehub', expirationDate: 9e9 }] }).srv.logado('p1')).toBe(true)
+    expect(await montar({ cookies: [] }).srv.logado('p1')).toBe(false)
+  })
+  it('perfil que não existe não está logado', async () => {
+    expect(await montar({ cookies: [{ name: '__Host-idlehub' }] }).srv.logado('nao-existe')).toBe(false)
   })
 })
