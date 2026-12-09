@@ -23,6 +23,8 @@
     lendaria: { pct: 100, postos: 2, nome: 'Lendária' }
   }
   const ORDENS = ['nivel', 'nota', 'qualidade', 'potencia', 'iv', 'recentes']
+  /** Equipe de até 5 (app.js do jogo: MAX_EQUIPE); vagas `pk.slot` 0..4. */
+  const MAX_EQUIPE = 5
   /** Freios (como o Auto Hunt): 3 s entre comandos e 60 por hora; o jogo pede 1 min entre mexidas no Exp. Share. */
   const INTERVALO_MS = 3000
   const MAX_POR_HORA = 60
@@ -105,6 +107,20 @@
     }
   }
 
+  /** Passa nos filtros comuns às duas opções (shiny e nota mínima)? */
+  function passaFiltros(pk, c, nota) {
+    if (c.shiny === 'so' && !pk.shiny) return false
+    if (c.shiny === 'sem' && pk.shiny) return false
+    if (c.notaMin > 0) { const n = nota(pk); if (n == null || n < c.notaMin) return false }
+    return true
+  }
+  /** Na ordem da fila: critério e direção da config; empate pelo id. */
+  function ordenar(lista, c, nota) {
+    const sinal = c.direcao === 'desc' ? -1 : 1
+    const valor = new Map(lista.map((pk) => [pk, valorOrdem(pk, c.ordem, nota)]))
+    return lista.sort((a, b) => (valor.get(a) - valor.get(b)) * sinal || cmpId(idDe(a.id), idDe(b.id)))
+  }
+
   /** Os pokémons que podem receber vaga (Equipe/Coleção ★ conforme o local, menos o de batalha), na ordem da fila. */
   function candidatos(eu, c, nota) {
     const travados = travadosDe(eu)
@@ -114,14 +130,40 @@
       if (!pk || idDe(pk.id) == null || idDe(pk.id) === ativoId) continue
       const l = localDe(pk, travados)
       if (l === 'depot' || (c.local !== 'ambos' && l !== c.local)) continue
-      if (c.shiny === 'so' && !pk.shiny) continue
-      if (c.shiny === 'sem' && pk.shiny) continue
-      if (c.notaMin > 0) { const n = nota(pk); if (n == null || n < c.notaMin) continue }
-      out.push(pk)
+      if (passaFiltros(pk, c, nota)) out.push(pk)
     }
-    const sinal = c.direcao === 'desc' ? -1 : 1
-    const valor = new Map(out.map((pk) => [pk, valorOrdem(pk, c.ordem, nota)]))
-    return out.sort((a, b) => (valor.get(a) - valor.get(b)) * sinal || cmpId(idDe(a.id), idDe(b.id)))
+    return ordenar(out, c, nota)
+  }
+
+  /** As últimas N vagas da equipe (slot 5-N..4), com o ocupante; a de quem luta fica congelada. */
+  function vagasEquipe(eu, c) {
+    const ativoId = idDe(eu.activeId)
+    const out = []
+    for (let slot = MAX_EQUIPE - c.equipeVagas; slot < MAX_EQUIPE; slot++) {
+      const pk = (eu.pokemons || []).find((p) => p && p.slot != null && Number(p.slot) === slot)
+      const atual = pk ? idDe(pk.id) : null
+      out.push({ slot, atual, congelada: atual != null && atual === ativoId })
+    }
+    return out
+  }
+
+  /**
+   * Quem pode ocupar uma vaga de treino: os da origem escolhida fora da equipe e os membros em treino (que contam pela
+   * origem para onde voltariam: travado = Coleção ★, senão Depot), menos o de batalha e os `excluir`, com shiny e nota.
+   */
+  function candidatosEquipe(eu, c, nota, emTreino, excluir) {
+    const travados = travadosDe(eu)
+    const ativoId = idDe(eu.activeId)
+    const out = []
+    for (const pk of eu.pokemons || []) {
+      const id = pk ? idDe(pk.id) : null
+      if (id == null || id === ativoId || excluir.has(id)) continue
+      if (pk.slot != null && !emTreino.has(id)) continue
+      const origem = travados.has(id) ? 'colecao' : 'depot'
+      if (c.equipeOrigem !== 'ambos' && origem !== c.equipeOrigem) continue
+      if (passaFiltros(pk, c, nota)) out.push(pk)
+    }
+    return ordenar(out, c, nota)
   }
 
   /** Postos das casas em uso (não anunciadas nem guardadas), da casa de maior % para a menor; empate pelo id e slot. */
@@ -141,13 +183,69 @@
   }
 
   /**
-   * A atribuição desejada. Quem fica com vaga (spec, "A fila", a–d): (a) quem ocupa e está abaixo de X; (b) os abaixo de X
-   * na ordem; (c) quem ocupa e está em X ou acima; (d) o topo da ordem. Onde: quem já está num posto fica nele; os postos
-   * livres recebem os escolhidos na prioridade (abaixo de X primeiro), inclusive quem hoje segura Exp. Share; o resto
-   * segura Exp. Share (quem já segura continua).
+   * Regras a–d (spec "A fila"): (a) quem ocupa e está abaixo de X; (b) os abaixo de X na ordem; (c) quem ocupa e está em
+   * X ou acima; (d) o topo da ordem. Devolve quem ficou com vaga (`semLugar`, ainda sem vaga definida) e a prioridade
+   * (abaixo de X primeiro, na ordem da fila).
+   */
+  function escolher(vagas, ids, porId, abaixo) {
+    const escolhidos = new Set()
+    const usar = (id) => { if (id != null && escolhidos.size < vagas.length) escolhidos.add(id) }
+    for (const v of vagas) if (abaixo(v.atual)) usar(v.atual) // a
+    for (const id of ids) if (abaixo(id)) usar(id) // b
+    for (const v of vagas) if (porId.has(v.atual)) usar(v.atual) // c
+    for (const id of ids) usar(id) // d
+    const prioridade = [...ids.filter((id) => escolhidos.has(id) && abaixo(id)), ...ids.filter((id) => escolhidos.has(id) && !abaixo(id))]
+    return { semLugar: new Set(escolhidos), prioridade }
+  }
+  /** Quem já ocupa uma vaga e foi escolhido fica nela; as vagas livres recebem os outros, na prioridade. */
+  function preencher(lista, semLugar, prioridade) {
+    for (const v of lista) if (semLugar.has(v.atual)) { v.desejado = v.atual; semLugar.delete(v.atual) }
+    for (const v of lista) {
+      if (v.desejado != null) continue
+      const id = prioridade.find((x) => semLugar.has(x))
+      if (id == null) break
+      v.desejado = id
+      semLugar.delete(id)
+    }
+  }
+  /** Vaga que sobrou sem candidato fica com quem já está nela: esvaziar não daria XP a ninguém e gastaria um comando. */
+  function manterSobra(vagas) { for (const v of vagas) if (v.desejado == null && v.atual != null) v.desejado = v.atual }
+
+  /**
+   * A rotação: quem fica em cada vaga de treino (regras a–d) e quem treina nelas na ordem da fila (`treino`, para o Exp.
+   * Share). Fora: quem está num posto agora ou vai para um (lá só recebe a fatia da casa).
+   */
+  function planejarEquipe(eu, c, nota, vagasEq, emTreino, vagasPosto) {
+    const noPosto = new Set(vagasPosto.flatMap((v) => [v.atual, v.desejado]).filter((id) => id != null))
+    const cand = candidatosEquipe(eu, c, nota, emTreino, noPosto)
+    const ids = cand.map((pk) => idDe(pk.id))
+    const porId = new Map(cand.map((pk) => [idDe(pk.id), pk]))
+    const abaixo = (id) => porId.has(id) && nivelDe(porId.get(id)) < c.nivelAlvo
+    const livres = vagasEq.filter((v) => !v.congelada).map((v) => ({ atual: v.atual, desejado: null }))
+    const { semLugar, prioridade } = escolher(livres, ids, porId, abaixo)
+    preencher(livres, semLugar, prioridade)
+    manterSobra(livres)
+    let i = 0
+    const vagas = vagasEq.map((v) => ({ slot: v.slot, atual: v.atual, desejado: v.congelada ? v.atual : livres[i++].desejado, congelada: v.congelada }))
+    const desejados = new Set(vagas.filter((v) => !v.congelada).map((v) => v.desejado))
+    return {
+      vagas,
+      trocas: vagas.filter((v) => v.desejado !== v.atual).length,
+      abaixo: vagas.filter((v) => abaixo(v.desejado)).length,
+      treino: ids.filter((id) => desejados.has(id))
+    }
+  }
+
+  /**
+   * A atribuição desejada. Postos e Exp. Share (com `postosXp`): quem fica com vaga pelas regras a–d; quem já está num
+   * posto fica nele; os postos livres recebem os escolhidos na prioridade, inclusive quem hoje segura Exp. Share; o resto
+   * segura Exp. Share. Rotação (com `equipe`): as vagas de treino têm a fila delas; quem treina nelas não disputa posto e
+   * recebe o Exp. Share primeiro (na equipe o item vale 10%).
    */
   function planejar(eu, c, nota) {
-    const cand = candidatos(eu, c, nota)
+    const vagasEq = c.equipe ? vagasEquipe(eu, c) : []
+    const emTreino = new Set(vagasEq.map((v) => v.atual).filter((id) => id != null))
+    const cand = candidatos(eu, c, nota).filter((pk) => !emTreino.has(idDe(pk.id)))
     const ids = cand.map((pk) => idDe(pk.id))
     const porId = new Map(cand.map((pk) => [idDe(pk.id), pk]))
     const abaixo = (id) => porId.has(id) && nivelDe(porId.get(id)) < c.nivelAlvo
@@ -157,38 +255,35 @@
     const totalXp = naBolsa + atuaisXp.length
     const vagasPosto = postos.map((p) => ({ atual: p.atual, desejado: null }))
     const vagasXp = Array.from({ length: totalXp }, (_, i) => ({ atual: atuaisXp[i] ?? null, desejado: null }))
-    const vagas = [...vagasPosto, ...vagasXp]
 
-    const escolhidos = new Set()
-    const usar = (id) => { if (id != null && escolhidos.size < vagas.length) escolhidos.add(id) }
-    for (const v of vagas) if (abaixo(v.atual)) usar(v.atual) // a
-    for (const id of ids) if (abaixo(id)) usar(id) // b
-    for (const v of vagas) if (porId.has(v.atual)) usar(v.atual) // c
-    for (const id of ids) usar(id) // d
-
-    const prioridade = [...ids.filter((id) => escolhidos.has(id) && abaixo(id)), ...ids.filter((id) => escolhidos.has(id) && !abaixo(id))]
-    const semLugar = new Set(escolhidos)
-    const preencher = (lista) => {
-      for (const v of lista) if (semLugar.has(v.atual)) { v.desejado = v.atual; semLugar.delete(v.atual) }
-      for (const v of lista) {
-        if (v.desejado != null) continue
-        const id = prioridade.find((x) => semLugar.has(x))
-        if (id == null) break
-        v.desejado = id
-        semLugar.delete(id)
-      }
+    if (c.postosXp) {
+      const vagas = [...vagasPosto, ...vagasXp]
+      const { semLugar, prioridade } = escolher(vagas, ids, porId, abaixo)
+      // Postos primeiro: quem segura Exp. Share ainda está em `semLugar` e disputa um posto livre (dá mais XP).
+      preencher(vagasPosto, semLugar, prioridade)
+      preencher(vagasXp, semLugar, prioridade)
+      manterSobra(vagas)
+    } else {
+      for (const v of [...vagasPosto, ...vagasXp]) v.desejado = v.atual
     }
-    // Postos primeiro: quem segura Exp. Share ainda está em `semLugar` e disputa um posto livre (dá mais XP).
-    preencher(vagasPosto)
-    preencher(vagasXp)
-    // Vaga que sobrou sem candidato fica com quem já está nela: esvaziar não daria XP a ninguém e gastaria um comando.
-    for (const v of vagas) if (v.desejado == null && v.atual != null) v.desejado = v.atual
+    let desejadosXp = vagasXp.map((v) => v.desejado).filter((id) => id != null)
+
+    const eq = c.equipe ? planejarEquipe(eu, c, nota, vagasEq, emTreino, vagasPosto) : { vagas: [], trocas: 0, abaixo: 0, treino: [] }
+    if (c.postosXp && eq.treino.length && totalXp > 0) {
+      // Exp. Share: primeiro quem treina na equipe; depois os de hoje, abaixo de X antes, na ordem da fila.
+      const rank = new Map(ids.map((id, k) => [id, k]))
+      const pos = (id) => (rank.has(id) ? rank.get(id) : Infinity)
+      const resto = desejadosXp.filter((id) => !eq.treino.includes(id))
+        .sort((a, b) => Number(abaixo(b)) - Number(abaixo(a)) || pos(a) - pos(b))
+      desejadosXp = [...eq.treino, ...resto].slice(0, totalXp)
+    }
 
     return {
       postos: postos.map((p, i) => ({ ...p, desejado: vagasPosto[i].desejado })),
-      xpShare: { atuais: atuaisXp, desejados: vagasXp.map((v) => v.desejado).filter((id) => id != null), total: totalXp, naBolsa },
+      xpShare: { atuais: atuaisXp, desejados: desejadosXp, total: totalXp, naBolsa },
       abaixo: ids.filter(abaixo).length,
-      candidatos: cand.length
+      candidatos: cand.length,
+      equipe: { vagas: eq.vagas, trocas: eq.trocas, abaixo: eq.abaixo }
     }
   }
 
@@ -252,8 +347,11 @@
     let livres = plano.xpShare.naBolsa
     // o jogo recusa equipar em quem está num posto; volta no ciclo seguinte, depois que o posto for trocado
     const emPosto = new Set(plano.postos.map((p) => p.atual).filter((id) => id != null))
+    // quem ainda vai entrar numa vaga de treino só recebe o Exp. Share depois da ida ao Centro
+    const entrando = new Set(((plano.equipe && plano.equipe.vagas) || [])
+      .filter((v) => v.desejado != null && v.desejado !== v.atual).map((v) => v.desejado))
     for (const id of plano.xpShare.desejados) {
-      if (seguram.has(id) || emPosto.has(id) || livres <= 0) continue
+      if (seguram.has(id) || emPosto.has(id) || entrando.has(id) || livres <= 0) continue
       livres--
       out.push({
         chave: 'xp-equipar:' + id, xp: true,
@@ -364,6 +462,11 @@
     const ocupantes = postosDe(eu).map((p) => p.atual).filter((id) => id != null)
     if (ocupantes.some((id) => !porId.has(id))) return 'esperando a conta sincronizar (pokémon do posto fora da lista)'
     if (ocupantes.some((id) => localDe(porId.get(id), travados) === 'depot')) return 'não reconheci a Coleção ★ desta conta; nada será trocado'
+    if (c.equipe) {
+      const slots = pokemons.filter((pk) => pk && pk.slot != null).map((pk) => Number(pk.slot))
+      const fora = slots.some((s) => !Number.isInteger(s) || s < 0 || s >= MAX_EQUIPE)
+      if (fora || new Set(slots).size !== slots.length) return 'esperando a conta sincronizar (equipe)'
+    }
     if (c.notaMin > 0 || c.ordem === 'nota') {
       const ativoId = idDe(eu.activeId)
       const base = pokemons.filter((pk) => pk && idDe(pk.id) != null && idDe(pk.id) !== ativoId && localDe(pk, travados) !== 'depot')
@@ -376,7 +479,9 @@
   /** Avisa no Histórico quem estava numa vaga e cruzou o nível alvo. */
   const niveis = new Map()
   function avisarNiveis(conta, plano) {
-    const naVaga = new Set([...plano.postos.map((p) => p.atual), ...plano.xpShare.atuais].filter((id) => id != null))
+    const naVaga = new Set([
+      ...plano.postos.map((p) => p.atual), ...plano.xpShare.atuais, ...plano.equipe.vagas.map((v) => v.atual)
+    ].filter((id) => id != null))
     for (const pk of conta.pokemons) {
       if (!pk) continue
       const id = idDe(pk.id)
@@ -515,7 +620,7 @@
       ativo: () => ativo,
       pronto: () => pronto,
       usarNota, pendente: () => pendente,
-      idDe, candidatos, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, atualDoPosto, nomeDe,
+      idDe, candidatos, vagasEquipe, candidatosEquipe, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, atualDoPosto, nomeDe,
     }
   }
 })()

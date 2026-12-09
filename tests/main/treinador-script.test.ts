@@ -368,6 +368,100 @@ describe('treinador.js: proximoPasso', () => {
   })
 })
 
+describe('treinador.js: rotação da equipe (fila)', () => {
+  const { interno } = carregar()
+  const EQ = (c: Pk = {}) => CFG({ equipe: true, equipeVagas: 2, ...c })
+  const desejadosEq = (pl: any) => pl.equipe.vagas.map((v: Pk) => v.desejado)
+
+  it('rotação desligada: sem vagas de equipe e postos/Exp. Share como hoje', () => {
+    const eu = conta({ casas: [['rara', [null]]], xp: 1, pokemons: [pk(1, 10, { slot: 4 }), pk(2, 20)] })
+    const pl = interno.planejar(eu, CFG(), semNota)
+    expect(pl.equipe).toEqual({ vagas: [], trocas: 0, abaixo: 0 })
+    expect(pl.postos.map((p: Pk) => p.desejado)).toEqual([1])
+    expect(pl.xpShare.desejados).toEqual([2])
+  })
+
+  it('as últimas N vagas: quem chegou em X sai e o próximo da fila entra; as primeiras não mudam', () => {
+    // 1 luta (vaga 0), 2 é forte (vaga 2), 3 treina na vaga 3 e já está em X, 4 treina na vaga 4 (nível 50).
+    const eu = conta({ activeId: 1, travados: [], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(2, 250, { slot: 2 }), pk(3, 100, { slot: 3 }), pk(4, 50, { slot: 4 }), pk(5, 5), pk(6, 7)] })
+    const pl = interno.planejar(eu, EQ(), semNota)
+    expect(pl.equipe.vagas).toEqual([
+      { slot: 3, atual: 3, desejado: 5, congelada: false },
+      { slot: 4, atual: 4, desejado: 4, congelada: false }])
+    expect(pl.equipe.trocas).toBe(1)
+    expect(pl.equipe.abaixo).toBe(2)
+  })
+
+  it('a vaga de quem luta fica congelada (o Modo Pokédex trocou o pokémon de batalha)', () => {
+    const eu = conta({ activeId: 4, travados: [], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(3, 100, { slot: 3 }), pk(4, 100, { slot: 4 }), pk(5, 5), pk(6, 7)] })
+    const pl = interno.planejar(eu, EQ(), semNota)
+    expect(pl.equipe.vagas).toEqual([
+      { slot: 3, atual: 3, desejado: 5, congelada: false },
+      { slot: 4, atual: 4, desejado: 4, congelada: true }])
+    expect(pl.equipe.trocas).toBe(1)
+  })
+
+  it('origem: só Depot, só Coleção ★ ou os dois; membro em treino conta pela origem para onde voltaria', () => {
+    // 3 e 5 são da Coleção ★; 4 e 6 do Depot. 3 e 4 treinam e já estão em X.
+    const base = () => conta({ activeId: 1, travados: [3, 5], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(3, 100, { slot: 3 }), pk(4, 100, { slot: 4 }), pk(5, 5), pk(6, 7)] })
+    const d = (origem: string) => desejadosEq(interno.planejar(base(), EQ({ equipeOrigem: origem }), semNota))
+    expect(d('ambos')).toEqual([5, 6])
+    expect(d('colecao')).toEqual([3, 5])
+    expect(d('depot')).toEqual([6, 4])
+  })
+
+  it('membro em treino não vai para o posto, mesmo sendo o primeiro da fila', () => {
+    const eu = conta({ activeId: 1, casas: [['rara', [null]]], travados: [3, 5, 6], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(3, 1, { slot: 4 }), pk(5, 5), pk(6, 50)] })
+    const pl = interno.planejar(eu, EQ({ equipeVagas: 1 }), semNota)
+    expect(pl.postos.map((p: Pk) => p.desejado)).toEqual([5])
+    expect(desejadosEq(pl)).toEqual([3])
+  })
+
+  it('quem está num posto não entra na equipe (com Postos e Exp. Share desligado, o Hub não mexe no posto)', () => {
+    const eu = conta({ activeId: 1, casas: [['rara', [5]]], travados: [5, 6], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(5, 5), pk(6, 50)] })
+    const pl = interno.planejar(eu, EQ({ equipeVagas: 1, postosXp: false }), semNota)
+    expect(pl.postos.map((p: Pk) => p.desejado)).toEqual([5])
+    expect(pl.equipe.vagas).toEqual([{ slot: 4, atual: null, desejado: 6, congelada: false }])
+    expect(pl.equipe.trocas).toBe(1)
+  })
+
+  it('sem candidato: a vaga fica com quem está (nenhuma troca)', () => {
+    const eu = conta({ activeId: 1, travados: [], pokemons: [pk(1, 300, { slot: 0 }), pk(3, 100, { slot: 3 }), pk(4, 120, { slot: 4 })] })
+    const pl = interno.planejar(eu, EQ({ equipeOrigem: 'colecao' }), semNota)
+    expect(desejadosEq(pl)).toEqual([3, 4])
+    expect(pl.equipe.trocas).toBe(0)
+  })
+
+  it('Exp. Share primeiro em quem treina na equipe; quem sai para o Depot perde o item', () => {
+    // 2 Exp. Share: o 3 (sai da equipe, nível 100) segura um; 1 na mochila. 7 é da Coleção ★ (nível 30).
+    const eu = conta({ activeId: 1, xp: 1, travados: [7], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(3, 100, { slot: 3, heldItemId: 70050 }), pk(4, 50, { slot: 4 }), pk(5, 5), pk(7, 30)] })
+    const pl = interno.planejar(eu, EQ(), semNota)
+    expect(desejadosEq(pl)).toEqual([5, 4])
+    expect(pl.xpShare.desejados).toEqual([5, 4])
+  })
+
+  it('passos: não equipa Exp. Share em quem ainda vai entrar na equipe (só depois da ida ao Centro)', () => {
+    const eu = conta({ activeId: 1, xp: 1, travados: [7], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(3, 100, { slot: 3, heldItemId: 70050 }), pk(4, 50, { slot: 4 }), pk(5, 5), pk(7, 30)] })
+    const lista = interno.passos(eu, interno.planejar(eu, EQ(), semNota)).map((p: any) => p.msg)
+    expect(lista).toEqual([{ t: 'xpshareheld.remover', pokemonId: 3 }, { t: 'xpshareheld.equipar', pokemonId: 4 }])
+  })
+
+  it('motivoParaNaoAgir: com a rotação, vaga da equipe repetida ou fora de 0..4 = esperando sincronizar', () => {
+    const eu = conta({ pokemons: [pk(1, 10, { slot: 4 }), pk(2, 20, { slot: 4 })] })
+    expect(interno.motivoParaNaoAgir(eu, EQ(), semNota)).toBe('esperando a conta sincronizar (equipe)')
+    ;(eu.pokemons[1] as Pk).slot = 7
+    expect(interno.motivoParaNaoAgir(eu, EQ(), semNota)).toBe('esperando a conta sincronizar (equipe)')
+    expect(interno.motivoParaNaoAgir(eu, CFG(), semNota)).toBeNull()
+  })
+})
+
 describe('treinador.js: ciclo', () => {
   /** Pronto e ligado, com a conta dada já recebida pelo `estado`. */
   async function ligado(eu: any, o: Opcoes & { cfg?: Pk } = {}) {
