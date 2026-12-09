@@ -223,3 +223,77 @@ describe('treinador.js: planejar', () => {
     expect(plano(eu).xpShare).toEqual({ atuais: [1], desejados: [2], total: 1, naBolsa: 0 })
   })
 })
+
+describe('treinador.js: passos', () => {
+  const { interno } = carregar()
+  const lista = (eu: any, c: Pk = {}) => interno.passos(eu, interno.planejar(eu, CFG(c), semNota))
+  const msgs = (l: any[]) => l.map((p) => p.msg)
+
+  it('põe o desejado no posto e depois equipa o Exp. Share', () => {
+    const eu = conta({ casas: [['rara', [null]]], xp: 1, pokemons: [pk(1, 10, { apelido: 'Pika' }), pk(2, 20)] })
+    const l = lista(eu)
+    expect(msgs(l)).toEqual([
+      { t: 'xpshare.escolher', casaId: 100, slot: 0, pokemonId: 1 },
+      { t: 'xpshareheld.equipar', pokemonId: 2 }
+    ])
+    expect(l[0].xp).toBe(false)
+    expect(l[1].xp).toBe(true)
+    expect(l[0].texto).toBe('Pika entrou no posto da Casa #100 (Rara, 75%)')
+    // confere: o estado mostra o posto com o desejado
+    expect(l[0].confere(eu)).toBe(false)
+    eu.casa.lista[0].postos = [1]
+    expect(l[0].confere(eu)).toBe(true)
+  })
+
+  it('menos candidatos que vagas: esvazia o posto', () => {
+    const eu = conta({ casas: [['rara', [7]]], pokemons: [pk(7, 10)], activeId: 7 })
+    expect(msgs(lista(eu))).toEqual([{ t: 'xpshare.escolher', casaId: 100, slot: 0, pokemonId: null }])
+  })
+
+  it('quem sobe do Exp. Share para o posto: remove o item antes', () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 10, { heldItemId: 70050 }), pk(2, 20)] })
+    const l = lista(eu)
+    // remover do 1 (para o posto); equipar no 2 só depois que o item voltar para a mochila (próximo estado)
+    expect(msgs(l)).toEqual([{ t: 'xpshareheld.remover', pokemonId: 1 }])
+    expect(l[0].xp).toBe(true)
+  })
+
+  it('remove o Exp. Share de quem não deve segurar e equipa só com item na mochila', () => {
+    const eu = conta({ activeId: 1, xp: 0, pokemons: [pk(1, 10, { heldItemId: 70050 }), pk(2, 20)] })
+    expect(msgs(lista(eu))).toEqual([{ t: 'xpshareheld.remover', pokemonId: 1 }])
+  })
+
+  it('tudo no lugar = nenhum passo', () => {
+    const eu = conta({ casas: [['rara', [1]]], pokemons: [pk(1, 10), pk(2, 20, { heldItemId: 70050 })] })
+    expect(lista(eu)).toEqual([])
+  })
+
+  it('nomeDe: apelido, nome, espécie do catálogo ou #id', () => {
+    const eu = conta({ pokemons: [pk(1, 1, { apelido: 'Zé' }), pk(2, 1, { nome: 'Eevee' }), pk(3, 1)] })
+    expect(interno.nomeDe(eu, 1)).toBe('Zé')
+    expect(interno.nomeDe(eu, 2)).toBe('Eevee')
+    expect(interno.nomeDe(eu, 3)).toBe('#3')
+    expect(interno.nomeDe(eu, 4)).toBe('#4')
+  })
+})
+
+describe('treinador.js: proximoPasso', () => {
+  const { interno } = carregar()
+  const P = (chave: string, xp: boolean) => ({ chave, xp, msg: {}, confere: () => false, texto: chave })
+  const rel = (o: Pk = {}) => ({ agora: 100_000, ultimoXp: 0, bloqueado: () => false, ...o })
+
+  it('o primeiro da lista', () => {
+    expect(interno.proximoPasso([P('a', false), P('b', true)], rel()).chave).toBe('a')
+  })
+
+  it('Exp. Share espera 61 s do último envio; enquanto isso os postos seguem', () => {
+    const l = [P('xp', true), P('posto', false)]
+    expect(interno.proximoPasso(l, rel({ ultimoXp: 100_000 - 60_000 })).chave).toBe('posto')
+    expect(interno.proximoPasso(l, rel({ ultimoXp: 100_000 - 61_000 })).chave).toBe('xp')
+    expect(interno.proximoPasso([P('xp', true)], rel({ ultimoXp: 100_000 - 1000 }))).toBeNull()
+  })
+
+  it('pula os passos bloqueados (espera depois de falhar)', () => {
+    expect(interno.proximoPasso([P('a', false), P('b', false)], rel({ bloqueado: (c: string) => c === 'a' })).chave).toBe('b')
+  })
+})

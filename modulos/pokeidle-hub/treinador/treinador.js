@@ -185,6 +185,87 @@
 
   // ---------- passos ----------
 
+  /** Catálogo de espécies do game.js (nome e bases para a nota); carregado no ciclo. */
+  let especies = null
+
+  function nomeDe(eu, id) {
+    const pk = (eu.pokemons || []).find((p) => p && idDe(p.id) === id)
+    if (!pk) return '#' + id
+    const esp = especies && typeof especies.get === 'function' ? especies.get(pk.speciesId) : null
+    return pk.apelido || pk.nome || (esp && esp.name) || '#' + id
+  }
+  const nomePosto = (p) => 'Casa #' + p.casaId + ' (' + p.nome + ', ' + p.pct + '%)'
+
+  function atualDoPosto(eu, casaId, slot) {
+    const lista = eu && eu.casa && Array.isArray(eu.casa.lista) ? eu.casa.lista : []
+    const c = lista.find((x) => x && idDe(x.id) === idDe(casaId))
+    return c && Array.isArray(c.postos) ? idDe(c.postos[slot]) : null
+  }
+  const segura = (eu, id) => (eu.pokemons || []).some((pk) => pk && idDe(pk.id) === id && seguraXp(pk))
+
+  /**
+   * Os comandos para chegar no plano, na ordem: postos (do maior % para o menor), Exp. Share a remover, a equipar.
+   * Postos: desejado vazio → esvazia; desejado noutro posto → esvazia aquele antes; desejado segura Exp. Share → remove
+   * o item antes; senão põe o desejado (o ocupante anterior sai junto).
+   */
+  function passos(eu, plano) {
+    const out = []
+    const seguram = new Set(plano.xpShare.atuais)
+    const devem = new Set(plano.xpShare.desejados)
+    const esvaziar = (p) => ({
+      chave: 'esvaziar:' + p.casaId + ':' + p.slot, xp: false,
+      msg: { t: 'xpshare.escolher', casaId: p.casaId, slot: p.slot, pokemonId: null },
+      confere: (e) => atualDoPosto(e, p.casaId, p.slot) == null,
+      texto: nomeDe(eu, p.atual) + ' saiu do posto da ' + nomePosto(p)
+    })
+    const remover = (id) => ({
+      chave: 'xp-remover:' + id, xp: true,
+      msg: { t: 'xpshareheld.remover', pokemonId: id },
+      confere: (e) => !segura(e, id),
+      texto: 'Exp. Share tirado de ' + nomeDe(eu, id)
+    })
+    for (const p of plano.postos) {
+      if (p.atual === p.desejado) continue
+      if (p.desejado == null) { out.push(esvaziar(p)); continue }
+      const outro = plano.postos.find((o) => o !== p && o.atual === p.desejado)
+      if (outro) { out.push(esvaziar(outro)); continue }
+      if (seguram.has(p.desejado)) { out.push(remover(p.desejado)); continue }
+      const id = p.desejado
+      out.push({
+        chave: 'posto:' + p.casaId + ':' + p.slot + ':' + id, xp: false,
+        msg: { t: 'xpshare.escolher', casaId: p.casaId, slot: p.slot, pokemonId: id },
+        confere: (e) => atualDoPosto(e, p.casaId, p.slot) === id,
+        texto: nomeDe(eu, id) + ' entrou no posto da ' + nomePosto(p)
+      })
+    }
+    for (const id of plano.xpShare.atuais) if (!devem.has(id)) out.push(remover(id))
+    // Quem vai para um posto e ainda segura o item só recebe o Exp. Share de volta depois; equipar exige item na mochila.
+    let livres = plano.xpShare.naBolsa
+    for (const id of plano.xpShare.desejados) {
+      if (seguram.has(id) || livres <= 0) continue
+      livres--
+      out.push({
+        chave: 'xp-equipar:' + id, xp: true,
+        msg: { t: 'xpshareheld.equipar', pokemonId: id },
+        confere: (e) => segura(e, id),
+        texto: 'Exp. Share em ' + nomeDe(eu, id)
+      })
+    }
+    const vistos = new Set()
+    return out.filter((p) => !vistos.has(p.chave) && vistos.add(p.chave))
+  }
+
+  /** O primeiro passo que pode sair agora: fora da espera de falha e, no Exp. Share, 61 s depois do último. */
+  function proximoPasso(lista, rel) {
+    const xpLivre = rel.agora - rel.ultimoXp >= ESPERA_XP_SHARE_MS
+    for (const p of lista) {
+      if (rel.bloqueado(p.chave)) continue
+      if (p.xp && !xpLivre) continue
+      return p
+    }
+    return null
+  }
+
   // ---------- ciclo ----------
 
   function ciclo() {}
@@ -215,7 +296,7 @@
       cfg: () => cfg,
       ativo: () => ativo,
       pronto: () => pronto,
-      idDe, candidatos, postosDe, planejar,
+      idDe, candidatos, postosDe, planejar, passos, proximoPasso, atualDoPosto, nomeDe,
     }
   }
 })()
