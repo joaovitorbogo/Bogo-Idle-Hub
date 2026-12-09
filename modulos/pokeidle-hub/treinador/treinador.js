@@ -45,13 +45,20 @@
     const o = v && typeof v === 'object' ? v : {}
     const n = Math.round(Number(o.nivelAlvo))
     const nota = Number(o.notaMin)
+    const vagas = Math.round(Number(o.equipeVagas))
+    const intervalo = Math.round(Number(o.equipeIntervaloMin))
     return {
       nivelAlvo: Number.isFinite(n) && n >= 1 ? Math.min(200, n) : 100,
       ordem: ORDENS.includes(o.ordem) ? o.ordem : 'nivel',
       direcao: o.direcao === 'desc' ? 'desc' : 'asc',
       notaMin: Number.isFinite(nota) && nota > 0 ? Math.min(10, Math.round(nota * 10) / 10) : 0,
       shiny: o.shiny === 'so' || o.shiny === 'sem' ? o.shiny : 'todos',
-      local: o.local === 'equipe' || o.local === 'colecao' ? o.local : 'ambos'
+      local: o.local === 'equipe' || o.local === 'colecao' ? o.local : 'ambos',
+      postosXp: o.postosXp !== false,
+      equipe: o.equipe === true,
+      equipeVagas: Number.isFinite(vagas) && vagas > 0 ? Math.min(4, vagas) : 2,
+      equipeOrigem: o.equipeOrigem === 'depot' || o.equipeOrigem === 'colecao' ? o.equipeOrigem : 'ambos',
+      equipeIntervaloMin: Number.isFinite(intervalo) && intervalo > 0 ? Math.min(240, Math.max(5, intervalo)) : 15
     }
   }
 

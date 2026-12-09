@@ -74,11 +74,22 @@ describe('treinador.js: carga', () => {
 
   it('normaliza a config como o src/shared/treinador.ts', () => {
     const { interno } = carregar()
-    expect(interno.normalizar(undefined)).toEqual({ nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos' })
-    expect(interno.normalizar({ nivelAlvo: 999, ordem: 'nota', direcao: 'desc', notaMin: 7.25, shiny: 'sem', local: 'equipe' }))
-      .toEqual({ nivelAlvo: 200, ordem: 'nota', direcao: 'desc', notaMin: 7.3, shiny: 'sem', local: 'equipe' })
-    expect(interno.normalizar({ nivelAlvo: 0, ordem: 'x', notaMin: -1, shiny: 'x', local: 'depot' }))
-      .toEqual({ nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos' })
+    const PADRAO = {
+      nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
+      postosXp: true, equipe: false, equipeVagas: 2, equipeOrigem: 'ambos', equipeIntervaloMin: 15
+    }
+    expect(interno.normalizar(undefined)).toEqual(PADRAO)
+    expect(interno.normalizar({
+      nivelAlvo: 999, ordem: 'nota', direcao: 'desc', notaMin: 7.25, shiny: 'sem', local: 'equipe',
+      postosXp: false, equipe: true, equipeVagas: 9, equipeOrigem: 'depot', equipeIntervaloMin: 1
+    })).toEqual({
+      nivelAlvo: 200, ordem: 'nota', direcao: 'desc', notaMin: 7.3, shiny: 'sem', local: 'equipe',
+      postosXp: false, equipe: true, equipeVagas: 4, equipeOrigem: 'depot', equipeIntervaloMin: 5
+    })
+    expect(interno.normalizar({
+      nivelAlvo: 0, ordem: 'x', notaMin: -1, shiny: 'x', local: 'depot',
+      postosXp: 'nao', equipe: 'sim', equipeVagas: 0, equipeOrigem: 'equipe', equipeIntervaloMin: 'x'
+    })).toEqual(PADRAO)
   })
 
   it('lê a config e o liga/desliga do storage e acompanha ao vivo', async () => {
@@ -107,7 +118,10 @@ function conta(o: { casas?: [string, (number | null)[]][]; pokemons: Pk[]; trava
     casa: { lista: (o.casas ?? []).map(([raridade, postos], i) => ({ id: 100 + i, raridade, postos, emUso: true, anunciada: false })) }
   }
 }
-const CFG = (c: Pk = {}) => ({ nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos', ...c })
+const CFG = (c: Pk = {}) => ({
+  nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
+  postosXp: true, equipe: false, equipeVagas: 2, equipeOrigem: 'ambos', equipeIntervaloMin: 15, ...c
+})
 const semNota = () => null
 
 describe('treinador.js: candidatos', () => {

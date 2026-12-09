@@ -4,7 +4,26 @@ import { TREINADOR_PADRAO, estadoTreinadorDe, normalizarTreinador } from '../../
 describe('normalizarTreinador', () => {
   it('sem nada = o padrão', () => {
     expect(normalizarTreinador(undefined)).toEqual(TREINADOR_PADRAO)
-    expect(TREINADOR_PADRAO).toEqual({ nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos' })
+    expect(TREINADOR_PADRAO).toEqual({
+      nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
+      postosXp: true, equipe: false, equipeVagas: 2, equipeOrigem: 'ambos', equipeIntervaloMin: 15
+    })
+  })
+
+  it('rotação da equipe: liga só com true; vagas 1..4; origem da lista; intervalo 5..240 min', () => {
+    expect(normalizarTreinador({ postosXp: false, equipe: true })).toMatchObject({ postosXp: false, equipe: true })
+    expect(normalizarTreinador({ postosXp: 0, equipe: 1 })).toMatchObject({ postosXp: true, equipe: false })
+    expect(normalizarTreinador({ equipeVagas: 3.4 }).equipeVagas).toBe(3)
+    expect(normalizarTreinador({ equipeVagas: 9 }).equipeVagas).toBe(4)
+    expect(normalizarTreinador({ equipeVagas: 0 }).equipeVagas).toBe(2)
+    expect(normalizarTreinador({ equipeVagas: 'x' }).equipeVagas).toBe(2)
+    expect(normalizarTreinador({ equipeOrigem: 'colecao' }).equipeOrigem).toBe('colecao')
+    expect(normalizarTreinador({ equipeOrigem: 'depot' }).equipeOrigem).toBe('depot')
+    expect(normalizarTreinador({ equipeOrigem: 'equipe' }).equipeOrigem).toBe('ambos')
+    expect(normalizarTreinador({ equipeIntervaloMin: 2 }).equipeIntervaloMin).toBe(5)
+    expect(normalizarTreinador({ equipeIntervaloMin: 999 }).equipeIntervaloMin).toBe(240)
+    expect(normalizarTreinador({ equipeIntervaloMin: 'x' }).equipeIntervaloMin).toBe(15)
+    expect(normalizarTreinador({ equipeIntervaloMin: 30 }).equipeIntervaloMin).toBe(30)
   })
 
   it('nível alvo: inteiro de 1 a 200; inválido volta a 100', () => {
@@ -33,7 +52,10 @@ describe('normalizarTreinador', () => {
 
 describe('estadoTreinadorDe', () => {
   it('lê o estado publicado pela página', () => {
-    const e = { em: 1000, postos: 3, postosTotal: 4, xpShare: 1, xpShareTotal: 2, fila: 12, msg: 'Pikachu entrou', proximo: 'Exp. Share em Eevee', proximoEm: 5000 }
+    const e = {
+      em: 1000, postos: 3, postosTotal: 4, xpShare: 1, xpShareTotal: 2, fila: 12, msg: 'Pikachu entrou', proximo: 'Exp. Share em Eevee', proximoEm: 5000,
+      equipe: 2, equipeTotal: 2, proximaIdaEm: 9000
+    }
     expect(estadoTreinadorDe(e)).toEqual(e)
   })
 
@@ -50,5 +72,8 @@ describe('estadoTreinadorDe', () => {
     expect(e.msg).toHaveLength(200)
     expect(e.proximo).toBe('')
     expect(e.proximoEm).toBe(0)
+    expect(e.equipe).toBe(0)
+    expect(e.equipeTotal).toBe(0)
+    expect(e.proximaIdaEm).toBe(0)
   })
 })
