@@ -43,6 +43,12 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Voto automático: logar no idlehub.io pelo botão "Entrar no idlehub.io nesta conta", ligar o voto, e ver o voto sair sozinho quando disponível; o editor mostra "último" e "próximo".
 - [ ] Voto que precisa de você (login, captcha): a janela aparece e o evento "precisa de você" é registrado e notificado.
 - [ ] Passe de Batalha: o resgate automático acontece quando o prêmio aparece.
+- [ ] Treinador de XP: numa conta com casas em uso e Exp. Share, ligar o módulo, escolher nível alvo e ordem; os postos
+  e o Exp. Share vão para os primeiros da fila (um comando a cada poucos segundos; o Exp. Share de 1 em 1 min) e o
+  editor mostra "Postos x/y · Exp. Share x/y · N abaixo do nível alvo". Quem chega no nível alvo sai e o próximo entra;
+  o Histórico mostra "Treinador: … entrou no posto da Casa #…" e "… chegou ao nível …".
+- [ ] Treinador de XP com todos os filtrados no nível alvo: um alerta "todos os filtrados chegaram ao nível …" e as vagas
+  ficam com o topo da ordem. Desligar o módulo: nada mais é trocado (sem recarregar a conta).
 
 ## One Piece Idle
 

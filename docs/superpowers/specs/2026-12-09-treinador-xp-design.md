@@ -83,7 +83,9 @@ flag do módulo (`hub_treinador_ativo`).
    c. sobrando vaga, fica quem já ocupa uma e está em X ou acima (e passa nos filtros);
    d. o resto das vagas recebe, na ordem, os candidatos em X ou acima ainda sem vaga.
    Assim, um pokémon abaixo de X que surge (captura nova, filtro mudou) toma a vaga de quem já passou de X, e quem
-   está abaixo de X só sai ao chegar em X ou deixar de passar nos filtros.
+   está abaixo de X só sai ao chegar em X ou deixar de passar nos filtros. Onde cada um fica: quem já está num posto fica nele; os postos livres
+   recebem os escolhidos na prioridade (abaixo de X primeiro), inclusive quem segura Exp. Share; o resto segura Exp.
+   Share (quem já segura continua).
 5. **Saída:** a atribuição desejada (`posto → pokemonId`, conjunto de quem segura Exp. Share) e a lista de passos
    para chegar nela.
 
@@ -106,7 +108,7 @@ Freios:
   passo espera 5 s, 10 s, 20 s… até 5 min antes de repetir;
 - nada é feito antes do primeiro `estado` com `casa` e `pokemons`.
 
-O ciclo roda a cada `estado` (no máx. 1×/s) e a cada 30 s com `setTimeout` (conta oculta não tem quadros).
+O ciclo roda a cada `estado` (no máx. 1×/s) e a cada 10 s com `setTimeout` (conta oculta não tem quadros).
 
 ## Retorno para o jogador
 

@@ -86,7 +86,7 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   const falhas: string[] = []
   const base = a.store.novoPerfil(JOGO_POKEIDLE, 'Smoke Módulos')
   const perfil: Profile = { ...base, modulos: {
-    autoCaptura: true, ondeCacar: true, comparador: true, rotomSniper: false, potencial: true, rate: true, passe: false, voto: false, antiThrottle: true
+    autoCaptura: true, ondeCacar: true, comparador: true, treinador: true, rotomSniper: false, potencial: true, rate: true, passe: false, voto: false, antiThrottle: true
   } }
   a.store.salvarPerfil(perfil) // 'mudou' → sincronizar cria a view; os módulos gravam enabled=true (autoCaptura ligou)
   const view = a.gvm.view(perfil.id)
@@ -103,6 +103,10 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
     throw new Error(`scripts start não rodaram antes da página: ${JSON.stringify(s1)}`)
   }
   if (a.storeModulos.get(perfil.id, 'enabled').enabled !== true) throw new Error('ligar o Auto capturar não gravou enabled=true')
+
+  // 1b. Treinador de XP: injetado no start (depois do hook e do game.js) e ligado ao vivo pela chave do módulo.
+  if (!(await js<boolean>(wc, `typeof window.__pokeidleHunt?.treinador?.ciclo === 'function'`))) throw new Error('o treinador.js não foi injetado')
+  if (a.storeModulos.get(perfil.id, 'hub_treinador_ativo').hub_treinador_ativo !== true) throw new Error('ligar o Treinador de XP não gravou hub_treinador_ativo=true')
 
   // 2. Scripts 'idle' (depois do <meta> CSP: executeJavaScript não passa pelo CSP), storage e CSS.
   await esperar(() => js<boolean>(wc, 'window.__rateInjetadoNativamente === true && window.__rateMercadoInjetadoNativamente === true'), 5000,
@@ -271,7 +275,7 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   if (existsSync(join(a.dirModulos, `${perfil.id}.json`))) throw new Error('o storage dos módulos do perfil removido ficou')
   if (a.modulos.acordado()) throw new Error('o powerSaveBlocker continuou ligado sem páginas com módulos')
 
-  return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
+  return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}, Treinador de XP), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
     'Comparador PvE acima do Auto Hunt sem oscilar, com o poder do original e a lista da conta ordenada, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
     'ao vivo ao desligar, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo, voto oculto no TopIdle e no IdleHub), powerSaveBlocker e limpeza'
 }
