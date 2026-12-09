@@ -341,3 +341,139 @@ describe('treinador.js: proximoPasso', () => {
     expect(interno.proximoPasso([P('a', false), P('b', false)], rel({ bloqueado: (c: string) => c === 'a' })).chave).toBe('b')
   })
 })
+
+describe('treinador.js: ciclo', () => {
+  /** Pronto e ligado, com a conta dada já recebida pelo `estado`. */
+  async function ligado(eu: any, o: Opcoes & { cfg?: Pk } = {}) {
+    const r = carregar({ ...o, storage: { hub_treinador: CFG(o.cfg), hub_treinador_ativo: true, ...(o.storage ?? {}) } })
+    await tick()
+    r.enviados.length = 0
+    r.handlers.estado(eu)
+    return r
+  }
+  const contaBase = () => conta({ casas: [['rara', [null]]], xp: 1, pokemons: [pk(1, 10, { apelido: 'Pika' }), pk(2, 20)] })
+  /** Sem Exp. Share: o único passo é o posto (para ver a espera crescente sem outro passo no meio). */
+  const contaSoPosto = () => conta({ casas: [['rara', [null]]], pokemons: [pk(1, 10, { apelido: 'Pika' }), pk(2, 20)] })
+
+  it('desligado ou antes de ler o storage: nada é enviado', async () => {
+    const r = carregar({ storage: { hub_treinador_ativo: false } })
+    r.handlers.estado(contaBase())
+    await tick()
+    r.tr.ciclo()
+    expect(r.enviados).toEqual([])
+  })
+
+  it('sem casa ou sem pokemons no estado: nada é enviado', async () => {
+    const r = await ligado({ pokemons: [] })
+    r.tr.ciclo()
+    expect(r.enviados).toEqual([])
+  })
+
+  it('envia um comando por vez e espera a confirmação', async () => {
+    const r = await ligado(contaBase())
+    expect(r.enviados).toEqual([{ t: 'xpshare.escolher', casaId: 100, slot: 0, pokemonId: 1 }])
+    r.relogio.t += 5000
+    r.tr.ciclo() // ainda sem confirmação, dentro dos 15 s: nada novo
+    expect(r.enviados).toHaveLength(1)
+  })
+
+  it('confirmado pelo estado: registra no Histórico e segue para o próximo, 3 s depois', async () => {
+    const eu = contaBase()
+    const r = await ligado(eu)
+    eu.casa.lista[0].postos = [1]
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    expect(r.relatos).toContainEqual({ tipo: 'info', texto: 'Treinador: Pika entrou no posto da Casa #100 (Rara, 75%)' })
+    expect(r.enviados).toHaveLength(1) // freio de 3 s
+    r.relogio.t += 2000
+    r.tr.ciclo()
+    expect(r.enviados[1]).toEqual({ t: 'xpshareheld.equipar', pokemonId: 2 })
+  })
+
+  it('sem confirmação em 15 s: o passo espera 5 s, depois 10 s…', async () => {
+    const r = await ligado(contaSoPosto())
+    r.relogio.t += 15_001
+    r.tr.ciclo() // venceu: marca a falha; o mesmo passo fica 5 s parado
+    expect(r.enviados).toHaveLength(1)
+    r.relogio.t += 5000
+    r.tr.ciclo()
+    expect(r.enviados).toHaveLength(2)
+    r.relogio.t += 15_001
+    r.tr.ciclo() // segunda falha: 10 s
+    r.relogio.t += 5000
+    r.tr.ciclo()
+    expect(r.enviados).toHaveLength(2)
+    r.relogio.t += 5000
+    r.tr.ciclo()
+    expect(r.enviados).toHaveLength(3)
+  })
+
+  it('socket fechado (enviar = false): não conta como enviado nem marca falha', async () => {
+    const r = await ligado(contaBase(), { enviarOk: false })
+    expect(r.interno.pendente()).toBeNull()
+    r.relogio.t += 1000
+    r.tr.ciclo()
+    expect(r.enviados).toHaveLength(2)
+  })
+
+  it('no máximo 60 comandos por hora', async () => {
+    // 100 casas Comuns vazias e 100 pokémons: sem o freio sairiam 1 comando a cada 4 s.
+    const casas = Array.from({ length: 100 }, () => ['comum', [null]] as [string, (number | null)[]])
+    const eu = conta({ casas, pokemons: Array.from({ length: 100 }, (_, i) => pk(i + 1, 10)) })
+    const r = await ligado(eu)
+    const inicio = r.relogio.t
+    while (r.relogio.t - inicio < 3_500_000) {
+      const m = r.enviados[r.enviados.length - 1] as any
+      eu.casa.lista.find((c) => c.id === m.casaId)!.postos[m.slot] = m.pokemonId // o jogo aplica o comando
+      r.relogio.t += 4000
+      r.tr.ciclo()
+    }
+    expect(r.enviados).toHaveLength(60)
+  })
+
+  it('nota necessária (ordem por nota) e ainda não carregada: espera, sem enviar', async () => {
+    const r = await ligado(contaBase(), { cfg: { ordem: 'nota' } })
+    expect(r.enviados).toEqual([])
+    r.interno.usarNota((p: Pk) => (p.id === 2 ? 9 : 3), new Map())
+    r.relogio.t += 1000
+    r.tr.ciclo()
+    expect(r.enviados).toEqual([{ t: 'xpshare.escolher', casaId: 100, slot: 0, pokemonId: 1 }]) // asc: nota 3 primeiro
+  })
+
+  it('avisa quando um pokémon numa vaga chega ao nível alvo', async () => {
+    const eu = conta({ casas: [['rara', [1]]], pokemons: [pk(1, 99, { apelido: 'Pika' }), pk(2, 20)] })
+    const r = await ligado(eu)
+    ;(eu.pokemons[0] as Pk).level = 100
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    expect(r.relatos).toContainEqual({ tipo: 'info', texto: 'Treinador: Pika chegou ao nível 100' })
+  })
+
+  it('fila vazia: um alerta só, até a fila voltar a ter alguém', async () => {
+    const eu = conta({ casas: [['rara', [1]]], pokemons: [pk(1, 99)] })
+    const r = await ligado(eu)
+    ;(eu.pokemons[0] as Pk).level = 100
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    const alertas = r.relatos.filter((x) => x.tipo === 'alerta')
+    expect(alertas).toEqual([{ tipo: 'alerta', texto: 'Treinador: todos os filtrados chegaram ao nível 100; as vagas ficam com o topo da ordem' }])
+  })
+
+  it('publica o estado para o editor com freio de 5 s', async () => {
+    const r = await ligado(contaBase())
+    const est = r.storage.hub_treinador_estado as any
+    expect(est).toMatchObject({ postos: 0, postosTotal: 1, xpShare: 0, xpShareTotal: 1, fila: 2 })
+    expect(est.proximo).toBe('esperando o jogo confirmar')
+    const n = r.sets.filter((s) => 'hub_treinador_estado' in s).length
+    r.relogio.t += 1000
+    r.tr.ciclo()
+    expect(r.sets.filter((s) => 'hub_treinador_estado' in s).length).toBe(n) // mesmo estado: não regrava
+  })
+
+  it('laço por setTimeout (conta oculta não tem quadros)', () => {
+    const r = carregar()
+    expect(r.timeouts.some((x) => x.ms === 10_000)).toBe(true)
+  })
+})

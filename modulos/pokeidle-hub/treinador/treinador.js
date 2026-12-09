@@ -270,7 +270,187 @@
 
   // ---------- ciclo ----------
 
-  function ciclo() {}
+  /** Última conta recebida pelo `estado` (o hook.js já remonta o delta). */
+  let eu = null
+  let ultimaMsg = ''
+  let ultimoCiclo = 0
+  let ultimoEnvio = 0
+  let ultimoXp = 0
+  /** Envios da última hora (freio de 60 por hora). */
+  let envios = []
+  /** O passo enviado esperando o estado refletir: { passo, ate }. */
+  let pendente = null
+  /** chave do passo → { n, ate }: espera crescente depois de cada falha. */
+  const falhas = new Map()
+
+  function relatar(tipo, texto) {
+    ultimaMsg = texto
+    console.info('[Bogo-Idle-Hub] Treinador:', texto)
+    try { if (G.idleHub) G.idleHub.report({ tipo, texto: 'Treinador: ' + texto }) } catch { /* sem Hub */ }
+  }
+
+  // Nota (shared/nota-pokemon.mjs do jogo) e espécies (game.js): só carregadas quando a config precisa da nota.
+  let notaFn = null
+  let carregandoNota = false
+  function usarNota(fn, mapa) { notaFn = typeof fn === 'function' ? fn : null; if (mapa) especies = mapa }
+  async function carregarNota() {
+    if (carregandoNota || notaFn) return
+    carregandoNota = true
+    try {
+      const jogo = typeof PIH.carregarJogo === 'function' ? await PIH.carregarJogo() : null
+      if (jogo && jogo.especies) especies = jogo.especies
+      const mod = await import(location.origin + '/shared/nota-pokemon.mjs')
+      if (mod && typeof mod.notaDePokemon === 'function') notaFn = mod.notaDePokemon
+    } catch (e) {
+      console.warn('[Bogo-Idle-Hub] Treinador: nota do jogo indisponível', e)
+    } finally {
+      // Falhou: tenta de novo em 1 min (o próximo ciclo depois disso chama de novo).
+      setTimeout(() => { carregandoNota = false }, notaFn ? 0 : 60000)
+    }
+  }
+  let especiesPedidas = false
+  async function carregarEspecies() {
+    if (especiesPedidas || typeof PIH.carregarJogo !== 'function') return
+    especiesPedidas = true
+    try { const jogo = await PIH.carregarJogo(); if (jogo && jogo.especies) especies = jogo.especies } catch { /* sem catálogo: nomes pelo #id */ }
+  }
+  /** Nota de cada pokémon, uma vez por ciclo; null = desconhecida. */
+  function criarNota() {
+    const cache = new Map()
+    return (pk) => {
+      const id = idDe(pk.id)
+      if (cache.has(id)) return cache.get(id)
+      let n = null
+      try {
+        const esp = especies && typeof especies.get === 'function' ? especies.get(pk.speciesId) : null
+        const r = notaFn ? notaFn(pk, esp) : null
+        const v = typeof r === 'number' ? r : Number(r && r.nota)
+        n = Number.isFinite(v) ? v : null
+      } catch { n = null }
+      cache.set(id, n)
+      return n
+    }
+  }
+
+  const bloqueado = (chave, t) => { const f = falhas.get(chave); return !!f && t < f.ate }
+  function falhar(chave, t) {
+    const f = falhas.get(chave) || { n: 0, ate: 0 }
+    f.n++
+    f.ate = t + Math.min(ESPERA_MAX_MS, ESPERA_MIN_MS * 2 ** (f.n - 1))
+    falhas.set(chave, f)
+  }
+
+  /** Avisa no Histórico quem estava numa vaga e cruzou o nível alvo. */
+  const niveis = new Map()
+  function avisarNiveis(conta, plano) {
+    const naVaga = new Set([...plano.postos.map((p) => p.atual), ...plano.xpShare.atuais].filter((id) => id != null))
+    for (const pk of conta.pokemons) {
+      if (!pk) continue
+      const id = idDe(pk.id)
+      const n = nivelDe(pk)
+      const antes = niveis.get(id)
+      niveis.set(id, n)
+      if (antes != null && antes < cfg.nivelAlvo && n >= cfg.nivelAlvo && naVaga.has(id)) relatar('info', nomeDe(conta, id) + ' chegou ao nível ' + n)
+    }
+  }
+  /** Alerta uma vez quando a fila esvazia (de alguém abaixo do alvo para ninguém). */
+  let abaixoAntes = null
+  function avisarFila(plano) {
+    const vagas = plano.postos.length + plano.xpShare.total
+    if (abaixoAntes > 0 && plano.abaixo === 0 && plano.candidatos > 0 && vagas > 0) {
+      relatar('alerta', 'todos os filtrados chegaram ao nível ' + cfg.nivelAlvo + '; as vagas ficam com o topo da ordem')
+    }
+    abaixoAntes = plano.abaixo
+  }
+
+  // Estado para o editor: só quando muda, no máximo a cada 5 s (a última mudança sai no fim da espera).
+  let pubJson = ''
+  let pubUltimo = 0
+  let pubPendente = null
+  let pubTimer = 0
+  function publicar(plano, proximo, proximoEm) {
+    const est = {
+      postos: plano ? plano.postos.filter((p) => p.atual != null).length : 0,
+      postosTotal: plano ? plano.postos.length : 0,
+      xpShare: plano ? plano.xpShare.atuais.length : 0,
+      xpShareTotal: plano ? plano.xpShare.total : 0,
+      fila: plano ? plano.abaixo : 0,
+      msg: ultimaMsg,
+      proximo,
+      proximoEm: proximoEm || 0
+    }
+    const j = JSON.stringify(est)
+    if (j === pubJson) return
+    pubPendente = est
+    const t = agora()
+    if (t - pubUltimo >= FREIO_ESTADO_MS) gravarEstado()
+    else if (!pubTimer) pubTimer = setTimeout(() => { pubTimer = 0; gravarEstado() }, FREIO_ESTADO_MS - (t - pubUltimo))
+  }
+  function gravarEstado() {
+    if (!pubPendente) return
+    pubJson = JSON.stringify(pubPendente)
+    pubUltimo = agora()
+    const est = { em: pubUltimo, ...pubPendente }
+    pubPendente = null
+    try { chrome.storage.local.set({ [CHAVE_ESTADO]: est }) } catch { /* storage indisponível */ }
+  }
+
+  function ciclo() {
+    const t = agora()
+    if (!pronto || !ativo || !eu || !Array.isArray(eu.pokemons) || !eu.casa) return
+    ultimoCiclo = t
+    if (!especies) void carregarEspecies()
+    if ((cfg.notaMin > 0 || cfg.ordem === 'nota') && !notaFn) {
+      void carregarNota()
+      publicar(null, 'carregando a nota do jogo', 0)
+      return
+    }
+    const plano = planejar(eu, cfg, criarNota())
+    avisarNiveis(eu, plano)
+    avisarFila(plano)
+
+    if (pendente) {
+      if (pendente.passo.confere(eu)) {
+        falhas.delete(pendente.passo.chave)
+        relatar('info', pendente.passo.texto)
+        pendente = null
+      } else if (t < pendente.ate) {
+        publicar(plano, 'esperando o jogo confirmar', 0)
+        return
+      } else {
+        falhar(pendente.passo.chave, t)
+        pendente = null
+      }
+    }
+
+    const lista = passos(eu, plano)
+    if (!lista.length) { publicar(plano, '', 0); return }
+    if (t - ultimoEnvio < INTERVALO_MS) { publicar(plano, lista[0].texto, ultimoEnvio + INTERVALO_MS); return }
+    envios = envios.filter((e) => t - e < 3600000)
+    if (envios.length >= MAX_POR_HORA) { publicar(plano, 'limite de 60 comandos por hora', envios[0] + 3600000); return }
+    const p = proximoPasso(lista, { agora: t, ultimoXp, bloqueado: (c) => bloqueado(c, t) })
+    if (!p) {
+      const xp = lista.find((x) => x.xp && !bloqueado(x.chave, t))
+      publicar(plano, xp ? xp.texto : 'esperando para tentar de novo', xp ? ultimoXp + ESPERA_XP_SHARE_MS : 0)
+      return
+    }
+    if (!PIH.enviar(p.msg)) { publicar(plano, 'sem conexão com o jogo', 0); return }
+    ultimoEnvio = t
+    envios.push(t)
+    if (p.xp) ultimoXp = t
+    pendente = { passo: p, ate: t + PRAZO_CONFIRMA_MS }
+    publicar(plano, 'esperando o jogo confirmar', 0)
+  }
+
+  PIH.on('estado', (e) => {
+    eu = e
+    if (agora() - ultimoCiclo >= CICLO_MIN_MS) ciclo()
+  })
+  function laco() {
+    try { ciclo() } catch (e) { console.warn('[Bogo-Idle-Hub] Treinador:', e) }
+    setTimeout(laco, LACO_MS)
+  }
+  setTimeout(laco, LACO_MS)
 
   // ---------- storage ----------
 
@@ -283,7 +463,7 @@
     }).catch(() => { /* storage indisponível */ })
     chrome.storage.onChanged.addListener((ch) => {
       if (!ch[CHAVE_CFG] && !ch[CHAVE_ATIVO]) return
-      if (ch[CHAVE_CFG]) cfg = normalizar(ch[CHAVE_CFG].newValue)
+      if (ch[CHAVE_CFG]) { cfg = normalizar(ch[CHAVE_CFG].newValue); abaixoAntes = null }
       if (ch[CHAVE_ATIVO]) ativo = !!ch[CHAVE_ATIVO].newValue
       ciclo()
     })
@@ -298,6 +478,7 @@
       cfg: () => cfg,
       ativo: () => ativo,
       pronto: () => pronto,
+      usarNota, pendente: () => pendente,
       idDe, candidatos, postosDe, planejar, passos, proximoPasso, atualDoPosto, nomeDe,
     }
   }
