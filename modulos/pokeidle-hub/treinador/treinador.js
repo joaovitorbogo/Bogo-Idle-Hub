@@ -364,6 +364,44 @@
     return out.filter((p) => !vistos.has(p.chave) && vistos.add(p.chave))
   }
 
+  /** Numa hunt comum, de onde dá para ir ao Centro e voltar para ela depois? */
+  function naHuntComum(e) {
+    return !!(e && e.huntSlug) && !e.noCentro && !(e.safari && e.safari.dentro) && !(e.casa && e.casa.dentro) &&
+      !(e.boss && e.boss.arena) && !e.torre && !e.mistico
+  }
+  const slotDe = (e, id) => {
+    const pk = (e.pokemons || []).find((p) => p && idDe(p.id) === id)
+    return pk && pk.slot != null ? Number(pk.slot) : null
+  }
+  /**
+   * A próxima troca da equipe (só no Centro): da última vaga de treino para a primeira, tira o ocupante
+   * (`team.move` com `slot: null`; quem é da Coleção ★ continua nela, o resto vai para o Depot) e depois põe o desejado.
+   */
+  function passoEquipe(eu, plano) {
+    const vagas = [...plano.equipe.vagas].sort((a, b) => b.slot - a.slot)
+    for (const v of vagas) {
+      if (v.congelada || v.desejado === v.atual) continue
+      if (v.atual != null) {
+        const id = v.atual
+        const destino = travadosDe(eu).has(id) ? 'Coleção ★' : 'Depot'
+        return {
+          chave: 'equipe-tirar:' + id, xp: false,
+          msg: { t: 'team.move', pokemonId: id, slot: null },
+          confere: (e) => slotDe(e, id) !== v.slot,
+          texto: nomeDe(eu, id) + ' saiu da equipe (' + destino + ')'
+        }
+      }
+      const id = v.desejado
+      return {
+        chave: 'equipe-por:' + v.slot + ':' + id, xp: false,
+        msg: { t: 'team.move', pokemonId: id, slot: v.slot },
+        confere: (e) => slotDe(e, id) === v.slot,
+        texto: nomeDe(eu, id) + ' entrou na equipe (vaga ' + (v.slot + 1) + ')'
+      }
+    }
+    return null
+  }
+
   /** O primeiro passo que pode sair agora: fora da espera de falha e, no Exp. Share, 61 s depois do último. */
   function proximoPasso(lista, rel) {
     const xpLivre = rel.agora - rel.ultimoXp >= ESPERA_XP_SHARE_MS
@@ -620,7 +658,7 @@
       ativo: () => ativo,
       pronto: () => pronto,
       usarNota, pendente: () => pendente,
-      idDe, candidatos, vagasEquipe, candidatosEquipe, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, atualDoPosto, nomeDe,
+      idDe, candidatos, vagasEquipe, candidatosEquipe, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, naHuntComum, passoEquipe, atualDoPosto, nomeDe,
     }
   }
 })()

@@ -462,6 +462,55 @@ describe('treinador.js: rotação da equipe (fila)', () => {
   })
 })
 
+describe('treinador.js: passoEquipe e naHuntComum', () => {
+  const { interno } = carregar()
+
+  it('naHuntComum: hunt comum sim; Centro, Safari, casa, arena, torre, místico ou sem hunt não', () => {
+    expect(interno.naHuntComum({ huntSlug: 'rota-1' })).toBe(true)
+    for (const extra of [{ noCentro: true }, { safari: { dentro: true } }, { casa: { dentro: 5 } }, { boss: { arena: { key: 'x' } } }, { torre: { andar: 1 } }, { mistico: { speciesId: 1 } }]) {
+      expect(interno.naHuntComum({ huntSlug: 'rota-1', ...extra })).toBe(false)
+    }
+    expect(interno.naHuntComum({ huntSlug: null })).toBe(false)
+  })
+
+  it('da última vaga para a primeira: tira o ocupante, depois põe o desejado', () => {
+    const eu = conta({ activeId: 1, travados: [3], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(3, 100, { slot: 3 }), pk(4, 100, { slot: 4 }), pk(5, 5), pk(6, 7)] })
+    const plano = { equipe: { vagas: [
+      { slot: 3, atual: 3 as number | null, desejado: 5, congelada: false },
+      { slot: 4, atual: 4 as number | null, desejado: 6, congelada: false }], trocas: 2, abaixo: 2 } }
+    const p1 = interno.passoEquipe(eu, plano)
+    expect(p1.msg).toEqual({ t: 'team.move', pokemonId: 4, slot: null })
+    expect(p1.chave).toBe('equipe-tirar:4')
+    expect(p1.xp).toBe(false)
+    expect(p1.texto).toBe('#4 saiu da equipe (Depot)')
+    expect(p1.confere(eu)).toBe(false)
+    ;(eu.pokemons[2] as Pk).slot = null
+    expect(p1.confere(eu)).toBe(true)
+
+    plano.equipe.vagas[1].atual = null
+    const p2 = interno.passoEquipe(eu, plano)
+    expect(p2.msg).toEqual({ t: 'team.move', pokemonId: 6, slot: 4 })
+    expect(p2.chave).toBe('equipe-por:4:6')
+    expect(p2.texto).toBe('#6 entrou na equipe (vaga 5)')
+    expect(p2.confere(eu)).toBe(false)
+    ;(eu.pokemons[4] as Pk).slot = 4
+    expect(p2.confere(eu)).toBe(true)
+
+    plano.equipe.vagas[1].atual = 6
+    const p3 = interno.passoEquipe(eu, plano)
+    expect(p3.msg).toEqual({ t: 'team.move', pokemonId: 3, slot: null })
+    expect(p3.texto).toBe('#3 saiu da equipe (Coleção ★)')
+  })
+
+  it('vaga congelada ou já certa: nenhum passo', () => {
+    const plano = { equipe: { vagas: [
+      { slot: 3, atual: 3, desejado: 3, congelada: false },
+      { slot: 4, atual: 4, desejado: 9, congelada: true }], trocas: 0, abaixo: 0 } }
+    expect(interno.passoEquipe(conta({ pokemons: [pk(3, 1, { slot: 3 }), pk(4, 1, { slot: 4 })] }), plano)).toBeNull()
+  })
+})
+
 describe('treinador.js: ciclo', () => {
   /** Pronto e ligado, com a conta dada já recebida pelo `estado`. */
   async function ligado(eu: any, o: Opcoes & { cfg?: Pk } = {}) {
