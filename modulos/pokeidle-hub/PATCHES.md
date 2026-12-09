@@ -111,5 +111,8 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   (`xpshare.escolher`) e no Exp. Share (`xpshareheld.equipar`/`remover`) até o nível alvo, na ordem da config
   `hub_treinador`; publica `hub_treinador_estado` para o editor do Hub. Lê a conta pelo `PIH.on('estado')` do hook.js,
   as espécies pelo `PIH.carregarJogo()` do game.js e a nota pelo `shared/nota-pokemon.mjs` do jogo (só quando a config
-  usa a nota). Freios: 3 s entre comandos, 60 por hora, 61 s entre mexidas no Exp. Share. Ao trazer uma versão nova da
-  extensão, mantenha a pasta `treinador/` como está.
+  usa a nota). Freios: 3 s entre comandos, 60 por hora, 61 s entre mexidas no Exp. Share. Com a opção `equipe` da config
+  (rotação da equipe, spec `docs/superpowers/specs/2026-12-09-treinador-rotacao-equipe-design.md`), troca também as últimas vagas da equipe
+  (`team.move`): vai ao Centro (`centro.ir`), troca um membro por vez e volta para a mesma hunt (`hunt.select`, fora do
+  limite por hora); a ida em andamento fica em `hub_treinador_viagem` para sobreviver a recarregar a página.
+  Ao trazer uma versão nova da extensão, mantenha a pasta `treinador/` como está.

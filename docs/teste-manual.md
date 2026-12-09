@@ -52,6 +52,15 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Treinador de XP ao recarregar/reconectar a conta: nenhum posto é esvaziado e nenhum Exp. Share é tirado enquanto
   a conta sincroniza. Se o editor mostrar "Parado: não reconheci a Coleção ★ desta conta", avisar (o formato do jogo
   mudou). Com nota mínima > 0, os pokémons filtrados batem com a nota mostrada no jogo.
+- [ ] Treinador de XP, rotação da equipe: numa conta com equipe de 5 e um membro numa das últimas vagas perto do nível
+  alvo, ligar "Rotação da equipe" (1 vaga, origem Depot e Coleção ★). Quando ele chegar no nível alvo, o Histórico
+  mostra "indo ao Centro para trocar a equipe", "… saiu da equipe (Depot)", "… entrou na equipe (vaga 5)" e "de volta à
+  hunt …", e a conta volta para a mesma hunt. Quem luta não sai. Avisar se o jogo recusar a troca ou a volta.
+- [ ] Rotação da equipe com o intervalo mínimo: a segunda troca só acontece depois do intervalo; o editor mostra
+  "Próxima ida ao Centro às …".
+- [ ] Rotação da equipe ao recarregar a conta no meio da ida (já no Centro): ela termina as trocas e volta para a hunt.
+- [ ] Rotação da equipe + Postos e Exp. Share: quem treina na equipe recebe o Exp. Share primeiro (depois de entrar na
+  equipe) e ninguém das vagas de treino vai para um posto.
 
 ## One Piece Idle
 

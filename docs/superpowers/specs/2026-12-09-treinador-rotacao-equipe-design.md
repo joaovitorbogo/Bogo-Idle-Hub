@@ -1,6 +1,6 @@
 # Treinador de XP — rotação da equipe — design
 
-Data: 09/12/2026 · Estado: aprovado no brainstorming, aguardando revisão da spec.
+Data: 09/12/2026 · Estado: implementado (aguardando teste manual numa conta real).
 Complementa `2026-12-09-treinador-xp-design.md` (postos das casas e Exp. Share), que continua valendo.
 
 ## Objetivo
