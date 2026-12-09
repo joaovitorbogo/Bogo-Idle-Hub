@@ -49,6 +49,7 @@ export const IPC = {
   modulosMudou: 'hub:modulosMudou', // evento → {perfilId, changes}: só hub_auto_hunt/hub_auto_loja do storage dos módulos
   idlehubLogado: 'hub:idlehubLogado', // invoke {perfilId} → boolean: a conta já entrou no idlehub.io (cookie de sessão)
   entrarIdlehub: 'hub:entrarIdlehub', // invoke {perfilId}: abre idlehub.io numa janela visível na partition da conta (login do voto)
+  testarVoto: 'hub:testarVoto',       // invoke {perfilId} → {nick}: abre já a página de voto, à vista, com o nick/link do jogo
 } as const
 
 /** Botão de extensão na BarraConta (manifest "action"); ícone como data: URL. */

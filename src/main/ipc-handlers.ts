@@ -71,6 +71,8 @@ export interface DepsHandlers {
   /** "Outros": guarda o jogo do link no store, no catálogo e no GameViewManager. */
   registrarJogo?: (g: Game) => void
   idlehubLogado?: (perfilId: string) => Promise<boolean>
+  /** "Testar voto agora": abre a página de voto à vista, fora do horário, com o nick/link lidos do jogo. */
+  testarVoto?: (perfilId: string) => Promise<{ nick: string }>
   /** Relatório flutuante: o webContents dele (só lê) e as ações dele/do botão do painel. */
   relatorio?: () => WebContents | undefined
   relatorioAcao?: (p: PedidoRelatorio, doRelatorio: boolean) => EstadoRelatorio
@@ -387,6 +389,10 @@ export function registrarHandlers(d: DepsHandlers): void {
   handle(IPC.entrarIdlehub, ({ perfilId }: { perfilId: string }) => {
     if (!d.entrarIdlehub) throw new Error('Voto no IdleHub indisponível')
     d.entrarIdlehub(perfilDosModulos(perfilId))
+  })
+  handle(IPC.testarVoto, ({ perfilId }: { perfilId: string }) => {
+    if (!d.testarVoto) throw new Error('Voto no IdleHub indisponível')
+    return d.testarVoto(perfilDosModulos(perfilId))
   })
 
   handle(IPC.recentes, (filtro?: FiltroRecentes) => d.log.recentes(filtro ?? {}))

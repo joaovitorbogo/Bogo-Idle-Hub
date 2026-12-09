@@ -4,6 +4,7 @@
 // para você resolver na mão.
 const ESPERA_FORM_MS = 20000;
 const ESPERA_DESAFIO_MS = 45000;
+const ESPERA_CLIQUE_MS = 180000; // PATCH Hub: tempo para a pessoa resolver o desafio com a janela à vista
 const ESPERA_RESULTADO_MS = 60000;
 const EM_ANDAMENTO = /registrando|enviando|aguarde|carregando|…|\.\.\.$/i;
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,7 +45,8 @@ function fim(ok, texto) {
   const token = () => form.querySelector('input[name="cf-turnstile-response"]')?.value;
   if (!(await esperar(token, ESPERA_DESAFIO_MS))) {
     chrome.runtime.sendMessage({ action: 'VOTO_AUTO_ATENCAO' });
-    return fim(false, 'Desafio da Cloudflare não passou sozinho');
+    // PATCH Hub: com a janela à vista, espera a pessoa marcar o "Confirme que é humano" e segue o voto sozinho.
+    if (!(await esperar(token, ESPERA_CLIQUE_MS))) return fim(false, 'Desafio da Cloudflare não passou sozinho');
   }
 
   const resultado = form.querySelector('.resultado-voto');

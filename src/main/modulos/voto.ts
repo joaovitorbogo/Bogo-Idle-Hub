@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BrowserWindow, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { CANAL_VOTO } from '../../shared/ipc'
 import type { EventoHub, Profile } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
@@ -31,6 +31,11 @@ export interface DepsVoto {
   limiteMs?: number
   /** Só os testes trocam: cria a janela oculta do perfil. */
   criarJanela?: (perfil: Profile, preload: string) => JanelaVoto
+  /**
+   * "Testar voto agora": pergunta à página do jogo (voto/jogo.js, ação VOTO_INFO) o nick e o link oficiais do voto.
+   * undefined quando a conta não está aberta ou o módulo de voto não está injetado.
+   */
+  infoDoJogo?: (perfilId: string) => Promise<unknown>
   /** Só os testes trocam: os cookies do idlehub.io na partition da conta. */
   cookiesIdlehub?: (partition: string) => Promise<{ name: string; expirationDate?: number }[]>
 }
@@ -72,7 +77,7 @@ export class ServicoVoto {
     this.maquina = new MaquinaVoto(agora, inicial)
     this.conhecidos = new Set(Object.keys(inicial))
 
-    d.registrarAcao('VOTO_DISPONIVEL', (perfilId, msg) => this.disponivel(perfilId, msg.nick))
+    d.registrarAcao('VOTO_DISPONIVEL', (perfilId, msg) => this.disponivel(perfilId, msg.nick, msg.url))
     ipcMain.on(CANAL_VOTO.codigo, (e: IpcMainEvent) => {
       try { e.returnValue = this.janelaDe(e.sender.id) ? this.lerCodigo() : null } catch (err) {
         console.error('Voto no IdleHub: falha ao ler o script:', (err as Error).message)
@@ -139,10 +144,29 @@ export class ServicoVoto {
     this.entradas.clear()
   }
 
-  private disponivel(perfilId: string, nick: unknown): { ok: boolean } {
+  /**
+   * "Testar voto agora" (painel): pede ao jogo o nick e o link oficiais e abre a página de voto já à vista, sem
+   * olhar o horário nem se o voto automático está ligado. O resultado grava como um voto qualquer.
+   */
+  async testar(perfilId: string): Promise<{ nick: string }> {
+    if (!this.d.store.dados.perfis.some((p) => p.id === perfilId)) throw new Error('Perfil não encontrado')
+    const info = (await this.d.infoDoJogo?.(perfilId).catch(() => undefined)) as Record<string, unknown> | undefined
+    const nick = typeof info?.nick === 'string' ? info.nick.trim() : ''
+    if (!nick || nick.length > 64) {
+      throw new Error('Não deu para ler o nick do voto: abra a conta, entre no jogo e ligue o "Voto automático" nos módulos')
+    }
+    this.descartar(perfilId)
+    this.maquina.janelaFechada(perfilId)
+    const r = this.maquina.testar(perfilId, nick, info?.url)
+    this.abrir(perfilId, this.d.urlDe ? this.d.urlDe(r.abrir) : r.abrir, true)
+    this.d.log.registrar({ tipo: 'info', texto: `Teste do voto no IdleHub aberto (nick ${nick})`, perfilId })
+    return { nick }
+  }
+
+  private disponivel(perfilId: string, nick: unknown, url?: unknown): { ok: boolean } {
     if (typeof nick !== 'string' || !nick.trim() || nick.length > 64) return { ok: false }
     const ligado = this.d.modulos.get(perfilId, { hub_voto_auto: false }).hub_voto_auto === true
-    const r = this.maquina.disponivel(perfilId, nick.trim(), ligado)
+    const r = this.maquina.disponivel(perfilId, nick.trim(), ligado, url)
     if (!r) return { ok: true }
     this.gravar(perfilId)
     // Janela de uma falha anterior ainda à vista: some antes da nova (nunca duas por perfil).
@@ -151,12 +175,14 @@ export class ServicoVoto {
     return { ok: true }
   }
 
-  private abrir(perfilId: string, url: string): void {
+  /** `visivel`: a janela do "Testar voto agora" já nasce à vista (a automática só aparece se precisar). */
+  private abrir(perfilId: string, url: string, visivel = false): void {
     const perfil = this.d.store.dados.perfis.find((p) => p.id === perfilId)
     if (!perfil) { this.maquina.janelaFechada(perfilId); return }
     const win = (this.d.criarJanela ?? janelaOculta)(perfil, this.d.preload)
     const timer = setTimeout(() => this.precisaAtencao(perfilId), this.d.limiteMs ?? LIMITE_VOTO_MS)
     this.janelas.set(perfilId, { win, timer, avisou: false })
+    if (visivel && !this.d.suprimirJanelas) { win.show(); win.focus() }
     // Usuário fechando a janela: mesmo caminho de qualquer outro fechamento (libera a máquina uma vez).
     win.aoFechar(() => { if (this.janelas.get(perfilId)?.win === win) this.fechar(perfilId) })
     void win.carregar(url).catch((e: Error) => {
@@ -240,6 +266,10 @@ function janelaOculta(perfil: Profile, preload: string): JanelaVoto {
     webPreferences: { partition: perfil.partition, preload, contextIsolation: true, sandbox: true,
       nodeIntegration: false, backgroundThrottling: false }
   })
+  // O UA ORIGINAL do Electron, não o "Chrome" que a sessão da conta usa (game-view-manager, por causa do login do
+  // Google): o session.setUserAgent não chega ao iframe da Cloudflare (outro processo), que continua vendo
+  // "Electron/x". Página e iframe com UAs diferentes = robô para o Turnstile (erro 600010), até com o clique manual.
+  w.webContents.setUserAgent(app.userAgentFallback)
   return {
     id: w.webContents.id,
     show: () => w.show(), focus: () => w.focus(), close: () => w.close(), isDestroyed: () => w.isDestroyed(),

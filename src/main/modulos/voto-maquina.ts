@@ -18,13 +18,22 @@ export class MaquinaVoto {
     for (const [id, e] of Object.entries(inicial ?? {})) this.perfis.set(id, { proxima: e.proxima, aberto: false, ultimo: e.ultimo })
   }
 
-  /** O jogo avisou que há voto: só abre se o módulo está ligado, já passou da hora e não há janela do perfil. */
-  disponivel(perfilId: string, nick: string, ligado: boolean): { abrir: string } | null {
+  /**
+   * O jogo avisou que há voto: só abre se o módulo está ligado, já passou da hora e não há janela do perfil.
+   * `url` é o link oficial que o próprio jogo dá no "Votar" (com o identificador certo do voto), quando veio.
+   */
+  disponivel(perfilId: string, nick: string, ligado: boolean, url?: unknown): { abrir: string } | null {
     const e = this.ref(perfilId)
     if (!ligado || e.aberto || this.agora() < e.proxima) return null
     e.aberto = true
     e.proxima = this.agora() + VOTO_TENTATIVA_MS
-    return { abrir: `https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=${encodeURIComponent(nick)}#votar` }
+    return { abrir: urlDeVoto(nick, url) }
+  }
+
+  /** "Testar voto agora": abre já, sem olhar se está ligado nem o horário (o resultado grava como um voto). */
+  testar(perfilId: string, nick: string, url?: unknown): { abrir: string } {
+    this.ref(perfilId).aberto = true
+    return { abrir: urlDeVoto(nick, url) }
   }
 
   /** A página terminou: sucesso fecha a janela e espera 1 h; falha deixa a janela à vista e tenta em 30 min. */
@@ -54,6 +63,23 @@ export class MaquinaVoto {
     if (!e) { e = { proxima: 0, aberto: false }; this.perfis.set(perfilId, e) }
     return e
   }
+}
+
+/**
+ * Endereço da página de voto. Usa o link que o jogo deu (`POST /idlehub/me` → `url`) se for https no idlehub.io
+ * (mantém os parâmetros dele, como o `jogador` com o identificador certo); senão monta com o nick. Sempre com
+ * `votar=1` e `#votar`, que o site usa para mostrar a caixa de voto.
+ */
+export function urlDeVoto(nick: string, urlDoJogo?: unknown): string {
+  const padrao = `https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=${encodeURIComponent(nick)}#votar`
+  if (typeof urlDoJogo !== 'string') return padrao
+  let u: URL
+  try { u = new URL(urlDoJogo) } catch { return padrao }
+  if (u.protocol !== 'https:' || !/^(www\.)?idlehub\.io$/.test(u.hostname)) return padrao
+  if (!u.searchParams.has('votar')) u.searchParams.set('votar', '1')
+  if (!u.searchParams.get('jogador')) u.searchParams.set('jogador', nick)
+  u.hash = 'votar'
+  return u.toString().replace(/\+/g, '%20')
 }
 
 /** Cookie da sessão do idlehub.io depois do login (Google/Discord). O `__Host-idlehub-login` é só o do login em andamento. */

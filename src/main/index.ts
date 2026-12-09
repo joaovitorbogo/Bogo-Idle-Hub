@@ -240,6 +240,8 @@ function iniciar(): App {
     raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/idlehub.cjs'),
     suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
     urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined,
+    // "Testar voto agora": o voto/jogo.js da conta responde com o nick e o link oficiais do voto.
+    infoDoJogo: (perfilId) => modulos.enviarParaView(perfilId, { action: 'VOTO_INFO' }),
     // Voto deu certo: marca a tarefa automática "Votar no idlehub.io" nos objetivos do jogo da conta.
     votou: (perfilId) => {
       const gameId = store.dados.perfis.find((p) => p.id === perfilId)?.gameId
@@ -529,7 +531,7 @@ function iniciar(): App {
     testarNotificacao,
     avisar,
     modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
-    entrarIdlehub: (id) => voto.entrar(id), idlehubLogado: (id) => voto.logado(id) })
+    entrarIdlehub: (id) => voto.entrar(id), idlehubLogado: (id) => voto.logado(id), testarVoto: (id) => voto.testar(id) })
 
   log.on('evento', (e) => {
     enviar(IPC.evento, e)

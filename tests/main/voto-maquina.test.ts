@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MaquinaVoto, sessaoIdlehub } from '../../src/main/modulos/voto-maquina'
+import { MaquinaVoto, sessaoIdlehub, urlDeVoto } from '../../src/main/modulos/voto-maquina'
 
 const MIN = 60_000
 function criar(inicial?: ConstructorParameters<typeof MaquinaVoto>[1]) {
@@ -64,6 +64,37 @@ describe('MaquinaVoto', () => {
     expect(m.estado('p1').proxima).toBe(agora() + 30 * MIN)
     m.zerar('p1')
     expect(m.estado('p1').proxima).toBe(0)
+  })
+
+  it('o link oficial que o jogo deu (identificador do voto) é o que abre', () => {
+    const { m } = criar()
+    const r = m.disponivel('p1', 'Ash#12', true, 'https://idlehub.io/jogo/pokeidle-io?jogador=Ash%2312&ref=jogo')
+    expect(r).toEqual({ abrir: 'https://idlehub.io/jogo/pokeidle-io?jogador=Ash%2312&ref=jogo&votar=1#votar' })
+  })
+
+  it('testar abre na hora: ignora desligado e horário, mas marca a janela aberta', () => {
+    const { m, agora } = criar({ p1: { proxima: 1_000_000 + 50 * MIN } })
+    expect(m.disponivel('p1', 'ash', false)).toBeNull()
+    expect(m.testar('p1', 'ash')).toEqual({ abrir: 'https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=ash#votar' })
+    expect(m.estado('p1')).toEqual({ proxima: agora() + 50 * MIN, aberto: true })
+    expect(m.disponivel('p1', 'ash', true)).toBeNull() // janela de teste aberta: o automático não abre outra
+  })
+})
+
+describe('urlDeVoto', () => {
+  it('sem link do jogo: monta com o nick codificado', () => {
+    expect(urlDeVoto('Ash Ketchum')).toBe('https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=Ash%20Ketchum#votar')
+  })
+  it('link do jogo no idlehub.io: mantém os parâmetros, garante votar=1 e #votar, e põe o nick se faltar', () => {
+    expect(urlDeVoto('ash', 'https://idlehub.io/jogo/pokeidle-io')).toBe('https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=ash#votar')
+    expect(urlDeVoto('ash', 'https://www.idlehub.io/jogo/pokeidle-io?votar=1&jogador=Outro#x')).toBe('https://www.idlehub.io/jogo/pokeidle-io?votar=1&jogador=Outro#votar')
+  })
+  it('link de outro site, sem https ou quebrado: ignora e monta o padrão', () => {
+    const padrao = 'https://idlehub.io/jogo/pokeidle-io?votar=1&jogador=ash#votar'
+    expect(urlDeVoto('ash', 'https://idlehub.io.evil.com/x')).toBe(padrao)
+    expect(urlDeVoto('ash', 'http://idlehub.io/jogo/pokeidle-io')).toBe(padrao)
+    expect(urlDeVoto('ash', 'não é url')).toBe(padrao)
+    expect(urlDeVoto('ash', 42)).toBe(padrao)
   })
 })
 

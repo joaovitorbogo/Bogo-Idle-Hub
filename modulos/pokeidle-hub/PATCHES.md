@@ -63,6 +63,21 @@ O Hub abre a página de voto com `?jogador=<nick>` (o `#tr-nick` lido no jogo pe
 formulário vier com outro nick (o site lembra o do último voto daquela conta do idlehub.io), o `idlehub.js`
 troca pelo da URL antes de enviar, marcado com `PATCH Hub`. Sem o parâmetro, nada muda.
 
+## Patch 7: nick e link do voto pedidos ao jogo (`voto/jogo.js`)
+
+O `#tr-nick` do topo nem sempre é o identificador que o idlehub.io espera para o voto. O `jogo.js` agora faz o
+mesmo pedido do modal "Votar" do jogo (`POST /idlehub/me` com o token da `localStorage.sessao`) e manda o
+`identificador` como nick e o `url` oficial junto do `VOTO_DISPONIVEL` (o main só aceita esse link se for https no
+idlehub.io; senão monta o padrão). Não avisa quando o jogo diz que o voto está desligado (`ativo`) ou ainda em
+espera (`esperaMs`). O `#tr-nick` fica de reserva quando o pedido falha. Também responde a `VOTO_INFO`
+(`chrome.runtime.onMessage`), que o botão "Testar voto agora" do painel usa. Marcado com `PATCH Hub`.
+
+## Patch 8: o voto espera o clique no desafio da Cloudflare (`voto/idlehub.js`)
+
+Quando o Turnstile não passa sozinho em 45 s, a janela aparece (`VOTO_AUTO_ATENCAO`) como antes, mas o script
+agora espera mais 3 min (`ESPERA_CLIQUE_MS`) a pessoa marcar o "Confirme que é humano" e então conclui o voto
+sozinho; antes desistia na hora e a pessoa tinha de clicar em "Votar" à mão. Marcado com `PATCH Hub`.
+
 ## Arquivos do Hub (não vêm da extensão): `comparador/`
 
 O **Comparador PvE** é do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por causa dele. Ao trazer

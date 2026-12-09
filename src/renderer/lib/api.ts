@@ -52,3 +52,4 @@ export const atualizacaoAcao = (acao: AcaoAtualizacao): Promise<EstadoAtualizaca
 export const adicionarJogo = (url: string): Promise<Game> => hub().invoke(IPC.adicionarJogo, { url })
 export const idlehubLogado = (perfilId: string): Promise<boolean> => hub().invoke(IPC.idlehubLogado, { perfilId })
 export const entrarIdlehub = (perfilId: string): Promise<void> => hub().invoke(IPC.entrarIdlehub, { perfilId })
+export const testarVoto = (perfilId: string): Promise<{ nick: string }> => hub().invoke(IPC.testarVoto, { perfilId })

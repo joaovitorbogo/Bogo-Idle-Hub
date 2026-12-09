@@ -17,8 +17,9 @@ class Falsa implements JanelaVoto {
   visivel = false
   fechadas = 0
   aoFecharCb: () => void = () => {}
+  urls: string[] = []
   constructor(public falhaAoCarregar = false) {}
-  carregar() { return this.falhaAoCarregar ? Promise.reject(new Error('ERR_ABORTED')) : Promise.resolve() }
+  carregar(url: string) { this.urls.push(url); return this.falhaAoCarregar ? Promise.reject(new Error('ERR_ABORTED')) : Promise.resolve() }
   show() { this.visivel = true }
   focus() {}
   close() { if (this.destruida) return; this.destruida = true; this.fechadas++; this.aoFecharCb() }
@@ -26,7 +27,7 @@ class Falsa implements JanelaVoto {
   aoFechar(cb: () => void) { this.aoFecharCb = cb }
 }
 
-function montar(opts: { falhaAoCarregar?: boolean; cookies?: { name: string; expirationDate?: number }[] } = {}) {
+function montar(opts: { falhaAoCarregar?: boolean; cookies?: { name: string; expirationDate?: number }[]; info?: unknown } = {}) {
   let t = 1_000_000
   const dados = new Map<string, Record<string, unknown>>([['p1', { hub_voto_auto: true }]])
   const modulos = Object.assign(new EventEmitter(), {
@@ -41,11 +42,12 @@ function montar(opts: { falhaAoCarregar?: boolean; cookies?: { name: string; exp
     store: store as any, modulos: modulos as any, registrarAcao: (a, f) => { acoes.set(a, f) }, log,
     raiz: '', preload: '', agora: () => t,
     criarJanela: () => { const j = new Falsa(opts.falhaAoCarregar); janelas.push(j); return j },
-    cookiesIdlehub: async (partition) => (partition === 'persist:x' ? opts.cookies ?? [] : [])
+    cookiesIdlehub: async (partition) => (partition === 'persist:x' ? opts.cookies ?? [] : []),
+    infoDoJogo: async () => opts.info
   })
   const votar = () => acoes.get('VOTO_DISPONIVEL')!('p1', { nick: 'ash' })
   const msg = (j: Falsa, m: unknown) => handlers.get('voto:mensagem')!({ sender: { id: j.id } }, m)
-  return { srv, janelas, log, store, votar, msg, avancar: (ms: number) => { t += ms } }
+  return { srv, janelas, log, store, votar, msg, acoes, dados, avancar: (ms: number) => { t += ms } }
 }
 
 describe('ServicoVoto: ciclo de vida da janela', () => {
@@ -107,6 +109,45 @@ describe('ServicoVoto: ciclo de vida da janela', () => {
     c.store.emit('mudou')
     expect(c.janelas[0].destruida).toBe(true)
     expect(c.srv.maquina.estado('p1')).toEqual({ proxima: 0, aberto: false })
+  })
+})
+
+describe('ServicoVoto: link do jogo e teste manual', () => {
+  beforeEach(() => { handlers.clear(); vi.useFakeTimers() })
+
+  it('VOTO_DISPONIVEL com o link oficial do jogo abre esse link', () => {
+    const c = montar()
+    c.acoes.get('VOTO_DISPONIVEL')!('p1', { nick: 'Ash#12', url: 'https://idlehub.io/jogo/pokeidle-io?jogador=Ash%2312' })
+    expect(c.janelas[0].urls).toEqual(['https://idlehub.io/jogo/pokeidle-io?jogador=Ash%2312&votar=1#votar'])
+  })
+
+  it('testar: pede nick e link ao jogo e abre a janela já à vista, mesmo desligado e fora do horário', async () => {
+    const c = montar({ info: { nick: 'Ash#12', url: 'https://idlehub.io/jogo/pokeidle-io?jogador=Ash%2312' } })
+    c.dados.set('p1', { hub_voto_auto: false, voto_proxima: 9e15 })
+    expect(await c.srv.testar('p1')).toEqual({ nick: 'Ash#12' })
+    expect(c.janelas).toHaveLength(1)
+    expect(c.janelas[0].visivel).toBe(true)
+    expect(c.janelas[0].urls[0]).toBe('https://idlehub.io/jogo/pokeidle-io?jogador=Ash%2312&votar=1#votar')
+    // o resultado do teste é gravado como qualquer voto
+    await c.msg(c.janelas[0], { action: 'VOTO_AUTO_FIM', ok: true, texto: 'Voto registrado' })
+    expect(c.dados.get('p1')?.voto_ultimo).toMatchObject({ ok: true, texto: 'Voto registrado' })
+  })
+
+  it('testar troca uma janela de voto que já estava aberta (nunca duas)', async () => {
+    const c = montar({ info: { nick: 'ash' } })
+    c.votar()
+    await c.srv.testar('p1')
+    expect(c.janelas).toHaveLength(2)
+    expect(c.janelas[0].destruida).toBe(true)
+    expect(c.srv.janelaAberta('p1')).toBe(true)
+  })
+
+  it('testar sem resposta do jogo (conta fechada ou módulo desligado) dá erro claro e não abre nada', async () => {
+    const c = montar({ info: undefined })
+    await expect(c.srv.testar('p1')).rejects.toThrow(/nick/i)
+    await expect(montar({ info: { nick: '' } }).srv.testar('p1')).rejects.toThrow(/nick/i)
+    expect(c.janelas).toHaveLength(0)
+    await expect(c.srv.testar('nao-existe')).rejects.toThrow(/Perfil/)
   })
 })
 
