@@ -102,6 +102,18 @@ describe('ServicoVoto: ciclo de vida da janela', () => {
     expect(c.srv.mostradas).toBe(0)
   })
 
+  it('falha deixa a janela à vista; o voto feito depois nela (à mão) fecha a janela e grava o sucesso', async () => {
+    const c = montar()
+    c.votar()
+    await c.msg(c.janelas[0], { action: 'VOTO_AUTO_FIM', ok: false, texto: 'Desafio da Cloudflare não passou sozinho' })
+    expect(c.janelas[0].visivel).toBe(true)
+    expect(c.janelas[0].destruida).toBe(false)
+    await c.msg(c.janelas[0], { action: 'VOTO_AUTO_FIM', ok: true, texto: 'Voto registrado ✓' })
+    expect(c.janelas[0].destruida).toBe(true)
+    expect(c.dados.get('p1')?.voto_ultimo).toMatchObject({ ok: true, texto: 'Voto registrado ✓' })
+    expect(c.log.registrar).toHaveBeenCalledWith(expect.objectContaining({ texto: 'Voto enviado no IdleHub' }))
+  })
+
   it('sem fim em 3 min a janela aparece uma vez; remover o perfil fecha e esquece o estado', () => {
     const c = montar()
     c.votar()

@@ -9,6 +9,7 @@ const ESPERA_DESAFIO_MS = 45000 // o Turnstile passar sozinho
 const ESPERA_PESSOA_MS = 180000 // com a janela à vista (login, captcha)
 const ESPERA_RESULTADO_MS = 120000 // conferência do TopIdle (jogos sem plano esperam alguns segundos) e registro
 const CHECA_LOGIN_MS = 3000
+const VIGIA_MS = 600000 // depois de uma falha com a janela à vista, ainda espera o voto confirmado à mão
 const JA_VOTOU = /pr[óo]ximo voto|j[áa] votou|votar novamente/i
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -19,10 +20,18 @@ function visivel(id) {
   return !!e && !e.classList.contains('hidden')
 }
 
-function fim(ok, txt, mostrar) {
+async function fim(ok, txt, mostrar) {
   const m = { action: 'VOTO_AUTO_FIM', ok, texto: txt }
   if (mostrar === false) m.mostrar = false
   chrome.runtime.sendMessage(m)
+  if (ok || mostrar === false) return
+  // A falha deixa a janela à vista: se a pessoa confirmar o voto nela, o sucesso fecha a janela.
+  const limite = Date.now() + VIGIA_MS
+  while (Date.now() < limite) {
+    await dorme(PASSO_MS)
+    const s = situacao()
+    if (s.fim && s.ok) return fim(true, s.texto)
+  }
 }
 const atencao = () => chrome.runtime.sendMessage({ action: 'VOTO_AUTO_ATENCAO' })
 

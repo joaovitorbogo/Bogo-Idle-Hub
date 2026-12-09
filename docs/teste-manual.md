@@ -42,6 +42,8 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Exportar e importar regras no Cockpit salva o arquivo em Downloads.
 - [ ] Voto automático: logar no idlehub.io pelo botão "Entrar no idlehub.io nesta conta", ligar o voto, e ver o voto sair sozinho quando disponível; o editor mostra "último" e "próximo".
 - [ ] Voto que precisa de você (login, captcha): a janela aparece e o evento "precisa de você" é registrado e notificado.
+- [ ] Voto certo no idlehub.io: a janela some sozinha (o site mostra "Voto registrado ✓") e nada aparece depois; com a
+  janela à vista por uma falha, votar nela à mão também a fecha e o "último" vira sucesso.
 - [ ] Passe de Batalha: o resgate automático acontece quando o prêmio aparece.
 - [ ] Treinador de XP: numa conta com casas em uso e Exp. Share, ligar o módulo, escolher nível alvo e ordem; os postos
   e o Exp. Share vão para os primeiros da fila (um comando a cada poucos segundos; o Exp. Share de 1 em 1 min) e o
@@ -78,6 +80,7 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   "próximo" passa a mostrar o horário seguinte.
 - [ ] Verificação que não passa sozinha (Turnstile, hCaptcha, pergunta anti-robô) ou a defesa contra várias contas na
   mesma rede: a janela aparece e o evento "Voto no TopIdle precisa de você" é registrado; nada é resolvido sozinho.
+- [ ] Depois dessa falha, votar à mão na janela à vista: com o "Voto confirmado" do TopIdle a janela fecha sozinha.
 - [ ] Entrar ao recarregar (ligado por padrão): recarregar a conta One Piece; da página inicial ela clica em "Entrar"
   e, em "Você está conectado como…", em "Zarpar", e o jogo abre. Em "Entrar com outra conta" (sem vir da página
   inicial) nada é clicado.
@@ -107,6 +110,10 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Iniciar com o Windows: ligar na configuração, reiniciar o PC e conferir que o app sobe escondido na bandeja; desligar remove a entrada.
 - [ ] Notificação real no Windows (toast), no Discord (webhook) e no Telegram, pelo botão de teste e por um evento real (queda, precisa de atenção).
 - [ ] Aviso de teste mostra o resultado por canal, sem expor o segredo.
+- [ ] Atividade: os pontos ganhos por assistir e os bônus da Twitch/Kick ficam só na aba "Pontos da Twitch/Kick"; a aba
+  "Avisos" mostra o resto, e o filtro de tipo mostra só os tipos da aba aberta.
+- [ ] Resumo (Início e Relatório): cada conta mostra "Nível N" e "+M nesta sessão"; no One Piece, o nível do capitão.
+  Subir um nível no jogo aumenta o "+M" em até 20 s; zerar a sessão no jogo volta para +0.
 
 ## Dados
 

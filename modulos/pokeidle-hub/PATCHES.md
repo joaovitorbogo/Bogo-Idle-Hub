@@ -78,6 +78,16 @@ Quando o Turnstile não passa sozinho em 45 s, a janela aparece (`VOTO_AUTO_ATEN
 agora espera mais 3 min (`ESPERA_CLIQUE_MS`) a pessoa marcar o "Confirme que é humano" e então conclui o voto
 sozinho; antes desistia na hora e a pessoa tinha de clicar em "Votar" à mão. Marcado com `PATCH Hub`.
 
+## Patch 10: o voto reconhece o "Voto registrado ✓" do site (`voto/idlehub.js`)
+
+No voto certo o idlehub.io troca a caixa inteira (com o formulário) pelo quadro `.voto-feito` ("Voto registrado ✓"); o
+`.resultado-voto` que o script olhava sai da página parado em "Registrando o voto…", e depois de 60 s o script
+concluía "Sem resposta do site após votar" e trazia a janela à frente, com o voto já feito. Agora o sucesso é o
+`.voto-feito` (o título e a mensagem do site viram o texto do resultado) e o erro é o resultado com a classe `erro`;
+um texto novo sem essa classe continua valendo como sucesso. Depois de uma falha com a janela à vista, o script ainda
+espera 10 min (`VIGIA_MS`) o voto feito à mão: se aparecer, manda o sucesso e a janela fecha. O mesmo vale se a pessoa
+votar enquanto o script espera o desafio da Cloudflare. Marcado com `PATCH Hub`.
+
 ## Patch 9: pulso do Auto Hunt para o Hub (`auto-capture/src/auto.js`)
 
 A cada minuto (o primeiro aos 30 s) grava `hub_pulso` = `{ em, ativo, semJogoDesde }` no storage do perfil: `ativo`

@@ -134,6 +134,30 @@ describe('onepiece/topidle.js: voto no TopIdle aberto pelo Hub', () => {
     expect(p.fins()).toEqual([{ action: 'VOTO_AUTO_FIM', ok: false, texto: expect.stringMatching(/rede/) }])
   })
 
+  it('depois de uma falha com a janela à vista, o voto confirmado à mão fecha a janela (sucesso)', async () => {
+    const p = pagina()
+    await passar(1_000)
+    p.el('bot-defense-dialog').open = true
+    await passar(1_000)
+    expect(p.fins()).toHaveLength(1)
+    p.el('bot-defense-dialog').open = false
+    await passar(120_000) // a pessoa pedindo a liberação e votando de novo
+    Object.assign(p.el('action-success-dialog'), { open: true })
+    p.el('action-success-title').textContent = 'Voto confirmado'
+    await passar(1_000)
+    expect(p.fins().at(-1)).toEqual({ action: 'VOTO_AUTO_FIM', ok: true, texto: 'Voto confirmado' })
+    expect(p.fins()).toHaveLength(2)
+  })
+
+  it('falha sem a janela à vista (já votou hoje) não fica vigiando', async () => {
+    const p = pagina()
+    await passar(31_000)
+    Object.assign(p.el('action-success-dialog'), { open: true })
+    p.el('action-success-title').textContent = 'Voto confirmado'
+    await passar(5_000)
+    expect(p.fins()).toHaveLength(1)
+  })
+
   it('sem login no TopIdle: mostra a janela, espera entrar e abre o link do voto de novo', async () => {
     let entrou = false
     const p = pagina({ logado: () => entrou })
