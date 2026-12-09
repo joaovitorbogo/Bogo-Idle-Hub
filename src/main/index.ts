@@ -20,7 +20,7 @@ import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
 import { EstatisticasJogo } from './estatisticas'
 import { buffsDaConta } from '../shared/buffs'
-import { marcarAuto, objetivosPadrao } from '../shared/objetivos'
+import { autoDoVoto, marcarAuto, objetivosPadrao } from '../shared/objetivos'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
@@ -246,13 +246,13 @@ function iniciar(): App {
     // "Testar voto agora": a página da conta responde (PokeIdle: voto/jogo.js com o nick e o link oficiais; One Piece:
     // onepiece/auto.js com o id, o nick e a situação do TopIdle e do IdleHub).
     infoDoJogo: (perfilId) => modulos.enviarParaView(perfilId, { action: 'VOTO_INFO' }),
-    // Voto deu certo: marca a tarefa automática "Votar no idlehub.io" nos objetivos do jogo da conta.
-    votou: (perfilId) => {
+    // Voto deu certo: marca a tarefa automática daquele site nos objetivos do jogo da conta.
+    votou: (perfilId, site) => {
       const gameId = store.dados.perfis.find((p) => p.id === perfilId)?.gameId
       if (!gameId) return
       const c = store.dados.config
       const atual = c.objetivos?.[gameId] ?? objetivosPadrao(gameId)
-      store.salvarConfig({ ...c, objetivos: { ...c.objetivos, [gameId]: marcarAuto(atual, 'voto', Date.now()) } })
+      store.salvarConfig({ ...c, objetivos: { ...c.objetivos, [gameId]: marcarAuto(atual, autoDoVoto(site), Date.now()) } })
     } })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   // Estatísticas da sessão de hunt (relatório): só as contas ligadas; o painel recebe no máximo a cada 2 s.

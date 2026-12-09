@@ -22,8 +22,8 @@ export interface DepsVoto {
   /** Registra uma ação de chrome.runtime.sendMessage vinda da página do jogo (ModulosHost.registrarAcao). */
   registrarAcao: (action: string, fn: (perfilId: string, msg: Record<string, unknown>) => unknown) => void
   log: { registrar(e: Omit<EventoHub, 'ts'>): unknown }
-  /** O voto desta conta deu certo (marca o objetivo automático "Votar no idlehub.io"). */
-  votou?: (perfilId: string) => void
+  /** O voto desta conta deu certo naquele site (marca o objetivo automático do voto). */
+  votou?: (perfilId: string, site: SiteVotoOp | 'pokeidle') => void
   /** Pasta modulos/pokeidle-hub. */
   raiz: string
   /** Pasta modulos/onepiece (padrão: ao lado da raiz): o topidle.js do voto no TopIdle. */
@@ -300,7 +300,7 @@ export class ServicoVoto {
         const texto = String(m.texto ?? '').slice(0, TEXTO_MAX)
         const r = this.maquina.fim(chave, ok, texto)
         this.gravar(chave)
-        if (ok) { this.d.log.registrar({ tipo: 'info', texto: `Voto enviado no ${NOME_SITE[site]}`, perfilId }); this.d.votou?.(perfilId) }
+        if (ok) { this.d.log.registrar({ tipo: 'info', texto: `Voto enviado no ${NOME_SITE[site]}`, perfilId }); this.d.votou?.(perfilId, site) }
         const j = this.janelas.get(chave)
         if (j) clearTimeout(j.timer) // o resultado chegou: o limite de 3 min não vale mais
         // `mostrar: false`: falha que não pede ninguém (o site não abriu o voto porque já votou hoje).

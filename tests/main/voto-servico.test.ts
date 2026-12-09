@@ -247,7 +247,7 @@ describe('ServicoVoto: One Piece Idle (TopIdle e IdleHub)', () => {
     await c.msg(ti, { action: 'VOTO_AUTO_FIM', ok: true, texto: 'Voto confirmado' })
     expect(ti.destruida).toBe(true)
     expect(ih.destruida).toBe(false)
-    expect(c.votou).toHaveBeenCalledWith('p2')
+    expect(c.votou).toHaveBeenCalledWith('p2', 'topidle')
     expect(c.log.registrar).toHaveBeenCalledWith(expect.objectContaining({ texto: expect.stringContaining('TopIdle'), perfilId: 'p2' }))
     const st = c.dados.get('p2')?.hub_op_voto as Record<string, { proxima: number; ultimo?: { ok: boolean } }>
     expect(st.topidle.ultimo).toMatchObject({ ok: true })

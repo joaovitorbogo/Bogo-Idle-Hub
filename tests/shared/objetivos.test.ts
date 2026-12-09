@@ -1,6 +1,6 @@
 // tests/shared/objetivos.test.ts (datas no fuso local: os resets são na hora do computador)
 import { describe, it, expect } from 'vitest'
-import { feita, marcarAuto, objetivosPadrao, objetivosValidos, proximoReset, ultimoReset } from '../../src/shared/objetivos'
+import { autoDoVoto, feita, marcarAuto, objetivosPadrao, objetivosValidos, proximoReset, ultimoReset } from '../../src/shared/objetivos'
 
 const em = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime() // dezembro de 2026; dia 7 = segunda
 
@@ -32,6 +32,29 @@ describe('objetivosPadrao, marcarAuto e objetivosValidos', () => {
   it('PokeIdle começa com o voto automático; outros jogos vazios', () => {
     expect(objetivosPadrao('pokeidle').diarias).toEqual([{ id: 'voto', texto: 'Votar no idlehub.io', auto: 'voto' }])
     expect(objetivosPadrao('outro')).toEqual({ diarias: [], semanais: [], resetHora: 0, resetDia: 1 })
+  })
+  it('One Piece Idle começa com o voto automático nos dois sites', () => {
+    expect(objetivosPadrao('oneidlepiece').diarias).toEqual([
+      { id: 'voto-topidle', texto: 'Votar no TopIdle', auto: 'voto-topidle' },
+      { id: 'voto-idlehub', texto: 'Votar no IdleHub', auto: 'voto-idlehub' }
+    ])
+  })
+  it('autoDoVoto: o site do voto vira o tipo da tarefa automática', () => {
+    expect(autoDoVoto('pokeidle')).toBe('voto')
+    expect(autoDoVoto('topidle')).toBe('voto-topidle')
+    expect(autoDoVoto('idlehub')).toBe('voto-idlehub')
+  })
+  it('marcarAuto no One Piece marca só o site que votou', () => {
+    const r = marcarAuto(objetivosPadrao('oneidlepiece'), 'voto-idlehub', 9)
+    expect(r.diarias.map((t) => t.feitoEm)).toEqual([undefined, 9])
+  })
+  it('objetivosValidos mantém os tipos automáticos conhecidos e descarta os outros', () => {
+    const r = objetivosValidos({ oneidlepiece: { diarias: [
+      { id: 'a', texto: 'a', auto: 'voto-topidle' }, { id: 'b', texto: 'b', auto: 'voto-idlehub' }, { id: 'c', texto: 'c', auto: 'xyz' }
+    ] } })
+    expect(r.oneidlepiece.diarias).toEqual([
+      { id: 'a', texto: 'a', auto: 'voto-topidle' }, { id: 'b', texto: 'b', auto: 'voto-idlehub' }, { id: 'c', texto: 'c' }
+    ])
   })
   it('marcarAuto marca só as tarefas daquele tipo', () => {
     const o = { ...objetivosPadrao('pokeidle'), diarias: [...objetivosPadrao('pokeidle').diarias, { id: 'b', texto: 'b' }] }

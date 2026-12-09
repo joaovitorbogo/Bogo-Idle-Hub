@@ -2,7 +2,9 @@
 // ficar pendentes sozinhas no reset (hora do computador). Uma tarefa "auto" é marcada pelo próprio Hub
 // (ex.: o voto no idlehub.io quando o voto automático dá certo).
 
-export type TipoAuto = 'voto'
+/** 'voto' = idlehub.io do PokeIdle; 'voto-topidle'/'voto-idlehub' = os dois sites do Vote e Ganhe do One Piece. */
+export type TipoAuto = 'voto' | 'voto-topidle' | 'voto-idlehub'
+const TIPOS_AUTO: readonly TipoAuto[] = ['voto', 'voto-topidle', 'voto-idlehub']
 export interface Tarefa { id: string; texto: string; feitoEm?: number; auto?: TipoAuto }
 export interface ObjetivosJogo { diarias: Tarefa[]; semanais: Tarefa[]; resetHora: number; resetDia: number }
 export type Periodo = 'dia' | 'semana'
@@ -34,9 +36,18 @@ export const feita = (t: Tarefa, desde: number): boolean => (t.feitoEm ?? 0) >= 
 
 export function objetivosPadrao(gameId: string): ObjetivosJogo {
   return {
-    diarias: gameId === 'pokeidle' ? [{ id: 'voto', texto: 'Votar no idlehub.io', auto: 'voto' }] : [],
+    diarias: gameId === 'pokeidle' ? [{ id: 'voto', texto: 'Votar no idlehub.io', auto: 'voto' }]
+      : gameId === 'oneidlepiece' ? [
+        { id: 'voto-topidle', texto: 'Votar no TopIdle', auto: 'voto-topidle' },
+        { id: 'voto-idlehub', texto: 'Votar no IdleHub', auto: 'voto-idlehub' }
+      ] : [],
     semanais: [], resetHora: 0, resetDia: 1
   }
+}
+
+/** O site em que o voto deu certo (chave do ServicoVoto) vira o tipo da tarefa automática. */
+export function autoDoVoto(site: 'pokeidle' | 'topidle' | 'idlehub'): TipoAuto {
+  return site === 'topidle' ? 'voto-topidle' : site === 'idlehub' ? 'voto-idlehub' : 'voto'
 }
 
 /** Marca como feitas agora as tarefas automáticas daquele tipo. */
@@ -56,7 +67,7 @@ function tarefas(v: unknown): Tarefa[] {
     if (!id || !texto) continue
     const t: Tarefa = { id, texto }
     if (typeof o.feitoEm === 'number' && Number.isFinite(o.feitoEm) && o.feitoEm > 0) t.feitoEm = o.feitoEm
-    if (o.auto === 'voto') t.auto = 'voto'
+    if (TIPOS_AUTO.includes(o.auto as TipoAuto)) t.auto = o.auto as TipoAuto
     r.push(t)
     if (r.length >= MAX_TAREFAS) break
   }
