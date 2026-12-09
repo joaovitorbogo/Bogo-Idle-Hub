@@ -1,5 +1,6 @@
 import { FPS_PADRAO } from './fps'
 import type { ModuloPokeIdle } from './modulos'
+import { RELATORIO_PADRAO, type ConfigRelatorio } from './sessao-jogo'
 
 export type Plataforma = 'twitch' | 'kick'
 
@@ -11,6 +12,8 @@ export interface Game {
   heartbeat?: { urlPattern: string; maxSilencioMin: number }
   urlVinculo?: { twitch?: string; kick?: string }
   login?: { email: string; senha: string; botao: string } // seletores CSS
+  /** Sessão de hunt que o jogo guarda no localStorage (estatísticas do relatório; ver shared/sessao-jogo.ts). */
+  sessao?: { prefixo: string; seletorNick?: string }
 }
 
 export interface AbaExtra { titulo: string; url: string }
@@ -123,6 +126,8 @@ export interface Configuracoes {
   /** Impede o repouso do Windows enquanto houver conta ligada. */
   impedirRepouso: boolean
   notificacoes: RegrasNotificacao
+  /** O que o relatório mostra das estatísticas do jogo (ver shared/sessao-jogo.ts). */
+  relatorio: ConfigRelatorio
 }
 
 export interface ExtensaoInfo { id: string; nome: string; versao: string; pasta: string }
@@ -157,6 +162,7 @@ export const CONFIG_PADRAO: Configuracoes = {
   economiaMaxima: true,
   recargaMinutos: 0,
   impedirRepouso: false,
+  relatorio: RELATORIO_PADRAO,
   notificacoes: {
     windows: true,
     som: false,

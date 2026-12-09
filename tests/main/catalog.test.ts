@@ -37,6 +37,21 @@ describe('catálogo', () => {
     aviso.mockRestore()
   })
 
+  it('valida a sessão de hunt (prefixo do localStorage e seletor do nick)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalogo-'))
+    const b = { nome: 'N', url: 'https://n.io/' }
+    writeFileSync(join(dir, 'a.json'), JSON.stringify({ ...b, id: 'a', sessao: { prefixo: '' } }))
+    writeFileSync(join(dir, 'b.json'), JSON.stringify({ ...b, id: 'b', sessao: { prefixo: 'x:', seletorNick: 3 } }))
+    writeFileSync(join(dir, 'c.json'), JSON.stringify({ ...b, id: 'c', sessao: { prefixo: 'sessao-hunt:', seletorNick: '#tr-nick' } }))
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const jogos = carregarCatalogo(dir)
+    expect(jogos.map((j) => j.id)).toEqual(['c'])
+    expect(jogos[0].sessao).toEqual({ prefixo: 'sessao-hunt:', seletorNick: '#tr-nick' })
+    expect(aviso).toHaveBeenCalledTimes(2)
+    aviso.mockRestore()
+    expect(carregarCatalogo(resolve('games')).find((j) => j.id === 'pokeidle')?.sessao?.prefixo).toBe('sessao-hunt:')
+  })
+
   it('pasta inexistente devolve lista vazia', () => {
     const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(carregarCatalogo(join(tmpdir(), 'nao-existe-' + Date.now()))).toEqual([])

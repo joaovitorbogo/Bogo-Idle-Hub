@@ -4,6 +4,7 @@ import { abaValida, abasDeJogo, perfisDaAba } from '../../shared/abas'
 import { IPC, type AmostraPerf } from '../../shared/ipc'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, ModoVisual } from '../../shared/types'
 import type { ResumoDia } from './tipos'
+import type { ResumoSessao } from '../../shared/sessao-jogo'
 import * as api from './api'
 import { idioma } from './i18n'
 
@@ -18,6 +19,8 @@ export const estadosStream = writable<EstadosStream>({})
 export const eventos = writable<EventoHub[]>([]) // mais novo primeiro, no máximo 200
 export const resumo = writable<ResumoDia | null>(null)
 export const perf = writable<AmostraPerf | null>(null)
+/** Estatísticas da sessão de hunt por perfil (ver shared/sessao-jogo.ts). */
+export const estatisticas = writable<Record<string, ResumoSessao>>({})
 export const modo = writable<ModoVisual>('painel')
 /** Perfil mostrado no modo Foco. */
 export const focoId = writable<string | undefined>(undefined)
@@ -75,6 +78,7 @@ export async function iniciarStores(): Promise<() => void> {
       atualizarResumo()
     }),
     api.ouvir(IPC.perf, (a: AmostraPerf) => perf.set(a)),
+    api.ouvir(IPC.estatisticas, (e: Record<string, ResumoSessao>) => estatisticas.set(e)),
     api.ouvir(IPC.atualizacao, (e: EstadoAtualizacao) => atualizacao.set(e))
   ]
   const timer = setInterval(atualizarResumo, 30_000)
@@ -94,7 +98,8 @@ export async function iniciarStores(): Promise<() => void> {
     focoId.set(d.config.focoPerfilId)
     atualizarResumo()
     // Fora do main (relatório antigo, testes) o estado da atualização simplesmente não aparece.
-    void api.atualizacaoAcao('estado').then((e) => atualizacao.set(e)).catch(() => {})
+    void api.estatisticas().then((e) => estatisticas.set(e)).catch(() => {})
+    if (location.hash !== '#relatorio') void api.atualizacaoAcao('estado').then((e) => atualizacao.set(e)).catch(() => {})
   } catch (e) {
     parar()
     throw e

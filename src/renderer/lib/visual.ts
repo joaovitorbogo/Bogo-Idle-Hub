@@ -36,6 +36,16 @@ export function numero(n: number | undefined): string {
   return n === undefined ? '—' : n.toLocaleString()
 }
 
+const COMPACTO = new Map<string, Intl.NumberFormat>()
+/** Número curto para cartões: 9.876, 20,6 mil, 3,4 bi (abaixo de 100 mil, o número inteiro). */
+export function compacto(n: number | null | undefined, idioma = 'pt-BR'): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '—'
+  if (Math.abs(n) < 100_000) return Math.round(n).toLocaleString(idioma)
+  let f = COMPACTO.get(idioma)
+  if (!f) { f = new Intl.NumberFormat(idioma, { notation: 'compact', maximumFractionDigits: 1 }); COMPACTO.set(idioma, f) }
+  return f.format(n)
+}
+
 /** Action Svelte: chama `cb` com o retângulo do nó (pixels da janela) a cada mudança de tamanho/posição. */
 export function medirArea(no: HTMLElement, cb: (r: Ret) => void): { update(c: (r: Ret) => void): void; destroy(): void } {
   let atual = cb

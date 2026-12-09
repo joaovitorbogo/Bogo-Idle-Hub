@@ -17,6 +17,7 @@ import { GameViewManager } from './views/game-view-manager'
 import { Watchdog } from './watchdog/watchdog'
 import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
+import { EstatisticasJogo } from './estatisticas'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
@@ -57,6 +58,8 @@ const DEMO = process.argv.includes('--demo')
 const MINIMIZADO = process.argv.includes('--minimizado')
 const ARG_SCREENSHOT = process.argv.find((a) => a.startsWith('--screenshot='))?.slice('--screenshot='.length)
 const ARG_MODO = process.argv.find((a) => a.startsWith('--modo='))?.slice('--modo='.length)
+/** --screenshot com --tela=relatorio: captura o relatório flutuante (aberto oculto) em vez do painel. */
+const ARG_TELA = process.argv.find((a) => a.startsWith('--tela='))?.slice('--tela='.length)
 const SCREENSHOT_ESPERA_MS = 5000
 /** Limite total do --screenshot (painel que nunca carrega não pode pendurar o processo). */
 const SCREENSHOT_TIMEOUT_MS = 60_000
@@ -131,6 +134,7 @@ interface App {
   farm: FarmHost
   farmPronto: Promise<void>
   bandeja: BandejaHub | null
+  relatorio: JanelaRelatorio
 }
 
 function iniciar(): App {
@@ -197,7 +201,7 @@ function iniciar(): App {
     enviar: (e) => enviar(IPC.atualizacao, e), registrar: (e) => log.registrar(e)
   })
   atualizador.iniciar()
-  const relatorio = new JanelaRelatorio(aqui, () => enviar(IPC.relatorio, { aberto: false, mini: relatorio.ehMini() }))
+  const relatorio = new JanelaRelatorio(aqui, () => enviar(IPC.relatorio, { aberto: false, mini: relatorio.ehMini() }), !!ARG_SCREENSHOT)
   const enviar = (canal: string, dados: unknown) => {
     if (!painel.webContents.isDestroyed()) painel.webContents.send(canal, dados)
     const rel = relatorio.webContents()
@@ -235,6 +239,26 @@ function iniciar(): App {
     suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
     urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
+  // Estatísticas da sessão de hunt (relatório): só as contas ligadas; o painel recebe no máximo a cada 2 s.
+  let relogioDemo = 0
+  const estatisticas = new EstatisticasJogo(() => Date.now() + relogioDemo)
+  if (DEMO) {
+    // Duas sessões de exemplo com 40 min de amostras (o relógio volta no tempo só durante a semeadura).
+    const [a, b] = store.dados.perfis
+    for (let i = 40; i >= 0; i--) {
+      relogioDemo = -i * 60_000
+      const m = 40 - i
+      const sessao = (ms: number, k: number) => JSON.stringify({ ms: ms + m * 60_000, xpTreinador: k * (3_442_013 + m * 340_000), xpPokemon: k * (1_200_000 + m * 120_000),
+        gold: k * (146_481 + m * 14_600), abates: k * (1_800 + m * 18), capturas: 12 + m, shiniesVistos: 7 + Math.floor(m / 8), shinies: Math.floor(m / 20), bossTokens: k * 27, fragChave: 1, tmPecaAoe: 9 })
+      if (a) estatisticas.registrar(a.id, 'sessao-hunt:', [{ chave: 'sessao-hunt:principal', valor: sessao(10 * 3_600_000, 1) }])
+      if (b) estatisticas.registrar(b.id, 'sessao-hunt:', [{ chave: 'sessao-hunt:altkick', valor: sessao(3 * 3_600_000, 0.4) }])
+    }
+    relogioDemo = 0
+  }
+  let envioEstatisticas: NodeJS.Timeout | null = null
+  estatisticas.on('mudou', () => {
+    envioEstatisticas ??= setTimeout(() => { envioEstatisticas = null; enviar(IPC.estatisticas, estatisticas.resumo()) }, 2000)
+  })
   const governor = new PerfGovernor(gvm, () => fpsMaximoValido(store.dados.config.fpsMaximo), () => store.dados.config.economiaMaxima !== false)
   governor.pidPainel = () => (painel.webContents.isDestroyed() ? undefined : painel.webContents.getOSProcessId())
   // Recarga automática periódica e "Impedir o repouso do PC" (Configurações).
@@ -408,7 +432,7 @@ function iniciar(): App {
       const estado = { aberto: relatorio.aberto(), mini: relatorio.ehMini() }
       if (!painel.webContents.isDestroyed()) painel.webContents.send(IPC.relatorio, estado)
       return estado
-    }, log, vault, catalogo, registrarJogo, gvm, governor, watchdog, estadosStream: () => estadosStream,
+    }, log, vault, catalogo, registrarJogo, gvm, governor, watchdog, estatisticas, estadosStream: () => estadosStream,
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
     twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
     kickLogin: (contaId) => { kick.abrirLogin(contaId) },
@@ -500,6 +524,7 @@ function iniciar(): App {
     j.hide()
   })
   store.on('mudou', (dados) => {
+    estatisticas.manter(store.dados.perfis.filter((p) => p.ligado).map((p) => p.id))
     filtroNotif.atualizar(dados.config.notificacoes)
     if (dados.config.iniciarComWindows !== autostart) {
       autostart = dados.config.iniciarComWindows
@@ -542,7 +567,7 @@ function iniciar(): App {
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, voto, storeModulos, governor, farm, farmPronto, bandeja }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, voto, storeModulos, governor, farm, farmPronto, bandeja, relatorio }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -568,6 +593,16 @@ function semearDemo(store: ProfileStore, log: EventLog, catalogo: Game[]): void 
 
 /** --screenshot=<arquivo>: 5 s depois de carregar, salva o PNG do painel e sai. */
 function capturarTela(a: App, arquivo: string): void {
+  if (ARG_TELA === 'relatorio') {
+    a.relatorio.abrir()
+    setTimeout(() => {
+      const wc = a.relatorio.webContents()
+      if (!wc) { console.error('SCREENSHOT FALHOU: relatório não abriu'); sairJa(1); return }
+      wc.capturePage().then((img) => { writeFileSync(arquivo, img.toPNG()); console.log(`SCREENSHOT OK (${arquivo})`); sairJa(0) })
+        .catch((e: Error) => { console.error(`SCREENSHOT FALHOU: ${e.message}`); sairJa(1) })
+    }, SCREENSHOT_ESPERA_MS)
+    return
+  }
   const salvar = () => setTimeout(() => {
     a.painel.webContents.capturePage().then(async (img) => {
       writeFileSync(arquivo, img.toPNG())

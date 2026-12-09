@@ -20,6 +20,7 @@ export const IPC = {
   atualizacao: 'hub:atualizacao', // invoke {acao: estado|verificar|instalar} → EstadoAtualizacao; main → painel: o estado novo
   relatorio: 'hub:relatorio',      // invoke PedidoRelatorio → { aberto, mini } (painel: alternar; relatório: focar/mini/fechar/estado)
   focar: 'hub:focar',              // evento → perfilId: o relatório pediu para mostrar esta conta no painel
+  estatisticas: 'hub:estatisticas', // invoke → Record<perfilId, ResumoSessao>; main → painel/relatório: o mesmo, a cada mudança
   perf: 'hub:perf',                // evento → { total: {ramMB, cpu}, porPerfil: Record<perfilId,{ramMB,cpu}> }
   twitchLogin: 'hub:twitchLogin',  // invoke {contaId}: inicia o login por device code
   twitchLoginCancelar: 'hub:twitchLoginCancelar', // invoke {contaId}
@@ -57,6 +58,13 @@ export interface PedidoPopup { perfilId: string; extId: string; ancora: Ret }
 /** Canal do window.idleHub.report (preload do jogo → main); fora do prefixo "hub:" de propósito. */
 export const CANAL_REPORT = 'idleHub:report'
 export interface ReportExtensao { tipo: 'info' | 'conquista' | 'alerta'; texto: string; valor?: number }
+
+/** Sessão de hunt (preload do jogo → main): o prefixo vem por sendSync; o perfil vem do webContents remetente. */
+export const CANAL_SESSAO = {
+  config: 'idleHub:sessao:config', // sendSync(url) → { prefixo, seletorNick? } | null
+  dados: 'idleHub:sessao:dados'    // send { nick?, entradas: {chave, valor}[] }
+} as const
+export interface DadosSessaoView { nick?: string; entradas: { chave: string; valor: string | null }[] }
 
 /**
  * Canais dos módulos PokeIdle (preload do jogo ⇄ main); fora do prefixo "hub:" de propósito.
@@ -130,7 +138,7 @@ export interface FiltroRecentes { perfilId?: string; contaId?: string; tipos?: T
 
 export interface Uso { ramMB: number; cpu: number }
 
-export interface PedidoRelatorio { acao: 'alternar' | 'focar' | 'mini' | 'fechar' | 'estado'; perfilId?: string }
+export interface PedidoRelatorio { acao: 'alternar' | 'focar' | 'mini' | 'fechar' | 'estado' | 'config'; perfilId?: string; relatorio?: unknown }
 export interface EstadoRelatorio { aberto: boolean; mini: boolean }
 
 /** RAM (MB, memória privada) por parte do Hub. */

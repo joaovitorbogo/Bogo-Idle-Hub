@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fpsMaximoValido } from '../shared/fps'
 import { recargaValida } from '../shared/recarga'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico, type PedidoRelatorio, type EstadoRelatorio } from '../shared/ipc'
+import { CANAL_REPORT, CANAL_SESSAO, IPC, type DadosSessaoView, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico, type PedidoRelatorio, type EstadoRelatorio } from '../shared/ipc'
 import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
 import type { ExtensionHost } from './extensions/extension-host'
 import type { StoreModulos } from './modulos/store-modulos'
@@ -13,6 +13,8 @@ import { dadosParaPainel, definirSegredoNotificacao } from './notify/segredos'
 import { exportar, importar } from './store/export'
 import type { AcaoAtualizacao, EstadoAtualizacao } from '../shared/atualizacao'
 import { jogoDeLink } from '../shared/jogo-link'
+import { configRelatorioValida } from '../shared/sessao-jogo'
+import type { EstatisticasJogo } from './estatisticas'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
 import type { Watchdog } from './watchdog/watchdog'
@@ -27,6 +29,8 @@ export interface DepsHandlers {
   gvm: GameViewManager
   governor: PerfGovernor
   watchdog: Watchdog
+  /** Estatísticas da sessão de hunt das contas (relatório). */
+  estatisticas?: EstatisticasJogo
   /** Últimos estados de stream reportados pelo farm. */
   estadosStream?: () => Record<string, unknown>
   /** Login Twitch por device code (inicia/cancela no farm). */
@@ -73,8 +77,8 @@ export interface DepsHandlers {
 }
 
 /** O que o relatório flutuante pode chamar: só leitura, mais as ações dele. */
-const CANAIS_RELATORIO = new Set<string>([IPC.dados, IPC.jogos, IPC.estadosAtuais, IPC.estadosStreamAtuais, IPC.ligadoDesde, IPC.recentes, IPC.resumo, IPC.relatorio])
-const ACOES_RELATORIO = new Set(['alternar', 'focar', 'mini', 'fechar', 'estado'])
+const CANAIS_RELATORIO = new Set<string>([IPC.dados, IPC.jogos, IPC.estadosAtuais, IPC.estadosStreamAtuais, IPC.ligadoDesde, IPC.recentes, IPC.resumo, IPC.relatorio, IPC.estatisticas])
+const ACOES_RELATORIO = new Set(['alternar', 'focar', 'mini', 'fechar', 'estado', 'config'])
 
 const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
 
@@ -106,6 +110,8 @@ export function registrarHandlers(d: DepsHandlers): void {
     const rel = doRelatorio(e)
     if (!doPainel(e) && !rel) throw new Error('Canal recusado: remetente não é o painel')
     if (!p || !ACOES_RELATORIO.has(p.acao) || (p.perfilId !== undefined && typeof p.perfilId !== 'string')) throw new Error('Pedido inválido')
+    // A ⚙ do relatório só mexe no que ele mostra (config.relatorio, saneada), nunca no resto da configuração.
+    if (p.acao === 'config') d.store.salvarConfig({ ...d.store.dados.config, relatorio: configRelatorioValida(p.relatorio) })
     if (!d.relatorioAcao) throw new Error('Relatório indisponível')
     return d.relatorioAcao(p, rel)
   })
@@ -205,7 +211,8 @@ export function registrarHandlers(d: DepsHandlers): void {
     // Os indicadores dos segredos só mudam por notifSegredo: o painel não os controla.
     const atual = d.store.dados.config.notificacoes
     d.store.salvarConfig({ ...c, fpsMaximo: fpsMaximoValido(c.fpsMaximo), aceleracaoGpu: c.aceleracaoGpu === true,
-      economiaMaxima: c.economiaMaxima !== false, recargaMinutos: recargaValida(c.recargaMinutos), impedirRepouso: c.impedirRepouso === true, notificacoes: {
+      economiaMaxima: c.economiaMaxima !== false, recargaMinutos: recargaValida(c.recargaMinutos), impedirRepouso: c.impedirRepouso === true,
+      relatorio: configRelatorioValida(c.relatorio), notificacoes: {
       ...c.notificacoes, discordConfigurado: atual.discordConfigurado, telegramConfigurado: atual.telegramConfigurado
     } })
   })
@@ -293,6 +300,28 @@ export function registrarHandlers(d: DepsHandlers): void {
     d.log.registrar({ tipo: 'ext', perfilId, texto, ...(valor !== undefined ? { valor } : {}) })
     if (r.tipo === 'alerta' && d.store.dados.config.notificacoes.tipos.ext) d.avisar?.(texto, perfilId)
   })
+
+  // Sessão de hunt: o preload pergunta o prefixo do jogo da conta e depois manda o que achou no localStorage.
+  const jogoDaView = (sender: WebContents): { perfilId: string; jogo: Game } | undefined => {
+    const perfilId = d.gvm.ids().find((id) => d.gvm.view(id)?.webContents === sender)
+    const perfil = perfilId ? d.store.dados.perfis.find((p) => p.id === perfilId) : undefined
+    const jogo = perfil ? d.catalogo.find((g) => g.id === perfil.gameId) : undefined
+    return perfilId && jogo ? { perfilId, jogo } : undefined
+  }
+  ipcMain.on(CANAL_SESSAO.config, (e) => {
+    const s = jogoDaView(e.sender)?.jogo.sessao
+    e.returnValue = s ? { prefixo: s.prefixo, seletorNick: s.seletorNick } : null
+  })
+  ipcMain.on(CANAL_SESSAO.dados, (e, v: DadosSessaoView) => {
+    const alvo = jogoDaView(e.sender)
+    const prefixo = alvo?.jogo.sessao?.prefixo
+    if (!alvo || !prefixo || !d.estatisticas || !v || !Array.isArray(v.entradas)) return
+    const entradas = v.entradas.slice(0, 20).filter((x) => x && typeof x.chave === 'string' && x.chave.length <= 200 &&
+      typeof x.valor === 'string' && x.valor.length <= 50_000).map((x) => ({ chave: x.chave, valor: x.valor }))
+    const nick = typeof v.nick === 'string' && v.nick.length <= 64 ? v.nick : undefined
+    d.estatisticas.registrar(alvo.perfilId, prefixo, entradas, nick)
+  })
+  handle(IPC.estatisticas, () => d.estatisticas?.resumo() ?? {})
 
   handle(IPC.cofreLogin, (p: PedidoCofreLogin) => {
     if (!p || !ehTexto(p.perfilId) || !d.store.dados.perfis.some((x) => x.id === p.perfilId)) throw new Error('Perfil não encontrado')

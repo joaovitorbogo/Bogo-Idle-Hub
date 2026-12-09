@@ -3,6 +3,7 @@ import { IPC, type EstadoRelatorio, type PedidoRelatorio, type AcaoExtensao, typ
 import type { AcaoAtualizacao, EstadoAtualizacao } from '../../shared/atualizacao'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
+import type { ResumoSessao } from '../../shared/sessao-jogo'
 
 export const hub = (): HubApi => window.hub
 
@@ -17,6 +18,7 @@ export const salvarConta = (c: StreamAccount): Promise<void> => hub().invoke(IPC
 export const removerConta = (id: string): Promise<void> => hub().invoke(IPC.removerConta, id)
 export const salvarConfig = (c: Configuracoes): Promise<void> => hub().invoke(IPC.salvarConfig, c)
 export const acaoPerfil = (p: PedidoAcaoPerfil): Promise<void> => hub().invoke(IPC.acaoPerfil, p)
+export const estatisticas = (): Promise<Record<string, ResumoSessao>> => hub().invoke(IPC.estatisticas)
 export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invoke(IPC.recentes, f)
 export const resumo = (): Promise<ResumoDia> => hub().invoke(IPC.resumo)
 export const relatorioAcao = (p: PedidoRelatorio): Promise<EstadoRelatorio> => hub().invoke(IPC.relatorio, p)

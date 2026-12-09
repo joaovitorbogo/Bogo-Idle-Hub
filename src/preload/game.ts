@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
-import { CANAL_MODULOS, CANAL_REPORT, type ReportExtensao, type RespostaScriptsModulos } from '../shared/ipc'
+import { CANAL_MODULOS, CANAL_REPORT, CANAL_SESSAO, type DadosSessaoView, type ReportExtensao, type RespostaScriptsModulos } from '../shared/ipc'
 import { ID_EXTENSAO_MODULOS } from '../shared/modulos'
 import { criarChromeShim } from './chrome-shim'
 import { instalarLimitadorFps } from '../shared/limitador-fps'
@@ -36,4 +36,25 @@ if (modulos && modulos.scripts.length > 0) {
   for (const s of modulos.scripts) if (s.quando === 'start') rodar(s.codigo)
   const idle = modulos.scripts.filter((s) => s.quando === 'idle')
   if (idle.length > 0) document.addEventListener('DOMContentLoaded', () => { for (const s of idle) rodar(s.codigo) }, { once: true })
+}
+
+// Sessão de hunt (relatório): o jogo guarda os contadores no localStorage da própria origem, que o preload também
+// enxerga. setTimeout (e não rAF) para continuar lendo com a conta oculta. Página sem localStorage (data:) é ignorada.
+const sessao = ipcRenderer.sendSync(CANAL_SESSAO.config, location.href) as { prefixo: string; seletorNick?: string } | null
+if (sessao) {
+  const ler = () => {
+    try {
+      const entradas: DadosSessaoView['entradas'] = []
+      for (let i = 0; i < localStorage.length && entradas.length < 20; i++) {
+        const chave = localStorage.key(i)
+        if (chave?.startsWith(sessao.prefixo)) entradas.push({ chave, valor: localStorage.getItem(chave) })
+      }
+      if (entradas.length) {
+        const nick = sessao.seletorNick ? document.querySelector(sessao.seletorNick)?.textContent?.trim() || undefined : undefined
+        ipcRenderer.send(CANAL_SESSAO.dados, { nick, entradas } satisfies DadosSessaoView)
+      }
+    } catch { /* sem localStorage nesta página */ }
+    setTimeout(ler, 20_000)
+  }
+  setTimeout(ler, 5_000)
 }

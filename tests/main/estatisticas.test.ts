@@ -1,0 +1,54 @@
+// tests/main/estatisticas.test.ts
+import { describe, it, expect, vi } from 'vitest'
+import { EstatisticasJogo } from '../../src/main/estatisticas'
+
+const M = 60_000
+const entrada = (nick: string, ms: number, gold: number) => ({ chave: `sessao-hunt:${nick}`, valor: JSON.stringify({ ms, gold }) })
+
+describe('EstatisticasJogo', () => {
+  it('guarda a sessão escolhida por conta e calcula os ritmos', () => {
+    let agora = 0
+    const e = new EstatisticasJogo(() => agora)
+    const mudou = vi.fn(); e.on('mudou', mudou)
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 60 * M, 1000)], 'Bogo')
+    agora = 30 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 90 * M, 2500)], 'Bogo')
+    const r = e.resumo().p1
+    expect(r.nick).toBe('bogo')
+    expect(r.ms).toBe(90 * M)
+    expect(r.atualizadoEm).toBe(30 * M)
+    expect(r.ritmos.gold.total).toBe(2500)
+    expect(r.ritmos.gold.recenteH).toBe(3000) // +1500 em 30 min
+    expect(mudou).toHaveBeenCalledTimes(2)
+  })
+  it('no máximo uma amostra por minuto (a mais nova substitui) e só os últimos 70 min', () => {
+    let agora = 0
+    const e = new EstatisticasJogo(() => agora)
+    for (let i = 0; i <= 100; i++) { agora = i * 20_000; e.registrar('p1', 'sessao-hunt:', [entrada('x', M + agora, i)]) }
+    const n = e.amostras('p1').length
+    expect(n).toBeGreaterThan(30)
+    expect(n).toBeLessThanOrEqual(36)
+    expect(e.amostras('p1').at(-1)!.s.gold).toBe(100)
+    agora = 200 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('x', 300 * M, 5)])
+    expect(e.amostras('p1').every((a) => a.ts >= agora - 70 * M)).toBe(true)
+  })
+  it('sem sessão válida não muda nada; remover apaga a conta', () => {
+    const e = new EstatisticasJogo(() => 0)
+    const mudou = vi.fn(); e.on('mudou', mudou)
+    e.registrar('p1', 'sessao-hunt:', [{ chave: 'sessao-hunt:x', valor: '{' }])
+    expect(e.resumo()).toEqual({})
+    expect(mudou).not.toHaveBeenCalled()
+    e.registrar('p1', 'sessao-hunt:', [entrada('x', M, 1)])
+    e.remover('p1')
+    expect(e.resumo()).toEqual({})
+    expect(mudou).toHaveBeenCalledTimes(2)
+  })
+  it('manter() descarta as contas que não estão na lista', () => {
+    const e = new EstatisticasJogo(() => 0)
+    e.registrar('p1', 'sessao-hunt:', [entrada('x', M, 1)])
+    e.registrar('p2', 'sessao-hunt:', [entrada('y', M, 1)])
+    e.manter(['p2'])
+    expect(Object.keys(e.resumo())).toEqual(['p2'])
+  })
+})
