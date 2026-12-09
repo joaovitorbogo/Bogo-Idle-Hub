@@ -1,7 +1,8 @@
 // Treinador de XP do PokeIdle — código do Hub (não vem da PokeIdle Hub v1.0.4; ver PATCHES.md, "Arquivos do Hub").
 // Usa os postos das casas e o item Exp. Share para subir os pokémons da conta até o nível alvo, na ordem escolhida no
 // Hub (`hub_treinador`, src/shared/treinador.ts). Sem ninguém dos filtrados abaixo do alvo, as vagas ficam com o topo
-// da ordem. Liga e desliga ao vivo por `hub_treinador_ativo`. Publica `hub_treinador_estado` para o editor.
+// da ordem. Com a rotação da
+// equipe ligada, troca também as últimas vagas da equipe no Centro Pokémon e volta para a hunt (hub_treinador_viagem). Liga e desliga ao vivo por `hub_treinador_ativo`. Publica `hub_treinador_estado` para o editor.
 // Roda no mundo da página no document_start, depois do hook.js (estado da conta) e do game.js (catálogo de espécies).
 // Conta oculta não tem quadros: tudo por setTimeout e pelo `estado` do WebSocket.
 (function () {
@@ -12,6 +13,9 @@
   const CHAVE_CFG = 'hub_treinador'
   const CHAVE_ATIVO = 'hub_treinador_ativo'
   const CHAVE_ESTADO = 'hub_treinador_estado'
+  /** A ida ao Centro em andamento e a última ida: { viagem, ultimaIdaEm } (vai para o disco; muda poucas vezes). */
+  const CHAVE_VIAGEM = 'hub_treinador_viagem'
+  const FASES_VIAGEM = ['ir', 'trocar', 'voltar']
   /** Item Exp. Share (shared/xp-share-held.mjs do jogo). */
   const XP_SHARE_ID = 70050
   /** shared/casas.mjs do jogo: % do XP da hunt que cada posto recebe e quantos postos a casa tem. */
@@ -38,6 +42,10 @@
   const LACO_MS = 10000
   /** O estado para o editor vai para o disco: no máximo a cada 5 s. */
   const FREIO_ESTADO_MS = 5000
+  /** Ida ao Centro: trocas por no máximo 2 min; a hunt tem 10 min para liberar a saída; 3 recusas encerram um passo. */
+  const PRAZO_TROCAR_MS = 120000
+  const PRAZO_IR_MS = 600000
+  const MAX_FALHAS = 3
   const agora = () => Date.now()
 
   // ---------- config ----------
@@ -427,6 +435,40 @@
   let pendente = null
   /** chave do passo → { n, ate }: espera crescente depois de cada falha. */
   const falhas = new Map()
+  /** A ida ao Centro em andamento (null = nenhuma) e quando terminou a última. */
+  let viagem = null
+  let ultimaIdaEm = 0
+  let voltaAvisada = false
+  /** O último plano (para publicar o estado durante a volta, que não refaz a fila). */
+  let ultimoPlano = null
+
+  function gravarViagem() {
+    try { chrome.storage.local.set({ [CHAVE_VIAGEM]: { viagem, ultimaIdaEm } }) } catch { /* storage indisponível */ }
+  }
+  function lerViagem(v) {
+    const o = v && typeof v === 'object' ? v : {}
+    ultimaIdaEm = Number(o.ultimaIdaEm) || 0
+    const w = o.viagem
+    viagem = w && typeof w === 'object' && FASES_VIAGEM.includes(w.fase)
+      ? { fase: w.fase, huntSlug: typeof w.huntSlug === 'string' ? w.huntSlug : null, desde: Number(w.desde) || 0, faseDesde: Number(w.faseDesde) || 0, nossa: !!w.nossa }
+      : null
+  }
+  function iniciarViagem(t, fase, huntSlug, nossa) {
+    viagem = { fase, huntSlug, desde: t, faseDesde: t, nossa }
+    gravarViagem()
+  }
+  function mudarFase(fase, t) {
+    viagem = { ...viagem, fase, faseDesde: t }
+    gravarViagem()
+  }
+  function fimViagem(t) {
+    viagem = null
+    ultimaIdaEm = t
+    voltaAvisada = false
+    // A próxima ida começa sem as esperas de falha desta.
+    for (const k of [...falhas.keys()]) if (/^(equipe-|centro:|hunt:)/.test(k)) falhas.delete(k)
+    gravarViagem()
+  }
 
   function relatar(tipo, texto) {
     ultimaMsg = texto
@@ -486,6 +528,130 @@
     f.n++
     f.ate = t + Math.min(ESPERA_MAX_MS, ESPERA_MIN_MS * 2 ** (f.n - 1))
     falhas.set(chave, f)
+  }
+
+  /** Confere o passo enviado: 'esperando' (sem resposta, dentro do prazo) ou null (confirmado ou vencido: segue). */
+  function conferirPendente(t) {
+    if (!pendente) return null
+    if (pendente.passo.confere(eu)) {
+      falhas.delete(pendente.passo.chave)
+      relatar('info', pendente.passo.texto)
+      pendente = null
+      return null
+    }
+    if (t < pendente.ate) return 'esperando'
+    falhar(pendente.passo.chave, t)
+    pendente = null
+    return null
+  }
+
+  /**
+   * Manda o passo se os freios deixam; devolve o que o estado deve mostrar ({ proximo, em }). `semLimite`: não conta no
+   * limite por hora (a volta para a hunt: a conta não pode ficar parada no Centro).
+   */
+  function enviarPasso(p, t, semLimite) {
+    if (t - ultimoEnvio < INTERVALO_MS) return { proximo: p.texto, em: ultimoEnvio + INTERVALO_MS }
+    envios = envios.filter((e) => t - e < 3600000)
+    if (!semLimite && envios.length >= MAX_POR_HORA) return { proximo: 'limite de 60 comandos por hora', em: envios[0] + 3600000 }
+    if (bloqueado(p.chave, t)) return { proximo: 'esperando para tentar de novo', em: falhas.get(p.chave).ate }
+    if (!PIH.enviar(p.msg)) return { proximo: 'sem conexão com o jogo', em: 0 }
+    ultimoEnvio = t
+    if (!semLimite) envios.push(t)
+    if (p.xp) ultimoXp = t
+    pendente = { passo: p, ate: t + PRAZO_CONFIRMA_MS }
+    return { proximo: 'esperando o jogo confirmar', em: 0 }
+  }
+
+  /** Volta para a hunt guardada; confirmado com a conta fora do Centro e numa hunt (qualquer uma). */
+  function voltar(t) {
+    if (!eu.noCentro && eu.huntSlug) { fimViagem(t); publicar(ultimoPlano, '', 0); return }
+    const slug = viagem.huntSlug
+    if (!slug) {
+      fimViagem(t)
+      relatar('alerta', 'não sei para qual hunt voltar; a conta ficou no Centro')
+      return
+    }
+    const p = {
+      chave: 'hunt:volta', xp: false,
+      msg: { t: 'hunt.select', slug },
+      confere: (e) => !e.noCentro && !!e.huntSlug,
+      texto: 'de volta à hunt ' + slug
+    }
+    const f = falhas.get(p.chave)
+    if (f && f.n >= MAX_FALHAS && !voltaAvisada) {
+      voltaAvisada = true
+      relatar('alerta', 'não consegui voltar para a hunt ' + slug + '; a conta está no Centro')
+    }
+    const r = enviarPasso(p, t, true)
+    publicar(ultimoPlano, r.proximo, r.em)
+  }
+
+  /**
+   * Antes do resto do ciclo: a volta para a hunt sai mesmo com o módulo desligado ou o estado duvidoso. Rotação desligada,
+   * trocas passando de 2 min ou a hunt sem liberar a saída por 10 min encerram a ida; um comando ainda sem resposta
+   * decide onde a conta está, então é esperado antes. Devolve true quando o ciclo acaba aqui.
+   */
+  function vigiarViagem(t) {
+    if (viagem.fase !== 'voltar') {
+      const desligada = !ativo || !cfg.equipe
+      const trocasVencidas = viagem.fase === 'trocar' && t - viagem.faseDesde > PRAZO_TROCAR_MS
+      const idaVencida = viagem.fase === 'ir' && !eu.noCentro && t - viagem.desde > PRAZO_IR_MS
+      if (!desligada && !trocasVencidas && !idaVencida) return false
+      if (conferirPendente(t) === 'esperando') return true
+      if (!desligada && trocasVencidas) relatar('alerta', 'não consegui trocar a equipe; voltando para a hunt')
+      if (!desligada && idaVencida && !eu.noCentro) relatar('alerta', 'a hunt não liberou a ida ao Centro em 10 min; a troca da equipe fica para a próxima')
+      if (!(viagem.nossa && eu.noCentro)) { fimViagem(t); return false }
+      mudarFase('voltar', t)
+    } else if (conferirPendente(t) === 'esperando') {
+      publicar(ultimoPlano, 'esperando o jogo confirmar', 0)
+      return true
+    }
+    voltar(t)
+    return true
+  }
+
+  /** A ida ao Centro para trocar a equipe. Devolve true quando cuidou do ciclo (postos e Exp. Share esperam). */
+  function cicloViagem(t, plano) {
+    if (!viagem) {
+      if (!plano.equipe.trocas) return false
+      if (eu.noCentro) iniciarViagem(t, 'trocar', null, false)
+      else {
+        if (t < ultimaIdaEm + cfg.equipeIntervaloMin * 60000) return false
+        if (!naHuntComum(eu)) return false
+        envios = envios.filter((e) => t - e < 3600000)
+        if (envios.length + 2 + 2 * plano.equipe.trocas > MAX_POR_HORA) return false
+        iniciarViagem(t, 'ir', eu.huntSlug, true)
+        relatar('info', 'indo ao Centro para trocar a equipe')
+      }
+    }
+    if (viagem.fase === 'ir') {
+      if (!eu.noCentro) {
+        // A mesma trava do jogo para sair da hunt (3 s sem dano trocado); sem os campos, manda e confere.
+        if (Number(eu.centroLivreEm) > Number(eu.servidorAgora)) {
+          publicar(plano, 'esperando a hunt liberar a saída para o Centro', 0)
+          return true
+        }
+        const ir = { chave: 'centro:ir', xp: false, msg: { t: 'centro.ir' }, confere: (e) => !!e.noCentro, texto: 'no Centro Pokémon' }
+        const r = enviarPasso(ir, t, false)
+        publicar(plano, r.proximo, r.em)
+        return true
+      }
+      mudarFase('trocar', t)
+    }
+    if (viagem.fase === 'trocar') {
+      const p = eu.noCentro ? passoEquipe(eu, plano) : null
+      const desistir = !!p && (falhas.get(p.chave) || { n: 0 }).n >= MAX_FALHAS
+      if (p && !desistir) {
+        const r = enviarPasso(p, t, false)
+        publicar(plano, r.proximo, r.em)
+        return true
+      }
+      if (desistir) relatar('alerta', 'não consegui trocar a equipe; voltando para a hunt')
+      if (!viagem.nossa) { fimViagem(t); publicar(plano, '', 0); return true }
+      mudarFase('voltar', t)
+    }
+    voltar(t)
+    return true
   }
 
   /**
@@ -553,7 +719,10 @@
       fila: plano ? plano.abaixo : 0,
       msg: ultimaMsg,
       proximo,
-      proximoEm: proximoEm || 0
+      proximoEm: proximoEm || 0,
+      equipe: plano && plano.equipe ? plano.equipe.abaixo : 0,
+      equipeTotal: plano && plano.equipe ? plano.equipe.vagas.length : 0,
+      proximaIdaEm: plano && plano.equipe && plano.equipe.trocas > 0 && !viagem ? ultimaIdaEm + cfg.equipeIntervaloMin * 60000 : 0
     }
     const j = JSON.stringify(est)
     if (j === pubJson) { pubPendente = null; return }
@@ -573,8 +742,11 @@
 
   function ciclo() {
     const t = agora()
-    if (!pronto || !ativo || !eu || !Array.isArray(eu.pokemons) || !eu.casa) return
+    if (!pronto || !eu || !Array.isArray(eu.pokemons)) return
     ultimoCiclo = t
+    // A ida ao Centro vem antes de tudo: a volta para a hunt sai mesmo com o módulo desligado ou o estado duvidoso.
+    if (viagem && vigiarViagem(t)) return
+    if (!ativo || !eu.casa) return
     if (!especies) void carregarEspecies()
     if ((cfg.notaMin > 0 || cfg.ordem === 'nota') && !notaFn) {
       void carregarNota()
@@ -585,22 +757,12 @@
     const motivo = motivoParaNaoAgir(eu, cfg, nota)
     if (motivo) { publicar(null, motivo, 0); return }
     const plano = planejar(eu, cfg, nota)
+    ultimoPlano = plano
     avisarNiveis(eu, plano)
     avisarFila(plano)
 
-    if (pendente) {
-      if (pendente.passo.confere(eu)) {
-        falhas.delete(pendente.passo.chave)
-        relatar('info', pendente.passo.texto)
-        pendente = null
-      } else if (t < pendente.ate) {
-        publicar(plano, 'esperando o jogo confirmar', 0)
-        return
-      } else {
-        falhar(pendente.passo.chave, t)
-        pendente = null
-      }
-    }
+    if (conferirPendente(t) === 'esperando') { publicar(plano, 'esperando o jogo confirmar', 0); return }
+    if (cfg.equipe && cicloViagem(t, plano)) return
 
     const lista = passos(eu, plano)
     if (!lista.length) { publicar(plano, '', 0); return }
@@ -613,12 +775,8 @@
       publicar(plano, xp ? xp.texto : 'esperando para tentar de novo', xp ? ultimoXp + ESPERA_XP_SHARE_MS : 0)
       return
     }
-    if (!PIH.enviar(p.msg)) { publicar(plano, 'sem conexão com o jogo', 0); return }
-    ultimoEnvio = t
-    envios.push(t)
-    if (p.xp) ultimoXp = t
-    pendente = { passo: p, ate: t + PRAZO_CONFIRMA_MS }
-    publicar(plano, 'esperando o jogo confirmar', 0)
+    const r = enviarPasso(p, t, false)
+    publicar(plano, r.proximo, r.em)
   }
 
   PIH.on('estado', (e) => {
@@ -634,9 +792,10 @@
   // ---------- storage ----------
 
   try {
-    chrome.storage.local.get([CHAVE_CFG, CHAVE_ATIVO]).then((r) => {
+    chrome.storage.local.get([CHAVE_CFG, CHAVE_ATIVO, CHAVE_VIAGEM]).then((r) => {
       cfg = normalizar(r && r[CHAVE_CFG])
       ativo = !!(r && r[CHAVE_ATIVO])
+      lerViagem(r && r[CHAVE_VIAGEM])
       pronto = true
       ciclo()
     }).catch(() => { /* storage indisponível */ })
@@ -657,7 +816,7 @@
       cfg: () => cfg,
       ativo: () => ativo,
       pronto: () => pronto,
-      usarNota, pendente: () => pendente,
+      usarNota, pendente: () => pendente, envios: () => envios.slice(), viagem: () => viagem,
       idDe, candidatos, vagasEquipe, candidatosEquipe, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, naHuntComum, passoEquipe, atualDoPosto, nomeDe,
     }
   }
