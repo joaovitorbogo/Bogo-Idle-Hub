@@ -174,6 +174,8 @@
     // Postos primeiro: quem segura Exp. Share ainda está em `semLugar` e disputa um posto livre (dá mais XP).
     preencher(vagasPosto)
     preencher(vagasXp)
+    // Vaga que sobrou sem candidato fica com quem já está nela: esvaziar não daria XP a ninguém e gastaria um comando.
+    for (const v of vagas) if (v.desejado == null && v.atual != null) v.desejado = v.atual
 
     return {
       postos: postos.map((p, i) => ({ ...p, desejado: vagasPosto[i].desejado })),

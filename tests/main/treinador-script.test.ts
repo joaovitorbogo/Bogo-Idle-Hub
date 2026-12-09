@@ -211,6 +211,16 @@ describe('treinador.js: planejar', () => {
     expect(desejados(plano(eu))).toEqual([1, null])
   })
 
+  it('vaga sem candidato fica com quem já está nela (posto e Exp. Share)', () => {
+    const eu = conta({ casas: [['rara', [7]], ['comum', [null]]], activeId: 7,
+      pokemons: [pk(7, 10), pk(8, 10, { shiny: true, heldItemId: 70050 }), pk(9, 10)] })
+    const pl = plano(eu, { shiny: 'sem' }) // candidatos: só o 9
+    expect(desejados(pl)).toEqual([9, null]) // o 9 toma o posto maior; o comum continua vazio
+    expect(pl.xpShare.desejados).toEqual([8]) // ninguém da fila sobrou: o 8 continua com o item
+    const sem9 = plano(conta({ casas: [['rara', [7]]], activeId: 7, pokemons: [pk(7, 10)] }))
+    expect(desejados(sem9)).toEqual([7]) // nenhum candidato: o 7 fica no posto
+  })
+
   it('posto livre: sobe quem está no Exp. Share se vier antes na fila', () => {
     const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 10, { heldItemId: 70050 }), pk(2, 20)] })
     const pl = plano(eu)
@@ -245,9 +255,11 @@ describe('treinador.js: passos', () => {
     expect(l[0].confere(eu)).toBe(true)
   })
 
-  it('menos candidatos que vagas: esvazia o posto', () => {
-    const eu = conta({ casas: [['rara', [7]]], pokemons: [pk(7, 10)], activeId: 7 })
-    expect(msgs(lista(eu))).toEqual([{ t: 'xpshare.escolher', casaId: 100, slot: 0, pokemonId: null }])
+  it('menos candidatos que vagas: o posto e o Exp. Share ficam com quem está (nenhum passo)', () => {
+    // 7 está no posto e 8 segura o Exp. Share, mas nenhum dos dois passa nos filtros (7 é o de batalha, 8 é shiny);
+    // sem outro candidato, esvaziar não daria XP a ninguém.
+    const eu = conta({ casas: [['rara', [7]]], activeId: 7, pokemons: [pk(7, 10), pk(8, 10, { shiny: true, heldItemId: 70050 })] })
+    expect(msgs(lista(eu, { shiny: 'sem' }))).toEqual([])
   })
 
   it('quem sobe do Exp. Share para o posto: remove o item antes', () => {

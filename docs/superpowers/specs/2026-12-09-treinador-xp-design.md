@@ -36,7 +36,8 @@ Equipe é Depot. Nota: `notaDePokemon(pk, especie)` de `shared/nota-pokemon.mjs`
 - **Filtros:** nota mínima, shiny (todos / só shiny / sem shiny), local (Equipe + Coleção / só Equipe / só Coleção).
 - **Fila vazia:** as vagas ficam com o topo da ordem (ignorando X).
 - **Controle total:** com o Treinador ligado, todos os postos das casas em uso e todos os Exp. Share da conta seguem a
-  fila, inclusive os ocupados à mão.
+  fila, inclusive os ocupados à mão. Vaga que sobra sem candidato fica com quem já está nela (decisão do João em
+  09/12/2026: esvaziar não daria XP a ninguém).
 
 ## Arquitetura
 
@@ -85,7 +86,8 @@ flag do módulo (`hub_treinador_ativo`).
    Assim, um pokémon abaixo de X que surge (captura nova, filtro mudou) toma a vaga de quem já passou de X, e quem
    está abaixo de X só sai ao chegar em X ou deixar de passar nos filtros. Onde cada um fica: quem já está num posto fica nele; os postos livres
    recebem os escolhidos na prioridade (abaixo de X primeiro), inclusive quem segura Exp. Share; o resto segura Exp.
-   Share (quem já segura continua).
+   Share (quem já segura continua). Vaga que sobrar sem nenhum escolhido (menos candidatos que vagas) fica com quem já
+   ocupa (posto ou Exp. Share), mesmo fora dos filtros; vazia continua vazia.
 5. **Saída:** a atribuição desejada (`posto → pokemonId`, conjunto de quem segura Exp. Share) e a lista de passos
    para chegar nela.
 
@@ -93,7 +95,7 @@ flag do módulo (`hub_treinador_ativo`).
 
 Um comando por vez; o primeiro que couber nesta ordem:
 1. **Postos**, da vaga de maior % para a menor, para cada posto cujo ocupante não é o desejado:
-   - desejado vazio (menos candidatos que vagas): esvazia o posto (`xpshare.escolher` com `null`);
+   - desejado vazio: só acontece com o posto já vazio (a vaga sem candidato fica com quem está), então nada a fazer;
    - o desejado está noutro posto: esvazia aquele outro posto primeiro (como o cliente do jogo faz);
    - o desejado segura Exp. Share: remove o item dele primeiro (`xpshareheld.remover`, sujeito à espera de 61 s;
      enquanto espera, este posto fica para depois e os outros seguem);
