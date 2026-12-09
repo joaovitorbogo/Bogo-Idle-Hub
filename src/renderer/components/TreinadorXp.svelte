@@ -1,0 +1,100 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte'
+  import { gravarModulos, lerModulos, ouvir } from '../lib/api'
+  import { CHAVE_TREINADOR, CHAVE_TREINADOR_ESTADO, ORDENS_TREINADOR, estadoTreinadorDe, normalizarTreinador, type EstadoTreinador, type TreinadorCfg } from '../../shared/treinador'
+  import { IPC } from '../../shared/ipc'
+  import { t } from '../lib/i18n'
+
+  let { perfilId }: { perfilId: string } = $props()
+
+  let cfg = $state<TreinadorCfg>(normalizarTreinador({}))
+  let estado = $state<EstadoTreinador | null>(null)
+  let pronto = $state(false)
+
+  function carregar() {
+    void lerModulos(perfilId, { [CHAVE_TREINADOR]: null, [CHAVE_TREINADOR_ESTADO]: null }).then((r) => {
+      cfg = normalizarTreinador(r[CHAVE_TREINADOR])
+      estado = estadoTreinadorDe(r[CHAVE_TREINADOR_ESTADO])
+      pronto = true
+    }).catch(() => { pronto = true })
+  }
+  carregar()
+
+  // A página publica o estado; outra janela do editor pode mudar a config: acompanha sem polling.
+  const parar = ouvir(IPC.modulosMudou, (v: { perfilId: string; changes: Record<string, { newValue?: unknown }> }) => {
+    if (v?.perfilId !== perfilId) return
+    const c = v.changes ?? {}
+    if (c[CHAVE_TREINADOR]) cfg = normalizarTreinador(c[CHAVE_TREINADOR].newValue)
+    if (c[CHAVE_TREINADOR_ESTADO]) estado = estadoTreinadorDe(c[CHAVE_TREINADOR_ESTADO].newValue)
+  })
+  onDestroy(parar)
+
+  /** Só o editor grava `hub_treinador` (a página só lê): grava a config inteira, normalizada. */
+  function salvar(campos: Partial<TreinadorCfg>) {
+    cfg = normalizarTreinador({ ...cfg, ...campos })
+    void gravarModulos(perfilId, { [CHAVE_TREINADOR]: cfg })
+  }
+
+  const hora = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR')
+</script>
+
+{#if pronto}
+  <div class="treinador">
+    <span class="mudo">{$t('treinador.dica')}</span>
+    <div class="linha">
+      <label>{$t('treinador.nivel')}
+        <input type="number" min="1" max="200" step="1" value={cfg.nivelAlvo} onchange={(e) => salvar({ nivelAlvo: Number(e.currentTarget.value) })} /></label>
+      <label>{$t('treinador.nota_min')}
+        <input type="number" min="0" max="10" step="0.1" value={cfg.notaMin} onchange={(e) => salvar({ notaMin: Number(e.currentTarget.value) })} /></label>
+    </div>
+    <div class="linha">
+      <label>{$t('treinador.ordem')}
+        <select value={cfg.ordem} onchange={(e) => salvar({ ordem: e.currentTarget.value as TreinadorCfg['ordem'] })}>
+          {#each ORDENS_TREINADOR as o (o)}<option value={o}>{$t(`treinador.ordem_${o}`)}</option>{/each}
+        </select></label>
+      <label>&nbsp;
+        <select value={cfg.direcao} onchange={(e) => salvar({ direcao: e.currentTarget.value as TreinadorCfg['direcao'] })}>
+          <option value="asc">{$t('treinador.asc')}</option>
+          <option value="desc">{$t('treinador.desc')}</option>
+        </select></label>
+    </div>
+    <div class="linha">
+      <label>{$t('treinador.shiny')}
+        <select value={cfg.shiny} onchange={(e) => salvar({ shiny: e.currentTarget.value as TreinadorCfg['shiny'] })}>
+          <option value="todos">{$t('treinador.shiny_todos')}</option>
+          <option value="so">{$t('treinador.shiny_so')}</option>
+          <option value="sem">{$t('treinador.shiny_sem')}</option>
+        </select></label>
+      <label>{$t('treinador.local')}
+        <select value={cfg.local} onchange={(e) => salvar({ local: e.currentTarget.value as TreinadorCfg['local'] })}>
+          <option value="ambos">{$t('treinador.local_ambos')}</option>
+          <option value="equipe">{$t('treinador.local_equipe')}</option>
+          <option value="colecao">{$t('treinador.local_colecao')}</option>
+        </select></label>
+    </div>
+    {#if estado && estado.postosTotal + estado.xpShareTotal === 0}
+      <span class="mudo">{$t('treinador.sem_vagas')}</span>
+    {:else if estado}
+      <span class="sub">{$t('treinador.estado', { postos: estado.postos, postosTotal: estado.postosTotal, xp: estado.xpShare, xpTotal: estado.xpShareTotal, fila: estado.fila })}</span>
+      {#if estado.proximo}
+        <span class="mudo">{estado.proximoEm > estado.em
+          ? $t('treinador.proximo_em', { texto: estado.proximo, hora: hora(estado.proximoEm) })
+          : $t('treinador.proximo', { texto: estado.proximo })}</span>
+      {:else}
+        <span class="mudo">{$t('treinador.tudo_certo')}</span>
+      {/if}
+      {#if estado.msg}<span class="mudo">{$t('treinador.ultimo', { texto: estado.msg })}</span>{/if}
+    {:else}
+      <span class="mudo">{$t('treinador.sem_estado')}</span>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .treinador { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px 22px; padding-left: 10px; border-left: 2px solid var(--borda, #444); }
+  .linha { display: flex; flex-wrap: wrap; gap: 12px; }
+  .linha label { display: flex; flex-direction: column; gap: 2px; color: var(--texto); }
+  .linha input[type='number'] { width: 7em; }
+  .sub { font-weight: 600; color: var(--texto); }
+  .mudo { color: var(--texto2); font-size: 12px; }
+</style>

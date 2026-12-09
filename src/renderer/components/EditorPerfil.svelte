@@ -13,6 +13,7 @@
   import Modal from './Modal.svelte'
   import StatusModulos from './StatusModulos.svelte'
   import AutoHunt from './AutoHunt.svelte'
+  import TreinadorXp from './TreinadorXp.svelte'
   import AutoOnePiece from './AutoOnePiece.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
   import Secao from './Secao.svelte'
@@ -337,6 +338,9 @@
             <span><strong>{m.titulo}</strong><span class="mudo">{m.descricao}</span></span></label>
           {#if m.id === 'ondeCacar' && flags.ondeCacar && !extPokeIdle}
             {#if existente}<AutoHunt perfilId={existente.id} />{:else}<AutoHunt perfilId={rascunho.id} onrascunho={acumularAutoHunt} />{/if}
+          {/if}
+          {#if m.id === 'treinador' && flags.treinador && !extPokeIdle}
+            {#if existente}<TreinadorXp perfilId={existente.id} />{:else}<span class="mudo">{$t('treinador.novo')}</span>{/if}
           {/if}
         {/each}
         <label>{$t('modulos.intervalo')}
