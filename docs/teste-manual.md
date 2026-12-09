@@ -54,6 +54,13 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   "próximo" passa a mostrar o horário seguinte.
 - [ ] Verificação que não passa sozinha (Turnstile, hCaptcha, pergunta anti-robô) ou a defesa contra várias contas na
   mesma rede: a janela aparece e o evento "Voto no TopIdle precisa de você" é registrado; nada é resolvido sozinho.
+- [ ] Entrar ao recarregar (ligado por padrão): recarregar a conta One Piece; da página inicial ela clica em "Entrar"
+  e, em "Você está conectado como…", em "Zarpar", e o jogo abre. Em "Entrar com outra conta" (sem vir da página
+  inicial) nada é clicado.
+- [ ] Capturar as sombras: ligar, escolher o frasco e caçar; cada sombra recebe o frasco (o Histórico do jogo mostra
+  "Selou …"/"escapou"), cromas primeiro; sem o frasco, o estado da conta avisa e nada é lançado.
+- [ ] Auto-zarpar com "Nível do pirata selecionado no jogo": trocar de pirata no jogo e ver a "ilha do nível" da conta
+  acompanhar o nível dele.
 
 ## Bandeja, autostart e notificações
 

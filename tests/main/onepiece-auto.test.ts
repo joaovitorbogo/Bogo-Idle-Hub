@@ -15,7 +15,7 @@ function lista(inicial: string[] = []) {
 }
 
 /** Carrega o auto.js num contexto isolado: WebSocket, document, chrome.storage e relógio falsos. */
-function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number; token?: string; api?: Record<string, unknown> } = {}) {
+function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number; token?: string; api?: Record<string, unknown>; pagina?: string; sessao?: Record<string, string> } = {}) {
   const storage: Record<string, unknown> = opts.cfg ? { hub_op_auto: opts.cfg } : {}
   const mensagens: Record<string, unknown>[] = []
   const ouvintesMsg: ((m: unknown, s: unknown, r: (x: unknown) => void) => unknown)[] = []
@@ -42,13 +42,21 @@ function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number; t
     els[id] = e
     return e
   }
+  // Elementos achados por seletor (o "Entrar" da página inicial, o "Zarpar" do /entrar).
+  const seletores: Record<string, { hidden?: boolean; cliques: number; click: () => void }> = {}
   const document = {
     body,
     readyState: 'complete',
     scripts: [] as { src: string }[],
     addEventListener: () => {},
     getElementById: (id: string) => els[id] ?? null,
-    querySelector: (sel: string) => (sel === '#modal:not(.hidden)' ? (els.modal && !els.modal.classList.contains('hidden') ? els.modal : null) : null)
+    querySelector: (sel: string) => (sel === '#modal:not(.hidden)' ? (els.modal && !els.modal.classList.contains('hidden') ? els.modal : null) : seletores[sel] ?? null)
+  }
+  const sessao: Record<string, string> = { ...opts.sessao }
+  const sessionStorage = {
+    getItem: (k: string) => (k in sessao ? sessao[k] : null),
+    setItem: (k: string, v: string) => { sessao[k] = String(v) },
+    removeItem: (k: string) => { delete sessao[k] }
   }
   const chrome = {
     storage: {
@@ -73,7 +81,7 @@ function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number; t
   }
   const localStorage = { getItem: (k: string) => (k === 'gli-sessao' ? opts.token ?? null : null) }
   const ctx: Record<string, unknown> = {
-    WebSocket: WsFalso, document, chrome, localStorage,
+    WebSocket: WsFalso, document, chrome, localStorage, sessionStorage, location: { pathname: opts.pagina ?? '/jogar' },
     idleHub: { report: (r: { tipo: string; texto: string }) => reports.push(r) },
     setTimeout: (fn: () => void, ms: number) => { timeouts.push({ fn, ms }); return timeouts.length }, clearTimeout: () => {},
     fetch,
@@ -85,7 +93,12 @@ function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number; t
   vm.runInContext(CODIGO, ctx)
   const op = (ctx as { __bogoOP: any }).__bogoOP
   const ws = new (ctx.WebSocket as typeof WsFalso)('wss://api.oneidlepiece.com/ws?x=1')
-  return { op, interno: op._interno, ws, enviados, sets, storage, ouvintes, timeouts, body, el, reports, ctx, mensagens, ouvintesMsg, pedidos }
+  const botao = (sel: string, o: { hidden?: boolean } = {}) => {
+    const b = { hidden: o.hidden, cliques: 0, click() { this.cliques++ } }
+    seletores[sel] = b
+    return b
+  }
+  return { op, interno: op._interno, ws, enviados, sets, storage, ouvintes, timeouts, body, el, reports, ctx, mensagens, ouvintesMsg, pedidos, botao, sessao }
 }
 const tick = () => new Promise((r) => setImmediate(r))
 
@@ -157,6 +170,12 @@ describe('onepiece/auto.js: escolha da ilha', () => {
     expect(interno.nivelRef(st({ piratas, trip: ['a', 'b'] }), 'maior')).toBe(22)
     expect(interno.nivelRef(st({ piratas, trip: [] }), 'menor')).toBe(19)
     expect(interno.nivelRef(st({}), 'menor')).toBe(0)
+  })
+  it('base "ativo": o nível do pirata selecionado no jogo; sem saber qual é, o menor da tripulação', () => {
+    expect(interno.nivelRef(st({ piratas, trip: ['a', 'b'], ativo: 'c' }), 'ativo')).toBe(40)
+    expect(interno.nivelRef(st({ piratas, trip: ['a', 'b'], ativo: 'a' }), 'ativo')).toBe(22)
+    expect(interno.nivelRef(st({ piratas, trip: ['a', 'b'], ativo: null }), 'ativo')).toBe(19)
+    expect(interno.nivelRef(st({ piratas, trip: ['a', 'b'], ativo: 'sumiu' }), 'ativo')).toBe(19)
   })
   it('a regra do jogo: a última ilha liberada com mínimo <= nível (+ margem)', () => {
     // 19: Foosha(1), Shells(8), Orange(14) servem; Syrup pede 20.
@@ -303,6 +322,131 @@ describe('onepiece/auto.js: ciclo com o jogo', () => {
     await tick()
     expect((storage.hub_op_loja as unknown[]).length).toBeGreaterThan(5)
     expect(storage.hub_op_estado).toMatchObject({ berries: 5000, nivel: 19, itens: { Onigiri: 3, 'Frasco de Sombra': 100 }, sugerida: 'Orange Town' })
+  })
+})
+
+describe('onepiece/auto.js: pirata selecionado (base "ativo")', () => {
+  it('lê o ativo do estado, do delta, da caçada (caca-ret) e da troca feita pelo próprio jogo', async () => {
+    const { ws, interno } = carregar({ cfg: { zarpar: true, base: 'ativo' } })
+    await tick()
+    ws.receber({ ...ESTADO, conta: { ...ESTADO.conta, ativo: 'b' } })
+    expect(interno.st.ativo).toBe('b')
+    ws.receber({ t: 'estado-delta', conta: { ativo: 'c' } })
+    expect(interno.st.ativo).toBe('c')
+    ws.receber({ t: 'caca-ret', ativo: 'a' })
+    expect(interno.st.ativo).toBe('a')
+    // O jogo manda {t:'cmd', op:'ativo', pirata} quando o jogador troca de pirata.
+    ws.send(JSON.stringify({ t: 'cmd', id: 'x1', op: 'ativo', pirata: 'b' }))
+    expect(interno.st.ativo).toBe('b')
+  })
+})
+
+describe('onepiece/auto.js: capturar sombras', () => {
+  const SOMBRA = (id: number, o: { sh?: number; tier?: string; falta?: number } = {}) => [id, 'buggy', 100, 200, o.sh ?? 0, o.tier ?? 'comum', 5, o.falta ?? 30]
+  it('caca-ret: sombras novas entram (c), as que somem saem (cr, selo), cheio troca a lista e sair da ilha limpa', async () => {
+    const { ws, interno } = carregar({ cfg: { selar: true } })
+    await tick()
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(7), SOMBRA(8)] })
+    expect(Object.keys(interno.st.sombras).sort()).toEqual(['7', '8'])
+    ws.receber({ t: 'caca-ret', cr: [7] })
+    expect(Object.keys(interno.st.sombras)).toEqual(['8'])
+    ws.receber({ t: 'caca-ret', ev: [{ e: 'selo', corpo: 8, ok: true }] })
+    expect(Object.keys(interno.st.sombras)).toEqual([])
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(1)] })
+    ws.receber({ t: 'caca-ret', cheio: 1, c: [SOMBRA(2)] })
+    expect(Object.keys(interno.st.sombras)).toEqual(['2'])
+    ws.receber({ t: 'caca-ret', ilha: null })
+    expect(Object.keys(interno.st.sombras)).toEqual([])
+  })
+  it('escolha: croma primeiro, depois a que some antes; nada sem frasco, desligado, no World Boss ou já lançada', () => {
+    const { interno } = carregar()
+    const sombras = {
+      '1': { id: 1, k: 'a', tier: 'comum', sh: false, ate: 20_000 },
+      '2': { id: 2, k: 'b', tier: 'comum', sh: false, ate: 10_000 },
+      '3': { id: 3, k: 'c', tier: 'comum', sh: true, ate: 30_000 }
+    }
+    const st = (o: Record<string, unknown> = {}) => ({ ...interno.estadoVazio(), pronto: true, itens: { 'Frasco de Sombra': 5 }, sombras, ...o })
+    const cfg = { selar: true, frasco: 'Frasco de Sombra' }
+    expect(interno.proximaSombra(st(), cfg, 0, 0)).toMatchObject({ corpo: 3, frasco: 'Frasco de Sombra' })
+    expect(interno.proximaSombra(st({ sombras: { '1': sombras['1'], '2': sombras['2'] } }), cfg, 0, 0)).toMatchObject({ corpo: 2 })
+    expect(interno.proximaSombra(st({ sombras: { '2': sombras['2'] } }), cfg, 15_000, 0)).toBeNull() // já sumiu
+    expect(interno.proximaSombra(st({ sombras: { '1': { ...sombras['1'], lancada: true } } }), cfg, 0, 0)).toBeNull()
+    expect(interno.proximaSombra(st({ itens: {} }), cfg, 0, 0)).toBeNull()
+    expect(interno.proximaSombra(st(), { ...cfg, selar: false }, 0, 0)).toBeNull()
+    expect(interno.proximaSombra(st({ wb: true }), cfg, 0, 0)).toBeNull()
+    expect(interno.proximaSombra(st(), cfg, 0, 5_000)).toBeNull() // frasco recusado há pouco
+  })
+  it('lança o frasco com o mesmo comando do clique na sombra (caca-frasco) e não lança duas vezes na mesma', async () => {
+    const { ws, interno, enviados } = carregar({ cfg: { selar: true, frasco: 'Frasco de Sombra' } })
+    await tick()
+    ws.receber(ESTADO)
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(7)] })
+    interno.passoSelo()
+    expect(enviados).toEqual([{ t: 'cmd', id: expect.any(String), op: 'caca-frasco', corpo: 7, frasco: 'Frasco de Sombra' }])
+    interno.passoSelo() // esperando a resposta
+    ws.receber({ t: 'cmd-ok', id: enviados[0].id })
+    await tick()
+    expect(interno.st.itens['Frasco de Sombra']).toBe(99)
+    interno.passoSelo()
+    expect(enviados).toHaveLength(1)
+  })
+  it('recusa: "sem sombra" só tira a sombra; outro motivo segura o frasco um tempo', async () => {
+    let agora = 0
+    const { ws, interno, enviados } = carregar({ cfg: { selar: true }, agora: () => agora })
+    await tick()
+    ws.receber(ESTADO)
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(7), SOMBRA(8)] })
+    interno.passoSelo()
+    ws.receber({ t: 'cmd-recusa', id: enviados[0].id, motivo: 'sem sombra aqui' })
+    await tick()
+    interno.passoSelo()
+    expect(enviados).toHaveLength(2)
+    ws.receber({ t: 'cmd-recusa', id: enviados[1].id, motivo: 'nível insuficiente' })
+    await tick()
+    expect(interno.ultimaMsg()).toContain('nível insuficiente')
+    ws.receber({ t: 'caca-ret', c: [SOMBRA(9)] })
+    agora = 5_000
+    interno.passoSelo()
+    expect(enviados).toHaveLength(2)
+  })
+})
+
+describe('onepiece/auto.js: entrar no jogo depois de recarregar', () => {
+  it('na página inicial clica em "Entrar" e marca que foi o Hub', async () => {
+    const { interno, botao, sessao } = carregar({ pagina: '/' })
+    await tick()
+    const entrar = botao('a.topo-entrar')
+    expect(interno.passoEntrar()).toBe(true)
+    expect(entrar.cliques).toBe(1)
+    expect(sessao.hub_op_entrar).toBeDefined()
+  })
+  it('no /entrar vindo do Hub: espera a tela "continuar" e clica em "Zarpar" uma vez só', async () => {
+    const { interno, botao, sessao } = carregar({ pagina: '/entrar', sessao: { hub_op_entrar: '0' } })
+    await tick()
+    expect(interno.passoEntrar()).toBe(false) // a tela ainda está carregando
+    const z = botao('#corpo button[data-acao="zarpar"]', { hidden: true })
+    expect(interno.passoEntrar()).toBe(false) // contagem do beta: botão escondido
+    z.hidden = false
+    expect(interno.passoEntrar()).toBe(true)
+    expect(z.cliques).toBe(1)
+    expect(sessao.hub_op_entrar).toBeUndefined()
+  })
+  it('no /entrar sem ter vindo do Hub (trocar de conta, por exemplo): não clica', async () => {
+    const { interno, botao } = carregar({ pagina: '/entrar' })
+    await tick()
+    const z = botao('#corpo button[data-acao="zarpar"]')
+    expect(interno.passoEntrar()).toBe(true)
+    expect(z.cliques).toBe(0)
+  })
+  it('desligado na config ou já no jogo: não faz nada', async () => {
+    const off = carregar({ pagina: '/', cfg: { entrar: false } })
+    await tick()
+    const e1 = off.botao('a.topo-entrar')
+    expect(off.interno.passoEntrar()).toBe(true)
+    expect(e1.cliques).toBe(0)
+    const jogo = carregar({ pagina: '/jogar' })
+    await tick()
+    expect(jogo.interno.passoEntrar()).toBe(true)
   })
 })
 

@@ -29,8 +29,14 @@ export interface OpAutoCfg {
   economia: boolean
   /** Vote e Ganhe: votar sozinho no TopIdle e no IdleHub quando o servidor do jogo libera o voto. */
   votar: boolean
-  /** Nível de referência: o menor da tripulação (todos podem lutar) ou o maior. */
-  base: 'menor' | 'maior'
+  /** Capturar as sombras da caçada lançando o frasco escolhido (o mesmo comando do clique na sombra). */
+  selar: boolean
+  /** Frasco usado nas sombras. */
+  frasco: string
+  /** Depois de recarregar: clicar em "Entrar" na página inicial e em "Zarpar" na tela de entrada (ligado por padrão). */
+  entrar: boolean
+  /** Nível de referência: o menor da tripulação (todos podem lutar), o maior ou o do pirata selecionado no jogo. */
+  base: BaseNivelOp
   /** Somada ao nível de referência ao escolher a ilha (o jogo sugere +2 para a party). */
   margem: number
   /** Berries que as compras nunca gastam. */
@@ -38,7 +44,11 @@ export interface OpAutoCfg {
   regras: Record<string, RegraCompra>
 }
 
-export interface ItemLojaOp { nome: string; preco: number; grupo: string; ic?: string }
+export type BaseNivelOp = 'menor' | 'maior' | 'ativo'
+export const BASES_NIVEL_OP: readonly BaseNivelOp[] = ['menor', 'maior', 'ativo']
+export const FRASCO_OP_PADRAO = 'Frasco de Sombra'
+
+export interface ItemLojaOp{ nome: string; preco: number; grupo: string; ic?: string }
 
 /**
  * A loja do Mercador como estava em 09/12/2026 (a mesma cópia de reserva do auto.js): o editor mostra esta lista
@@ -89,7 +99,10 @@ export function normalizarOpAuto(v: unknown): OpAutoCfg {
     zarpar: !!o.zarpar,
     economia: !!o.economia,
     votar: !!o.votar,
-    base: o.base === 'maior' ? 'maior' : 'menor',
+    selar: !!o.selar,
+    entrar: o.entrar !== false,
+    frasco: texto(o.frasco, 60) ?? FRASCO_OP_PADRAO,
+    base: BASES_NIVEL_OP.includes(o.base as BaseNivelOp) ? (o.base as BaseNivelOp) : 'menor',
     margem: Number.isFinite(margem) ? Math.max(-10, Math.min(10, margem)) : 0,
     reserva: inteiro(o.reserva),
     regras

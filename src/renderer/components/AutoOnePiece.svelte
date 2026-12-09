@@ -3,7 +3,7 @@
   // e repor a loja. Grava a config inteira em `hub_op_auto` (só o editor escreve nela); a página publica loja e estado.
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
-  import { CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, LOJA_OP_PADRAO, estadoOpDe, lojaOpDe, normalizarOpAuto, type EstadoOp, type ItemLojaOp, type OpAutoCfg } from '../../shared/onepiece'
+  import { BASES_NIVEL_OP, CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, LOJA_OP_PADRAO, estadoOpDe, lojaOpDe, normalizarOpAuto, type BaseNivelOp, type EstadoOp, type ItemLojaOp, type OpAutoCfg } from '../../shared/onepiece'
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
   import VotoOnePiece from './VotoOnePiece.svelte'
@@ -18,6 +18,9 @@
   const fmt = (n: number) => n.toLocaleString('pt-BR')
   const loja = $derived(lojaLida.length ? lojaLida : [...LOJA_OP_PADRAO])
   const grupos = $derived([...new Set(loja.map((i) => i.grupo))].map((g) => ({ nome: g, itens: loja.filter((i) => i.grupo === g) })))
+  // Frascos para as sombras: os da loja e o já escolhido (mesmo que a loja lida não traga, ex.: frasco de diamante).
+  const frascos = $derived([...new Set([...loja.filter((i) => i.grupo === 'Frascos').map((i) => i.nome), cfg.frasco])])
+  const BASES: readonly BaseNivelOp[] = BASES_NIVEL_OP
 
   function carregar() {
     if (onrascunho) { pronto = true; return }
@@ -69,6 +72,9 @@
       <p class="mudo">{$t('op.sem_estado')}</p>
     {/if}
 
+    <label class="check"><input type="checkbox" role="switch" checked={cfg.entrar} onchange={(e) => salvar({ entrar: e.currentTarget.checked })} />
+      <span><strong>{$t('op.entrar')}</strong><span class="mudo">{$t('op.entrar_dica')}</span></span></label>
+
     <label class="check"><input type="checkbox" role="switch" checked={cfg.economia} onchange={(e) => salvar({ economia: e.currentTarget.checked })} />
       <span><strong>{$t('op.economia')}</strong><span class="mudo">{$t('op.economia_dica')}</span></span></label>
 
@@ -77,13 +83,27 @@
     {#if cfg.zarpar}
       <div class="sub">
         <label class="linha">{$t('op.base')}
-          <select value={cfg.base} onchange={(e) => salvar({ base: e.currentTarget.value === 'maior' ? 'maior' : 'menor' })}>
-            <option value="menor">{$t('op.base_menor')}</option>
-            <option value="maior">{$t('op.base_maior')}</option>
+          <select value={cfg.base} onchange={(e) => salvar({ base: e.currentTarget.value as BaseNivelOp })}>
+            {#each BASES as b (b)}<option value={b}>{$t(`op.base_${b}`)}</option>{/each}
           </select></label>
+        {#if cfg.base === 'ativo'}<span class="mudo">{$t('op.base_ativo_dica')}</span>{/if}
         <label class="linha">{$t('op.margem')}
           <input type="number" min="-10" max="10" value={cfg.margem} onchange={(e) => salvar({ margem: Number(e.currentTarget.value) })} /></label>
         <span class="mudo">{$t('op.margem_dica')}</span>
+      </div>
+    {/if}
+
+    <label class="check"><input type="checkbox" role="switch" checked={cfg.selar} onchange={(e) => salvar({ selar: e.currentTarget.checked })} />
+      <span><strong>{$t('op.selar')}</strong><span class="mudo">{$t('op.selar_dica')}</span></span></label>
+    {#if cfg.selar}
+      <div class="sub">
+        <label class="linha">{$t('op.frasco')}
+          <select value={cfg.frasco} onchange={(e) => salvar({ frasco: e.currentTarget.value })}>
+            {#each frascos as f (f)}
+              {@const tem = estado.em ? (estado.itens[f] ?? 0) : undefined}
+              <option value={f}>{f}{tem === undefined ? '' : ` (${fmt(tem)})`}</option>
+            {/each}
+          </select></label>
       </div>
     {/if}
 

@@ -4,7 +4,9 @@
 // - manda os mesmos comandos que os botões do jogo mandam: "comprar" (Mercador) e "caca-entrar" (Navegador · Zarpar);
 // - liga o Modo Economia do jogo clicando no botão dele (#eco-ligar), que só aparece durante a caçada;
 // - Vote e Ganhe: lê na API do jogo (com o token do próprio jogo) se o voto no TopIdle e no IdleHub está liberado e
-//   avisa o Hub (OP_VOTO), que abre a página de voto numa janela oculta (src/main/modulos/voto.ts).
+//   avisa o Hub (OP_VOTO), que abre a página de voto numa janela oculta (src/main/modulos/voto.ts);
+// - captura as sombras da caçada com o frasco escolhido ("caca-frasco", o mesmo comando do clique na sombra);
+// - depois de recarregar, entra sozinho: "Entrar" na página inicial (/) e "Zarpar" na tela de entrada (/entrar).
 // Só setTimeout (nada de requestAnimationFrame): a conta oculta no Hub não tem quadros.
 ;(function () {
   'use strict'
@@ -30,6 +32,17 @@
   /** A API do jogo e a chave da sessão dele no localStorage (SRV.token / TOKEN_KEY no script do jogo). */
   const API_JOGO = 'https://api.oneidlepiece.com'
   const CHAVE_SESSAO = 'gli-sessao'
+  /** Sombras: um lançamento por vez (o jogo espera 1,2 s entre lançamentos); frasco recusado espera antes de tentar de novo. */
+  const PASSO_SELO_MS = 1500
+  const BLOQUEIO_SELO_MS = 60000
+  /** Sombra sem "falta" no caca-ret dura isso (o padrão do jogo, em segundos). */
+  const DURACAO_SOMBRA_S = 30
+  const FRASCO_PADRAO = 'Frasco de Sombra'
+  /** Entrar depois de recarregar: a marca (sessionStorage) diz que foi o Hub que clicou em "Entrar" na página inicial. */
+  const CHAVE_ENTRAR = 'hub_op_entrar'
+  const VALIDADE_ENTRAR_MS = 3 * 60000
+  const PASSO_ENTRAR_MS = 1000
+  const MAX_PASSOS_ENTRAR = 90
 
   /** Cópia de reserva das ilhas (ZONAS do jogo em 09/12/2026); a lista de verdade vem do script do jogo. */
   const ILHAS_PADRAO = [
@@ -74,9 +87,11 @@
       regras[k] = { min, alvo: Math.max(min, inteiro(r.alvo)) }
     }
     const margem = Math.round(Number(o.margem))
+    const frasco = typeof o.frasco === 'string' && o.frasco && o.frasco.length <= 60 ? o.frasco : FRASCO_PADRAO
     return {
       comprar: !!o.comprar, zarpar: !!o.zarpar, economia: !!o.economia, votar: !!o.votar,
-      base: o.base === 'maior' ? 'maior' : 'menor',
+      selar: !!o.selar, entrar: o.entrar !== false, frasco,
+      base: o.base === 'maior' || o.base === 'ativo' ? o.base : 'menor',
       margem: Number.isFinite(margem) ? Math.max(-10, Math.min(10, margem)) : 0,
       reserva: inteiro(o.reserva), regras
     }
@@ -85,7 +100,8 @@
   // ---------- espelho do estado (o que o servidor manda ao jogo) ----------
 
   function estadoVazio() {
-    return { pronto: false, berries: null, itens: {}, piratas: {}, trip: [], ilhaMax: null, ilha: undefined, grupo: false, wb: false, wbDesde: 0 }
+    return { pronto: false, berries: null, itens: {}, piratas: {}, trip: [], ilhaMax: null, ilha: undefined, grupo: false, wb: false, wbDesde: 0,
+      ativo: null, sombras: {} }
   }
   const st = estadoVazio()
 
@@ -112,10 +128,29 @@
       const b = Number(m.conta.berries)
       if (m.conta.berries != null && Number.isFinite(b)) st.berries = b
       if (typeof m.conta.ilhaMax === 'string') st.ilhaMax = m.conta.ilhaMax
+      if (m.conta.ativo != null && m.conta.ativo !== '') st.ativo = String(m.conta.ativo)
     }
     if (ehObjeto(m.itens)) aplicarItens(m.itens, parcial)
     if (ehObjeto(m.piratas)) aplicarPiratas(m.piratas, parcial)
     if (Array.isArray(m.tripulacao)) st.trip = m.tripulacao.map(String)
+  }
+
+  /** Sombras da caçada no caca-ret: c = [id, k, x, y, croma, raridade, nível, segundos que faltam]; cr = as que sumiram;
+   *  cheio = a lista inteira; ev "selo" = frasco resolvido (o jogo faz o mesmo em csTick/csEvento). */
+  function aplicarSombras(m) {
+    if (m.cheio) st.sombras = {}
+    if (Array.isArray(m.c)) {
+      for (const x of m.c) {
+        if (!Array.isArray(x) || x[0] == null) continue
+        const chave = String(x[0])
+        if (st.sombras[chave]) continue
+        const falta = Number(x[7])
+        st.sombras[chave] = { id: x[0], k: String(x[1] || ''), sh: !!x[4], tier: String(x[5] || 'comum'),
+          ate: agora() + (falta > 0 ? falta : DURACAO_SOMBRA_S) * 1000 }
+      }
+    }
+    if (Array.isArray(m.cr)) for (const id of m.cr) delete st.sombras[String(id)]
+    if (Array.isArray(m.ev)) for (const e of m.ev) if (e && e.e === 'selo' && e.corpo != null) delete st.sombras[String(e.corpo)]
   }
 
   function receber(m) {
@@ -124,13 +159,25 @@
       case 'estado-delta': aplicarSecoes(m, true); break
       case 'caca-ret':
         if (ehObjeto(m.est)) aplicarSecoes(m.est, true)
-        if ('ilha' in m) st.ilha = typeof m.ilha === 'string' && m.ilha ? m.ilha : null
+        if ('ilha' in m) {
+          st.ilha = typeof m.ilha === 'string' && m.ilha ? m.ilha : null
+          if (!st.ilha) st.sombras = {}
+        }
+        if (m.ativo != null && m.ativo !== '') st.ativo = String(m.ativo)
+        aplicarSombras(m)
         break
       case 'ola': case 'grupo': st.grupo = !!m.grupo; break
       case 'wb-inicio': case 'wb-sala': st.wb = true; st.wbDesde = agora(); break
       case 'wb-fim': case 'wbsair': case 'wb-sala-fim': st.wb = false; break
       case 'cmd-ok': case 'cmd-recusa': resposta(m); break
     }
+  }
+
+  /** caca-ret que vale ler: ilha/estado sempre; sombras só com a captura ligada; o pirata ativo só com a base "ativo". */
+  function cacaRetInteressa(d) {
+    if (d.indexOf('"ilha"') >= 0 || d.indexOf('"est"') >= 0) return true
+    if (cfg.selar && (d.indexOf('"c":[[') >= 0 || d.indexOf('"cr":') >= 0 || d.indexOf('"cheio":') >= 0 || d.indexOf('"selo"') >= 0)) return true
+    return cfg.base === 'ativo' && d.indexOf('"ativo"') >= 0
   }
 
   const TIPOS = new Set(['estado', 'estado-delta', 'caca-ret', 'ola', 'grupo', 'wb-inicio', 'wb-sala', 'wb-fim', 'wbsair', 'wb-sala-fim', 'cmd-ok', 'cmd-recusa'])
@@ -142,7 +189,7 @@
     // Sem o tipo no começo (chave fora de ordem): só o estado interessa o bastante para ler a mensagem inteira.
     if (!t) { if (d.indexOf('"t":"estado') < 0) return }
     else if (!TIPOS.has(t[1])) return
-    else if (t[1] === 'caca-ret' && d.indexOf('"ilha"') < 0 && d.indexOf('"est"') < 0) return
+    else if (t[1] === 'caca-ret' && !cacaRetInteressa(d)) return
     let m
     try { m = JSON.parse(d) } catch { return }
     if (ehObjeto(m)) receber(m)
@@ -161,6 +208,16 @@
         try {
           if (ehDoJogo(url)) { sock = this; this.addEventListener('message', aoMensagem) }
         } catch { /* nunca atrapalhar a conexão do jogo */ }
+      }
+      send(dados) {
+        // O jogo troca o pirata selecionado com {t:'cmd', op:'ativo', pirata}: o auto-zarpar com a base "ativo" segue junto.
+        try {
+          if (this === sock && typeof dados === 'string' && dados.indexOf('"op":"ativo"') >= 0) {
+            const m = JSON.parse(dados)
+            if (m && m.op === 'ativo' && m.pirata != null) st.ativo = String(m.pirata)
+          }
+        } catch { /* idem */ }
+        return super.send(dados)
       }
     }
     G.WebSocket = WsHub
@@ -190,8 +247,14 @@
 
   // ---------- decisões (funções puras sobre o estado) ----------
 
-  /** Nível de referência: o menor (todos podem lutar na ilha) ou o maior da tripulação; sem tripulação, de todos. */
+  /** Nível de referência: o menor (todos podem lutar na ilha) ou o maior da tripulação (sem tripulação, de todos), ou o
+   *  do pirata selecionado no jogo (sem saber qual é, cai no menor). */
   function nivelRef(s, base) {
+    if (base === 'ativo') {
+      const p = s.ativo != null ? s.piratas[s.ativo] : null
+      if (p && p.lvl > 0) return p.lvl
+      base = 'menor'
+    }
     let lvls = s.trip.map((id) => s.piratas[id]).filter(Boolean).map((p) => p.lvl).filter((n) => n > 0)
     if (!lvls.length) lvls = Object.values(s.piratas).map((p) => p.lvl).filter((n) => n > 0)
     if (!lvls.length) return 0
@@ -246,6 +309,19 @@
       if (qtd >= 1) return { item: it.nome, qtd }
     }
     return null
+  }
+
+  /** A próxima sombra para o frasco: croma primeiro, depois a que some antes. t = agora; bloqueadoAte = frasco recusado há pouco. */
+  function proximaSombra(s, c, t, bloqueadoAte) {
+    if (!c.selar || !s.pronto || s.wb || bloqueadoAte > t) return null
+    const frasco = c.frasco || FRASCO_PADRAO
+    if (!((s.itens[frasco] || 0) > 0)) return null
+    let melhor = null
+    for (const [chave, z] of Object.entries(s.sombras)) {
+      if (z.lancada || z.ate <= t) continue
+      if (!melhor || (z.sh && !melhor.z.sh) || (z.sh === melhor.z.sh && z.ate < melhor.z.ate)) melhor = { chave, z }
+    }
+    return melhor ? { chave: melhor.chave, corpo: melhor.z.id, frasco, k: melhor.z.k } : null
   }
 
   // ---------- ilhas e loja lidas do script do jogo ----------
@@ -386,6 +462,88 @@
   }
   function laco() { ciclo(); setTimeout(laco, PASSO_MS) }
 
+  // ---------- sombras ----------
+
+  let selando = false
+  let frascoBloqueadoAte = 0
+  let avisouSemFrasco = false
+  function lancar(z) {
+    selando = true
+    const s = st.sombras[z.chave]
+    if (s) s.lancada = true // o servidor resolve; a sombra sai pelo "selo"/"cr" do caca-ret ou quando vence
+    comando('caca-frasco', { corpo: z.corpo, frasco: z.frasco }).then((r) => {
+      selando = false
+      if (r.ok) {
+        if ((st.itens[z.frasco] || 0) > 0) st.itens[z.frasco]--
+        nota('lançou ' + z.frasco + ' numa sombra', false)
+        return
+      }
+      delete st.sombras[z.chave]
+      if (/sem sombra/i.test(r.motivo)) return
+      frascoBloqueadoAte = agora() + BLOQUEIO_SELO_MS
+      nota('não lançou ' + z.frasco + ': ' + r.motivo, false)
+    })
+  }
+  function passoSelo() {
+    try {
+      const t = agora()
+      for (const [chave, z] of Object.entries(st.sombras)) if (z.ate < t - 10000) delete st.sombras[chave]
+      if (selando || !cfg.selar) return
+      const z = proximaSombra(st, cfg, t, frascoBloqueadoAte)
+      if (z) { avisouSemFrasco = false; lancar(z); return }
+      const temSombra = Object.values(st.sombras).some((x) => !x.lancada && x.ate > t)
+      if (temSombra && st.pronto && !((st.itens[cfg.frasco] || 0) > 0) && !avisouSemFrasco) {
+        avisouSemFrasco = true
+        nota('sem ' + cfg.frasco + ' para as sombras (compre no Mercador)', false)
+      }
+    } catch (e) { console.warn('[Bogo-Idle-Hub] One Piece:', e) }
+  }
+  function lacoSelo() { passoSelo(); setTimeout(lacoSelo, PASSO_SELO_MS) }
+
+  // ---------- entrar no jogo depois de recarregar ----------
+
+  let cfgLida = false
+  const caminho = () => { try { return String(G.location.pathname || '') } catch { return '' } }
+  function sessao(k, v) {
+    try {
+      if (v === undefined) return G.sessionStorage.getItem(k)
+      if (v === null) G.sessionStorage.removeItem(k)
+      else G.sessionStorage.setItem(k, v)
+    } catch { /* sem sessionStorage */ }
+    return null
+  }
+  /** Uma rodada (true = terminou): na página inicial clica em "Entrar"; no /entrar, se foi o Hub que veio da página
+   *  inicial, espera a tela "Você está conectado como…" e clica em "Zarpar" (o jogo então abre o /jogar). */
+  function passoEntrar() {
+    if (!cfg.entrar) return true
+    const p = caminho()
+    const d = doc()
+    if (p === '/' || p === '/index.html') {
+      const a = d.querySelector('a.topo-entrar') || d.querySelector('a[href="/entrar"]')
+      if (!a) return false
+      sessao(CHAVE_ENTRAR, String(agora()))
+      nota('entrando no jogo (Entrar)', false)
+      a.click()
+      return true
+    }
+    if (p === '/entrar' || p === '/entrar.html') {
+      const em = Number(sessao(CHAVE_ENTRAR))
+      if (!Number.isFinite(em) || sessao(CHAVE_ENTRAR) === null || agora() - em > VALIDADE_ENTRAR_MS) return true
+      const bt = d.querySelector('#corpo button[data-acao="zarpar"]')
+      if (!bt || bt.hidden) return false
+      sessao(CHAVE_ENTRAR, null)
+      nota('entrando no jogo (Zarpar)', false)
+      bt.click()
+      return true
+    }
+    return true
+  }
+  function lacoEntrar(n) {
+    let fim = false
+    try { fim = cfgLida && doc().readyState !== 'loading' && passoEntrar() } catch { fim = true }
+    if (!fim && n < MAX_PASSOS_ENTRAR) setTimeout(() => lacoEntrar(n + 1), PASSO_ENTRAR_MS)
+  }
+
   // ---------- Vote e Ganhe (TopIdle e IdleHub) ----------
 
   let conta = null
@@ -456,7 +614,8 @@
   }
 
   try {
-    chrome.storage.local.get(CHAVE_CFG).then((r) => { cfg = normalizar(r && r[CHAVE_CFG]) }).catch(() => {})
+    chrome.storage.local.get(CHAVE_CFG).then((r) => { cfg = normalizar(r && r[CHAVE_CFG]); cfgLida = true })
+      .catch(() => { cfgLida = true })
     chrome.storage.onChanged.addListener((ch) => {
       if (!ch || !ch[CHAVE_CFG]) return
       const votava = cfg.votar
@@ -485,11 +644,13 @@
     else depois()
   } catch { /* sem document */ }
   setTimeout(laco, PASSO_MS)
+  setTimeout(lacoSelo, PASSO_SELO_MS)
+  setTimeout(() => lacoEntrar(0), PASSO_ENTRAR_MS)
 
   G.__bogoOP = {
     _interno: {
       st, ILHAS_PADRAO, LOJA_PADRAO, estadoVazio, nivelRef, liberada, ilhaSugerida, decidirZarpar, proximaCompra,
-      extrairIlhas, extrairLoja, ciclo, checarVoto, esperaVoto,
+      extrairIlhas, extrairLoja, ciclo, checarVoto, esperaVoto, proximaSombra, passoSelo, passoEntrar,
       cfg: () => cfg, ultimaMsg: () => ultimaMsg, desligouEco: () => { ecoPausado = true }
     }
   }

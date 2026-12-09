@@ -2,18 +2,24 @@ import { describe, it, expect } from 'vitest'
 import { estadoOpDe, lojaOpDe, normalizarOpAuto, statusVotoOpDe, URL_ONEPIECE } from '../../src/shared/onepiece'
 
 describe('normalizarOpAuto', () => {
-  it('sem nada: tudo desligado, base no menor nível, sem margem nem reserva', () => {
-    expect(normalizarOpAuto(undefined)).toEqual({ comprar: false, zarpar: false, economia: false, votar: false, base: 'menor', margem: 0, reserva: 0, regras: {} })
+  it('sem nada: tudo desligado (menos entrar ao recarregar), base no menor nível, sem margem nem reserva', () => {
+    expect(normalizarOpAuto(undefined)).toEqual({ comprar: false, zarpar: false, economia: false, votar: false, selar: false, entrar: true,
+      frasco: 'Frasco de Sombra', base: 'menor', margem: 0, reserva: 0, regras: {} })
   })
   it('valida booleanos, base, números inteiros >= 0 e alvo nunca menor que o mínimo', () => {
-    const c = normalizarOpAuto({ comprar: 1, zarpar: true, economia: 'sim', votar: 1, base: 'maior', margem: 2.6, reserva: -5,
-      regras: { Onigiri: { min: 20, alvo: 10 }, Carne: { min: '5', alvo: 50 }, lixo: 3 } })
-    expect(c).toEqual({ comprar: true, zarpar: true, economia: true, votar: true, base: 'maior', margem: 3, reserva: 0,
-      regras: { Onigiri: { min: 20, alvo: 20 }, Carne: { min: 5, alvo: 50 } } })
+    const c = normalizarOpAuto({ comprar: 1, zarpar: true, economia: 'sim', votar: 1, selar: 1, entrar: false, frasco: 'Frasco Real',
+      base: 'maior', margem: 2.6, reserva: -5, regras: { Onigiri: { min: 20, alvo: 10 }, Carne: { min: '5', alvo: 50 }, lixo: 3 } })
+    expect(c).toEqual({ comprar: true, zarpar: true, economia: true, votar: true, selar: true, entrar: false, frasco: 'Frasco Real',
+      base: 'maior', margem: 3, reserva: 0, regras: { Onigiri: { min: 20, alvo: 20 }, Carne: { min: 5, alvo: 50 } } })
   })
   it('margem fica entre -10 e 10 e base desconhecida volta para "menor"', () => {
     expect(normalizarOpAuto({ margem: 99, base: 'x' })).toMatchObject({ margem: 10, base: 'menor' })
     expect(normalizarOpAuto({ margem: -40 }).margem).toBe(-10)
+  })
+  it('base "ativo" (o pirata selecionado no jogo) vale; frasco vazio ou estranho volta para o Frasco de Sombra', () => {
+    expect(normalizarOpAuto({ base: 'ativo' }).base).toBe('ativo')
+    expect(normalizarOpAuto({ frasco: '' }).frasco).toBe('Frasco de Sombra')
+    expect(normalizarOpAuto({ frasco: 'x'.repeat(80) }).frasco).toBe('Frasco de Sombra')
   })
 })
 
