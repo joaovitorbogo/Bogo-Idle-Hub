@@ -13,4 +13,5 @@ win:
   target: [{ target: nsis, arch: [x64] }]
   icon: resources/icon.png
 nsis: { oneClick: false, allowToChangeInstallationDirectory: true, artifactName: "Bogo-Idle-Hub-Setup-${version}.exe" }
-publish: { provider: github, owner: joaovitorbogo, repo: Bogo-Idle-Hub }
+# releaseType: release — publicada direto (rascunho não é visto pelo atualizador automático).
+publish: { provider: github, owner: joaovitorbogo, repo: Bogo-Idle-Hub, releaseType: release }
