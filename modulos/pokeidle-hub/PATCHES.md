@@ -50,6 +50,13 @@ Revisão: a sincronização é por campo. A página guarda o que o storage conhe
 e o que o storage não tem é migrado do cache. O valor que chega pelo `onChanged` é normalizado, e um eco igual
 ao `cfg` atual não redesenha nem reavalia.
 
+## Patch 6: Auto Hunt no lugar mesmo com o "Apontar" (`auto-capture/src/ui.js`)
+
+`ancora()`: o pokémon apontado à mão só vira o modo flutuante (`pih-fixo`) quando fica FORA do painel "Em campo"
+ou quando o layout padrão (`#p-ativo` + `#ativo-card`) não existe. Apontado dentro do "Em campo" (por exemplo o
+próprio `#ativo-card`), o botão fica na barra, no fluxo, entre o título e o card; flutuando ele cobria o título
+"Em campo" (e o Comparador PvE, que fica logo acima do Auto Hunt, ia junto). Marcado com `PATCH Hub`.
+
 ## Patch 5: o voto usa o nick da conta do jogo (`voto/idlehub.js`)
 
 O Hub abre a página de voto com `?jogador=<nick>` (o `#tr-nick` lido no jogo pela `voto/jogo.js`). Se o
