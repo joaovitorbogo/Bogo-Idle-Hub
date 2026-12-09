@@ -2,7 +2,9 @@
 // Roda no mundo da página, no document_start, com o shim `chrome` do Hub (storage por conta, chave hub_op_auto).
 // - Escuta (só lê) o WebSocket do jogo para saber berries, itens, níveis, tripulação e a ilha da caçada;
 // - manda os mesmos comandos que os botões do jogo mandam: "comprar" (Mercador) e "caca-entrar" (Navegador · Zarpar);
-// - liga o Modo Economia do jogo clicando no botão dele (#eco-ligar), que só aparece durante a caçada.
+// - liga o Modo Economia do jogo clicando no botão dele (#eco-ligar), que só aparece durante a caçada;
+// - Vote e Ganhe: lê na API do jogo (com o token do próprio jogo) se o voto no TopIdle e no IdleHub está liberado e
+//   avisa o Hub (OP_VOTO), que abre a página de voto numa janela oculta (src/main/modulos/voto.ts).
 // Só setTimeout (nada de requestAnimationFrame): a conta oculta no Hub não tem quadros.
 ;(function () {
   'use strict'
@@ -21,6 +23,13 @@
   const FREIO_ESTADO_MS = 5000
   /** Sem o "wb-fim" (conexão caiu no meio do World Boss), o auto-zarpar volta a valer depois disso. */
   const VALIDADE_WB_MS = 30 * 60000
+  /** Vote e Ganhe: o jogo relê a situação a cada 10 min (RELER_PELO_RELOGIO_MS); aqui também, ou logo que um site libera. */
+  const VOTO_MAX_MS = 10 * 60000
+  const VOTO_MIN_MS = 60000
+  const VOTO_FOLGA_MS = 15000
+  /** A API do jogo e a chave da sessão dele no localStorage (SRV.token / TOKEN_KEY no script do jogo). */
+  const API_JOGO = 'https://api.oneidlepiece.com'
+  const CHAVE_SESSAO = 'gli-sessao'
 
   /** Cópia de reserva das ilhas (ZONAS do jogo em 09/12/2026); a lista de verdade vem do script do jogo. */
   const ILHAS_PADRAO = [
@@ -66,7 +75,7 @@
     }
     const margem = Math.round(Number(o.margem))
     return {
-      comprar: !!o.comprar, zarpar: !!o.zarpar, economia: !!o.economia,
+      comprar: !!o.comprar, zarpar: !!o.zarpar, economia: !!o.economia, votar: !!o.votar,
       base: o.base === 'maior' ? 'maior' : 'menor',
       margem: Number.isFinite(margem) ? Math.max(-10, Math.min(10, margem)) : 0,
       reserva: inteiro(o.reserva), regras
@@ -377,6 +386,61 @@
   }
   function laco() { ciclo(); setTimeout(laco, PASSO_MS) }
 
+  // ---------- Vote e Ganhe (TopIdle e IdleHub) ----------
+
+  let conta = null
+  /** Pedido à API do jogo com o token da sessão dele (o mesmo Authorization do pedirApi do jogo). */
+  function api(rota, token) {
+    return G.fetch(API_JOGO + rota, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
+      .then((r) => (r && r.ok ? r.json() : null)).catch(() => null)
+  }
+  function situacaoVoto(s) {
+    if (!ehObjeto(s)) return undefined
+    const proximo = Number(s.proximo)
+    const out = { ligado: s.ligado === true, proximo: Number.isFinite(proximo) && proximo > 0 ? proximo : 0 }
+    if (typeof s.url === 'string' && s.url) out.url = s.url
+    return out
+  }
+  /** id da conta (vai no playerIdentifier do TopIdle), nick e a situação dos dois sites; null sem sessão no jogo. */
+  async function lerVoto() {
+    let token = null
+    try { token = G.localStorage.getItem(CHAVE_SESSAO) } catch { /* sem localStorage */ }
+    if (!token) return null
+    if (!conta) {
+      const eu = await api('/api/eu', token)
+      if (eu && typeof eu.usuario === 'string' && eu.usuario) conta = { id: eu.usuario.toLowerCase(), nick: String(eu.nick || eu.usuario) }
+    }
+    if (!conta) return null
+    const [ti, ih] = await Promise.all([api('/api/topidle', token), api('/api/idlehub', token)])
+    const info = { id: conta.id, nick: conta.nick }
+    const t = situacaoVoto(ti), h = situacaoVoto(ih)
+    if (t) info.topidle = t
+    if (h) info.idlehub = h
+    return info
+  }
+  /** Até 10 min; se um site ligado libera antes disso, logo depois dele (nunca antes de 1 min). */
+  function esperaVoto(info, t) {
+    let espera = VOTO_MAX_MS
+    for (const s of info ? [info.topidle, info.idlehub] : []) {
+      if (s && s.ligado && s.proximo > t) espera = Math.min(espera, s.proximo - t + VOTO_FOLGA_MS)
+    }
+    return Math.max(VOTO_MIN_MS, espera)
+  }
+  let ultimaInfoVoto = null
+  async function checarVoto() {
+    if (!cfg.votar) return
+    const info = await lerVoto()
+    ultimaInfoVoto = info
+    if (info) try { chrome.runtime.sendMessage(Object.assign({ action: 'OP_VOTO' }, info)) } catch { /* Hub recarregado */ }
+  }
+  let timerVoto = null
+  function agendarVoto(ms) {
+    clearTimeout(timerVoto)
+    timerVoto = setTimeout(() => {
+      checarVoto().catch(() => {}).then(() => agendarVoto(esperaVoto(ultimaInfoVoto, agora())))
+    }, ms)
+  }
+
   /** Lê ilhas e loja do script do jogo (já em cache): ilha nova entra sem atualizar o Hub. */
   function lerDoJogo() {
     try {
@@ -393,8 +457,22 @@
 
   try {
     chrome.storage.local.get(CHAVE_CFG).then((r) => { cfg = normalizar(r && r[CHAVE_CFG]) }).catch(() => {})
-    chrome.storage.onChanged.addListener((ch) => { if (ch && ch[CHAVE_CFG]) cfg = normalizar(ch[CHAVE_CFG].newValue) })
+    chrome.storage.onChanged.addListener((ch) => {
+      if (!ch || !ch[CHAVE_CFG]) return
+      const votava = cfg.votar
+      cfg = normalizar(ch[CHAVE_CFG].newValue)
+      if (cfg.votar && !votava) agendarVoto(2000) // acabou de ligar: confere já
+    })
   } catch { /* sem storage: tudo desligado */ }
+  try {
+    // "Testar voto agora" no painel do Hub: responde mesmo com o votar desligado.
+    chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
+      if (!msg || msg.action !== 'VOTO_INFO') return
+      lerVoto().then((info) => responder(info)).catch(() => responder(null))
+      return true
+    })
+  } catch { /* sem runtime */ }
+  agendarVoto(20000)
 
   try {
     // O jogador desligou o Modo Economia: respeita até sair da caçada.
@@ -411,7 +489,7 @@
   G.__bogoOP = {
     _interno: {
       st, ILHAS_PADRAO, LOJA_PADRAO, estadoVazio, nivelRef, liberada, ilhaSugerida, decidirZarpar, proximaCompra,
-      extrairIlhas, extrairLoja, ciclo,
+      extrairIlhas, extrairLoja, ciclo, checarVoto, esperaVoto,
       cfg: () => cfg, ultimaMsg: () => ultimaMsg, desligouEco: () => { ecoPausado = true }
     }
   }

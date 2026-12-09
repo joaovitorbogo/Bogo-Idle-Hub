@@ -6,12 +6,14 @@
   import { abrirPopupExtensao, acaoPerfil, acoesExtensao, testarVoto, ultraPokeidle } from '../lib/api'
   import { t } from '../lib/i18n'
   import { JOGO_POKEIDLE } from '../../shared/modulos'
+  import { JOGO_ONEPIECE } from '../../shared/onepiece'
   import { corEstadoConta } from '../lib/visual'
 
   let { perfil }: { perfil: Profile } = $props()
   const est = $derived($estados[perfil.id] ?? 'desligada')
   const temCockpit = $derived(perfil.gameId === JOGO_POKEIDLE && perfil.modulos?.rotomSniper === true)
   const ehPokeidle = $derived(perfil.gameId === JOGO_POKEIDLE)
+  const ehOnePiece = $derived(perfil.gameId === JOGO_ONEPIECE)
 
   // Aviso curto na própria barra (resultado do teste de voto, erro do Modo ULTRA); some sozinho.
   let aviso = $state<{ texto: string; erro: boolean } | null>(null)
@@ -96,6 +98,8 @@
       disabled={mexendoUltra || est === 'desligada'}
       title={$t(ultra?.ligado ? 'barra.ultra_ligado' : 'barra.ultra_desligado')}>🔋 {$t('barra.ultra')}</button>
     <button onclick={testar} disabled={testandoVoto || est === 'desligada'} title={$t('status.testar_voto_dica')}>🧪 {$t('status.testar_voto')}</button>
+  {:else if ehOnePiece}
+    <button onclick={testar} disabled={testandoVoto || est === 'desligada'} title={$t('op.testar_voto_dica')}>🧪 {$t('status.testar_voto')}</button>
   {/if}
   <button onclick={() => agir('devtools')}>{$t('barra.devtools')}</button>
 </div>

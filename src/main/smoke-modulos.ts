@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { WebContents } from 'electron'
 import type { Game, Profile } from '../shared/types'
 import { JOGO_POKEIDLE } from '../shared/modulos'
-import { CHAVE_OP_AUTO, CHAVE_OP_LOJA, JOGO_ONEPIECE } from '../shared/onepiece'
+import { CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_VOTO, JOGO_ONEPIECE, statusVotoOpDe } from '../shared/onepiece'
 import type { ProfileStore } from './store/profile-store'
 import type { GameViewManager } from './views/game-view-manager'
 import type { ModulosHost } from './modulos/modulos-host'
@@ -47,8 +47,19 @@ export function prepararSmokeModulos(catalogo: Game[]): void {
 const PAGINA_VOTO = '<!doctype html><html><body><form class="form-voto"><input name="jogador" value="Ash Ketchum">' +
   '<input name="cf-turnstile-response" value="token"><button type="submit">Votar</button><p class="resultado-voto"></p></form>' +
   `<script>document.querySelector('form').addEventListener('submit',function(e){e.preventDefault();document.querySelector('.resultado-voto').textContent='Voto registrado!'})</script></body></html>`
-/** No smoke a janela de voto abre esta página local, nunca o idlehub.io. */
-export const urlVotoSmoke = (): string => 'data:text/html;charset=utf-8,' + encodeURIComponent(PAGINA_VOTO)
+/**
+ * Página que imita o TopIdle depois de abrir pelo link de voto: /api/me com usuário e, em seguida, o diálogo
+ * "Voto confirmado" com o comprovante (o topidle.js lê o resultado e fecha a janela).
+ */
+const PAGINA_TOPIDLE = '<!doctype html><html><body><dialog id="action-success-dialog"><h2 id="action-success-title"></h2>' +
+  '<strong id="vote-receipt-code"></strong></dialog><div id="toast"></div><script>' +
+  `window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({user:{nome:'smoke'}})}})};` +
+  `setTimeout(function(){document.getElementById('action-success-title').textContent='Voto confirmado';` +
+  `document.getElementById('vote-receipt-code').textContent='TI-SMOKE';document.getElementById('action-success-dialog').setAttribute('open','')},1500)` +
+  '</script></body></html>'
+/** No smoke a janela de voto abre estas páginas locais, nunca o idlehub.io nem o TopIdle. */
+export const urlVotoSmoke = (url: string): string =>
+  'data:text/html;charset=utf-8,' + encodeURIComponent(/^https:\/\/topidle\.com\//.test(url) ? PAGINA_TOPIDLE : PAGINA_VOTO)
 
 interface DepsSmokeModulos { store: ProfileStore; gvm: GameViewManager; modulos: ModulosHost; voto: ServicoVoto; storeModulos: StoreModulos; dirModulos: string }
 
@@ -234,6 +245,24 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   if ((await js<number>(wop, 'window.__eco')) !== 0) throw new Error('o Modo Economia foi ligado com a automação desligada')
   a.storeModulos.set(op.id, { [CHAVE_OP_AUTO]: { economia: true } })
   await esperar(() => js<boolean>(wop, 'window.__eco === 1'), 10_000, () => 'ligar a economia ao vivo não clicou no Modo Economia do jogo')
+
+  // 6d. Vote e Ganhe do One Piece: com o "Votar sozinho" ligado, OP_VOTO abre uma janela OCULTA por site (TopIdle com
+  // o topidle.js, IdleHub com o idlehub.js), as duas votam e fecham sozinhas e o resultado vai para hub_op_voto.
+  const opVoto = `window.__bogoChrome.runtime.sendMessage({ action: 'OP_VOTO', id: 'luffy', nick: 'Luffy', ` +
+    `topidle: { ligado: true, proximo: 0 }, idlehub: { ligado: true, proximo: 0, url: 'https://idlehub.io/jogo/one-idle-piece' } })`
+  await js(wop, opVoto)
+  if (a.voto.janelaAberta(op.id, 'topidle') || a.voto.janelaAberta(op.id, 'idlehub')) throw new Error('o voto do One Piece abriu com o "Votar sozinho" desligado')
+  a.storeModulos.set(op.id, { [CHAVE_OP_AUTO]: { economia: true, votar: true } })
+  await js(wop, opVoto)
+  if (!a.voto.janelaAberta(op.id, 'topidle') || !a.voto.janelaAberta(op.id, 'idlehub')) throw new Error('o voto do One Piece não abriu as duas janelas ocultas')
+  await esperar(() => !a.voto.janelaAberta(op.id, 'topidle') && !a.voto.janelaAberta(op.id, 'idlehub'), 20_000,
+    () => `o voto do One Piece não concluiu: ${JSON.stringify(a.storeModulos.get(op.id, CHAVE_OP_VOTO))}`)
+  const vop2 = statusVotoOpDe(a.storeModulos.get(op.id, CHAVE_OP_VOTO)[CHAVE_OP_VOTO])
+  if (vop2.topidle?.ultimo?.ok !== true || vop2.topidle.ultimo.texto !== 'Voto confirmado (TI-SMOKE)' ||
+    vop2.idlehub?.ultimo?.ok !== true || vop2.idlehub.ultimo.texto !== 'Voto registrado!') {
+    throw new Error(`o voto do One Piece gravou ${JSON.stringify(vop2)}`)
+  }
+  if (a.voto.mostradas !== 0) throw new Error('a janela de voto do One Piece apareceu no smoke')
   a.store.removerPerfil(op.id)
 
   // 7. Remover o perfil: view fechada, storage apagado, PC liberado.
@@ -244,5 +273,5 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
 
   return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
     'Comparador PvE acima do Auto Hunt sem oscilar, com o poder do original e a lista da conta ordenada, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
-    'ao vivo ao desligar, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo), powerSaveBlocker e limpeza'
+    'ao vivo ao desligar, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo, voto oculto no TopIdle e no IdleHub), powerSaveBlocker e limpeza'
 }

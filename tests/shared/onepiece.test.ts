@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { estadoOpDe, lojaOpDe, normalizarOpAuto, URL_ONEPIECE } from '../../src/shared/onepiece'
+import { estadoOpDe, lojaOpDe, normalizarOpAuto, statusVotoOpDe, URL_ONEPIECE } from '../../src/shared/onepiece'
 
 describe('normalizarOpAuto', () => {
   it('sem nada: tudo desligado, base no menor nível, sem margem nem reserva', () => {
-    expect(normalizarOpAuto(undefined)).toEqual({ comprar: false, zarpar: false, economia: false, base: 'menor', margem: 0, reserva: 0, regras: {} })
+    expect(normalizarOpAuto(undefined)).toEqual({ comprar: false, zarpar: false, economia: false, votar: false, base: 'menor', margem: 0, reserva: 0, regras: {} })
   })
   it('valida booleanos, base, números inteiros >= 0 e alvo nunca menor que o mínimo', () => {
-    const c = normalizarOpAuto({ comprar: 1, zarpar: true, economia: 'sim', base: 'maior', margem: 2.6, reserva: -5,
+    const c = normalizarOpAuto({ comprar: 1, zarpar: true, economia: 'sim', votar: 1, base: 'maior', margem: 2.6, reserva: -5,
       regras: { Onigiri: { min: 20, alvo: 10 }, Carne: { min: '5', alvo: 50 }, lixo: 3 } })
-    expect(c).toEqual({ comprar: true, zarpar: true, economia: true, base: 'maior', margem: 3, reserva: 0,
+    expect(c).toEqual({ comprar: true, zarpar: true, economia: true, votar: true, base: 'maior', margem: 3, reserva: 0,
       regras: { Onigiri: { min: 20, alvo: 20 }, Carne: { min: 5, alvo: 50 } } })
   })
   it('margem fica entre -10 e 10 e base desconhecida volta para "menor"', () => {
@@ -36,5 +36,14 @@ describe('URL_ONEPIECE', () => {
     expect(URL_ONEPIECE.test('https://oneidlepiece.com/jogar')).toBe(true)
     expect(URL_ONEPIECE.test('http://oneidlepiece.com/jogar')).toBe(false)
     expect(URL_ONEPIECE.test('https://oneidlepiece.com.evil.io/')).toBe(false)
+  })
+})
+
+describe('statusVotoOpDe (último voto e próximo horário por site, gravados pelo Hub)', () => {
+  it('lê os dois sites; o que não for válido cai fora', () => {
+    expect(statusVotoOpDe({ topidle: { proxima: 50, ultimo: { quando: 10, ok: true, texto: 'Voto confirmado' } }, idlehub: { proxima: 'x' }, lixo: 1 }))
+      .toEqual({ topidle: { proxima: 50, ultimo: { quando: 10, ok: true, texto: 'Voto confirmado' } }, idlehub: { proxima: 0 } })
+    expect(statusVotoOpDe({ topidle: { proxima: 1, ultimo: { quando: 'a' } } })).toEqual({ topidle: { proxima: 1 } })
+    expect(statusVotoOpDe(null)).toEqual({})
   })
 })

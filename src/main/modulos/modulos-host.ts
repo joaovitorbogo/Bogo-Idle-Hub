@@ -129,7 +129,7 @@ export class ModulosHost {
   /** Entrega a mensagem no chrome.runtime.onMessage da view do perfil e devolve o sendResponse (undefined sem resposta). */
   enviarParaView(perfilId: string, msg: unknown): Promise<unknown> {
     const p = this.paginas.get(perfilId)
-    if (!p || p.wc.isDestroyed() || !algumLigado(p.flags)) return Promise.resolve(undefined)
+    if (!p || p.wc.isDestroyed() || !temModulos(p)) return Promise.resolve(undefined)
     const id = ++this.seq
     return new Promise((ok) => {
       const timer = setTimeout(() => { this.pendentes.delete(id); ok(undefined) }, ESPERA_RESPOSTA_MS)

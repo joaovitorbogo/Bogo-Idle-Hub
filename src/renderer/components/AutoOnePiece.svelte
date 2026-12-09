@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Automação do One Piece Idle (modulos/onepiece/auto.js): Modo Economia, zarpar para a ilha do nível e repor a
-  // loja. Grava a config inteira em `hub_op_auto` (só o editor escreve nela); a página publica loja e estado.
+  // Automação do One Piece Idle (modulos/onepiece/auto.js): Modo Economia, zarpar para a ilha do nível, Vote e Ganhe
+  // e repor a loja. Grava a config inteira em `hub_op_auto` (só o editor escreve nela); a página publica loja e estado.
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
   import { CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, LOJA_OP_PADRAO, estadoOpDe, lojaOpDe, normalizarOpAuto, type EstadoOp, type ItemLojaOp, type OpAutoCfg } from '../../shared/onepiece'
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
+  import VotoOnePiece from './VotoOnePiece.svelte'
 
   // `onrascunho`: perfil ainda não salvo (o main recusa storage de perfil inexistente); o editor grava ao salvar.
   let { perfilId, onrascunho }: { perfilId: string; onrascunho?: (cfg: OpAutoCfg) => void } = $props()
@@ -84,6 +85,12 @@
           <input type="number" min="-10" max="10" value={cfg.margem} onchange={(e) => salvar({ margem: Number(e.currentTarget.value) })} /></label>
         <span class="mudo">{$t('op.margem_dica')}</span>
       </div>
+    {/if}
+
+    <label class="check"><input type="checkbox" role="switch" checked={cfg.votar} onchange={(e) => salvar({ votar: e.currentTarget.checked })} />
+      <span><strong>{$t('op.votar')}</strong><span class="mudo">{$t('op.votar_dica')}</span></span></label>
+    {#if cfg.votar && !onrascunho}
+      <div class="sub"><VotoOnePiece {perfilId} /></div>
     {/if}
 
     <label class="check"><input type="checkbox" role="switch" checked={cfg.comprar} onchange={(e) => salvar({ comprar: e.currentTarget.checked })} />

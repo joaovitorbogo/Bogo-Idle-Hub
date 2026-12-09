@@ -10,6 +10,15 @@ export const CHAVE_OP_AUTO = 'hub_op_auto'
 export const CHAVE_OP_LOJA = 'hub_op_loja'
 /** `EstadoOp` publicado pela página (berries, itens, nível, ilha, última ação), com freio de alguns segundos. */
 export const CHAVE_OP_ESTADO = 'hub_op_estado'
+/** `StatusVotoOp` gravado pelo Hub (ServicoVoto): último voto e próxima tentativa em cada site. */
+export const CHAVE_OP_VOTO = 'hub_op_voto'
+
+/** Os sites do "Vote e Ganhe" do One Piece Idle. */
+export type SiteVotoOp = 'topidle' | 'idlehub'
+export const SITES_VOTO_OP: readonly SiteVotoOp[] = ['topidle', 'idlehub']
+export interface UltimoVotoOp { quando: number; ok: boolean; texto: string }
+export interface StatusSiteVotoOp { proxima: number; ultimo?: UltimoVotoOp }
+export type StatusVotoOp = Partial<Record<SiteVotoOp, StatusSiteVotoOp>>
 
 export interface OpAutoCfg {
   /** Repor os itens da loja (regras "abaixo de X, comprar até Y"). */
@@ -18,6 +27,8 @@ export interface OpAutoCfg {
   zarpar: boolean
   /** Ligar o Modo Economia do jogo sempre que ele puder ligar (durante a caçada). */
   economia: boolean
+  /** Vote e Ganhe: votar sozinho no TopIdle e no IdleHub quando o servidor do jogo libera o voto. */
+  votar: boolean
   /** Nível de referência: o menor da tripulação (todos podem lutar) ou o maior. */
   base: 'menor' | 'maior'
   /** Somada ao nível de referência ao escolher a ilha (o jogo sugere +2 para a party). */
@@ -77,11 +88,27 @@ export function normalizarOpAuto(v: unknown): OpAutoCfg {
     comprar: !!o.comprar,
     zarpar: !!o.zarpar,
     economia: !!o.economia,
+    votar: !!o.votar,
     base: o.base === 'maior' ? 'maior' : 'menor',
     margem: Number.isFinite(margem) ? Math.max(-10, Math.min(10, margem)) : 0,
     reserva: inteiro(o.reserva),
     regras
   }
+}
+
+export function statusVotoOpDe(v: unknown): StatusVotoOp {
+  const o = objeto(v)
+  const out: StatusVotoOp = {}
+  for (const site of SITES_VOTO_OP) {
+    if (!o[site] || typeof o[site] !== 'object') continue
+    const s = objeto(o[site])
+    const st: StatusSiteVotoOp = { proxima: numero(s.proxima) ?? 0 }
+    const u = objeto(s.ultimo)
+    const quando = numero(u.quando)
+    if (quando !== undefined && typeof u.ok === 'boolean') st.ultimo = { quando, ok: u.ok, texto: typeof u.texto === 'string' ? u.texto.slice(0, 300) : '' }
+    out[site] = st
+  }
+  return out
 }
 
 export function lojaOpDe(v: unknown): ItemLojaOp[] {

@@ -23,11 +23,19 @@ export class MaquinaVoto {
    * `url` é o link oficial que o próprio jogo dá no "Votar" (com o identificador certo do voto), quando veio.
    */
   disponivel(perfilId: string, nick: string, ligado: boolean, url?: unknown): { abrir: string } | null {
-    const e = this.ref(perfilId)
-    if (!ligado || e.aberto || this.agora() < e.proxima) return null
+    return this.reservar(perfilId, ligado) ? { abrir: urlDeVoto(nick, url) } : null
+  }
+
+  /**
+   * O mesmo do `disponivel` para quem já tem o endereço (voto do One Piece, uma chave por site): só reserva se
+   * ligado, no horário e sem janela; marca aberto e a próxima tentativa em 30 min.
+   */
+  reservar(chave: string, ligado: boolean): boolean {
+    const e = this.ref(chave)
+    if (!ligado || e.aberto || this.agora() < e.proxima) return false
     e.aberto = true
     e.proxima = this.agora() + VOTO_TENTATIVA_MS
-    return { abrir: urlDeVoto(nick, url) }
+    return true
   }
 
   /** "Testar voto agora": abre já, sem olhar se está ligado nem o horário (o resultado grava como um voto). */

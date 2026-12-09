@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fpsMaximoValido } from '../shared/fps'
 import { recargaValida } from '../shared/recarga'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { CANAL_PLATAFORMAS, CANAL_REPORT, CANAL_SESSAO, IPC, type DadosSessaoView, type ConfigSessaoView, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico, type PedidoRelatorio, type EstadoRelatorio } from '../shared/ipc'
+import { CANAL_PLATAFORMAS, CANAL_REPORT, CANAL_SESSAO, IPC, type DadosSessaoView, type ConfigSessaoView, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico, type PedidoRelatorio, type EstadoRelatorio, type SiteLogin } from '../shared/ipc'
 import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
 import type { ExtensionHost } from './extensions/extension-host'
 import type { StoreModulos } from './modulos/store-modulos'
@@ -68,11 +68,11 @@ export interface DepsHandlers {
   modulos?: StoreModulos
   /** Abre (ou foca) o Cockpit do Rotom Sniper da conta. */
   cockpit?: (perfilId: string, aba: 'sniper' | 'market') => void
-  /** Abre idlehub.io numa janela visível na partition do perfil (login para o voto automático). */
-  entrarIdlehub?: (perfilId: string) => void
+  /** Abre o idlehub.io (ou o TopIdle) numa janela visível na partition do perfil (login para o voto automático). */
+  entrarIdlehub?: (perfilId: string, site: SiteLogin) => void
   /** "Outros": guarda o jogo do link no store, no catálogo e no GameViewManager. */
   registrarJogo?: (g: Game) => void
-  idlehubLogado?: (perfilId: string) => Promise<boolean>
+  idlehubLogado?: (perfilId: string, site: SiteLogin) => Promise<boolean>
   /** "Testar voto agora": abre a página de voto à vista, fora do horário, com o nick/link lidos do jogo. */
   testarVoto?: (perfilId: string) => Promise<{ nick: string }>
   /** Relatório flutuante: o webContents dele (só lê) e as ações dele/do botão do painel. */
@@ -394,10 +394,16 @@ export function registrarHandlers(d: DepsHandlers): void {
     d.modulos!.set(id, itens)
   })
 
-  handle(IPC.idlehubLogado, ({ perfilId }: { perfilId: string }) => d.idlehubLogado?.(perfilDosModulos(perfilId)) ?? false)
-  handle(IPC.entrarIdlehub, ({ perfilId }: { perfilId: string }) => {
+  // site: só os dois conhecidos; sem ele, o idlehub.io (o painel do PokeIdle não manda).
+  const siteLogin = (site: unknown): SiteLogin => {
+    if (site === undefined || site === 'idlehub') return 'idlehub'
+    if (site === 'topidle') return 'topidle'
+    throw new Error('Site de voto desconhecido')
+  }
+  handle(IPC.idlehubLogado, ({ perfilId, site }: { perfilId: string; site?: unknown }) => d.idlehubLogado?.(perfilDosModulos(perfilId), siteLogin(site)) ?? false)
+  handle(IPC.entrarIdlehub, ({ perfilId, site }: { perfilId: string; site?: unknown }) => {
     if (!d.entrarIdlehub) throw new Error('Voto no IdleHub indisponível')
-    d.entrarIdlehub(perfilDosModulos(perfilId))
+    d.entrarIdlehub(perfilDosModulos(perfilId), siteLogin(site))
   })
   handle(IPC.testarVoto, ({ perfilId }: { perfilId: string }) => {
     if (!d.testarVoto) throw new Error('Voto no IdleHub indisponível')

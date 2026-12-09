@@ -1,5 +1,5 @@
 import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA } from '../shared/auto-hunt'
-import { CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA } from '../shared/onepiece'
+import { CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, CHAVE_OP_VOTO } from '../shared/onepiece'
 import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, powerSaveBlocker, session } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -227,7 +227,7 @@ function iniciar(): App {
   // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
   const storeModulos = new StoreModulos(dirModulos())
   // O editor do Hub acompanha o Auto Hunt (config e loja) e a automação do One Piece (loja e estado) que o jogo grava.
-  const chavesDoEditor = new Set([CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_ESTADO])
+  const chavesDoEditor = new Set([CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_ESTADO, CHAVE_OP_VOTO])
   storeModulos.on('mudou', (perfilId: string, changes: Record<string, unknown>) => {
     const c = Object.fromEntries(Object.entries(changes).filter(([k]) => chavesDoEditor.has(k)))
     if (Object.keys(c).length) enviar(IPC.modulosMudou, { perfilId, changes: c })
@@ -243,7 +243,8 @@ function iniciar(): App {
     raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/idlehub.cjs'),
     suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
     urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined,
-    // "Testar voto agora": o voto/jogo.js da conta responde com o nick e o link oficiais do voto.
+    // "Testar voto agora": a página da conta responde (PokeIdle: voto/jogo.js com o nick e o link oficiais; One Piece:
+    // onepiece/auto.js com o id, o nick e a situação do TopIdle e do IdleHub).
     infoDoJogo: (perfilId) => modulos.enviarParaView(perfilId, { action: 'VOTO_INFO' }),
     // Voto deu certo: marca a tarefa automática "Votar no idlehub.io" nos objetivos do jogo da conta.
     votou: (perfilId) => {
@@ -534,7 +535,7 @@ function iniciar(): App {
     testarNotificacao,
     avisar,
     modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
-    entrarIdlehub: (id) => voto.entrar(id), idlehubLogado: (id) => voto.logado(id), testarVoto: (id) => voto.testar(id) })
+    entrarIdlehub: (id, site) => voto.entrar(id, site), idlehubLogado: (id, site) => voto.logado(id, site), testarVoto: (id) => voto.testar(id) })
 
   log.on('evento', (e) => {
     enviar(IPC.evento, e)

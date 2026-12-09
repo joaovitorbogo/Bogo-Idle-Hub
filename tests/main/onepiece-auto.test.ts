@@ -15,8 +15,11 @@ function lista(inicial: string[] = []) {
 }
 
 /** Carrega o auto.js num contexto isolado: WebSocket, document, chrome.storage e relógio falsos. */
-function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number } = {}) {
+function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number; token?: string; api?: Record<string, unknown> } = {}) {
   const storage: Record<string, unknown> = opts.cfg ? { hub_op_auto: opts.cfg } : {}
+  const mensagens: Record<string, unknown>[] = []
+  const ouvintesMsg: ((m: unknown, s: unknown, r: (x: unknown) => void) => unknown)[] = []
+  const pedidos: { url: string; auth?: string }[] = []
   const sets: Record<string, unknown>[] = []
   const ouvintes: Ouvinte[] = []
   const timeouts: { fn: () => void; ms: number }[] = []
@@ -54,13 +57,26 @@ function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number } 
         set: (o: Record<string, unknown>) => { sets.push(structuredClone(o)); Object.assign(storage, o); return Promise.resolve() }
       },
       onChanged: { addListener: (cb: Ouvinte) => { ouvintes.push(cb) } }
+    },
+    runtime: {
+      sendMessage: (m: Record<string, unknown>) => { mensagens.push(structuredClone(m)); return Promise.resolve() },
+      onMessage: { addListener: (cb: (m: unknown, s: unknown, r: (x: unknown) => void) => unknown) => { ouvintesMsg.push(cb) } }
     }
   }
+  // A API do jogo (api.oneidlepiece.com): responde pela rota; sem `api` no teste, não há rede.
+  const fetch = (url: string, init?: { headers?: Record<string, string> }) => {
+    pedidos.push({ url, auth: init?.headers?.Authorization })
+    const rota = String(url).replace('https://api.oneidlepiece.com', '')
+    if (!opts.api || !(rota in opts.api)) return Promise.reject(new Error('sem rede no teste'))
+    const corpo = opts.api[rota]
+    return Promise.resolve({ ok: corpo !== null, json: () => Promise.resolve(corpo) })
+  }
+  const localStorage = { getItem: (k: string) => (k === 'gli-sessao' ? opts.token ?? null : null) }
   const ctx: Record<string, unknown> = {
-    WebSocket: WsFalso, document, chrome,
+    WebSocket: WsFalso, document, chrome, localStorage,
     idleHub: { report: (r: { tipo: string; texto: string }) => reports.push(r) },
     setTimeout: (fn: () => void, ms: number) => { timeouts.push({ fn, ms }); return timeouts.length }, clearTimeout: () => {},
-    fetch: () => Promise.reject(new Error('sem rede no teste')),
+    fetch,
     console, JSON, Math, Number, String, Object, Array, Map, Set, Promise, RegExp, Date: { now: opts.agora ?? (() => 0) }
   }
   ctx.globalThis = ctx
@@ -69,7 +85,7 @@ function carregar(opts: { cfg?: Record<string, unknown>; agora?: () => number } 
   vm.runInContext(CODIGO, ctx)
   const op = (ctx as { __bogoOP: any }).__bogoOP
   const ws = new (ctx.WebSocket as typeof WsFalso)('wss://api.oneidlepiece.com/ws?x=1')
-  return { op, interno: op._interno, ws, enviados, sets, storage, ouvintes, timeouts, body, el, reports, ctx }
+  return { op, interno: op._interno, ws, enviados, sets, storage, ouvintes, timeouts, body, el, reports, ctx, mensagens, ouvintesMsg, pedidos }
 }
 const tick = () => new Promise((r) => setImmediate(r))
 
@@ -287,5 +303,58 @@ describe('onepiece/auto.js: ciclo com o jogo', () => {
     await tick()
     expect((storage.hub_op_loja as unknown[]).length).toBeGreaterThan(5)
     expect(storage.hub_op_estado).toMatchObject({ berries: 5000, nivel: 19, itens: { Onigiri: 3, 'Frasco de Sombra': 100 }, sugerida: 'Orange Town' })
+  })
+})
+
+const API = {
+  '/api/eu': { usuario: 'Luffy', nick: 'Chapéu de Palha' },
+  '/api/topidle': { ligado: true, proximo: 0, url: 'https://topidle.com/jogo/one-idle-piece-5c4f74?votar=1', votos: 3, ranking: { posicao: 2 } },
+  '/api/idlehub': { ligado: true, proximo: 500, url: 'https://idlehub.io/jogo/one-idle-piece' }
+}
+
+describe('onepiece/auto.js: Vote e Ganhe (TopIdle e IdleHub)', () => {
+  it('com "Votar sozinho" ligado, lê a situação na API do jogo (com o token dele) e avisa o Hub', async () => {
+    const { interno, mensagens, pedidos } = carregar({ cfg: { votar: true }, token: 'tok', api: API })
+    await tick()
+    await interno.checarVoto()
+    expect(mensagens).toEqual([{ action: 'OP_VOTO', id: 'luffy', nick: 'Chapéu de Palha',
+      topidle: { ligado: true, proximo: 0, url: 'https://topidle.com/jogo/one-idle-piece-5c4f74?votar=1' },
+      idlehub: { ligado: true, proximo: 500, url: 'https://idlehub.io/jogo/one-idle-piece' } }])
+    expect(pedidos.every((p) => p.auth === 'Bearer tok')).toBe(true)
+    // a conta (id e nick) é lida uma vez só
+    await interno.checarVoto()
+    expect(pedidos.filter((p) => p.url.endsWith('/api/eu'))).toHaveLength(1)
+  })
+  it('desligado ou sem sessão no jogo: não pede nada à API', async () => {
+    const off = carregar({ cfg: { votar: false }, token: 'tok', api: API })
+    await tick()
+    await off.interno.checarVoto()
+    expect(off.pedidos).toHaveLength(0)
+    const semToken = carregar({ cfg: { votar: true }, api: API })
+    await tick()
+    await semToken.interno.checarVoto()
+    expect(semToken.mensagens).toHaveLength(0)
+  })
+  it('site que a API não responde fica de fora (o Hub só vota no que veio)', async () => {
+    const { interno, mensagens } = carregar({ cfg: { votar: true }, token: 'tok', api: { '/api/eu': API['/api/eu'], '/api/topidle': API['/api/topidle'], '/api/idlehub': null } })
+    await tick()
+    await interno.checarVoto()
+    expect(mensagens[0]).not.toHaveProperty('idlehub')
+  })
+  it('responde ao "Testar voto agora" (VOTO_INFO) mesmo com o votar desligado', async () => {
+    const { ouvintesMsg } = carregar({ token: 'tok', api: API })
+    let resposta: unknown
+    const assincrono = ouvintesMsg.map((f) => f({ action: 'VOTO_INFO' }, {}, (r) => { resposta = r })).some((x) => x === true)
+    expect(assincrono).toBe(true)
+    await tick(); await tick(); await tick()
+    expect(resposta).toMatchObject({ id: 'luffy', nick: 'Chapéu de Palha', topidle: { ligado: true } })
+  })
+  it('próxima consulta: até 10 min, ou logo depois de um site liberar (nunca antes de 1 min)', () => {
+    const { interno } = carregar()
+    const MIN = 60_000
+    expect(interno.esperaVoto(null, 0)).toBe(10 * MIN)
+    expect(interno.esperaVoto({ topidle: { ligado: true, proximo: 3 * MIN } }, 0)).toBe(3 * MIN + 15_000)
+    expect(interno.esperaVoto({ topidle: { ligado: true, proximo: 10 } }, 0)).toBe(MIN)
+    expect(interno.esperaVoto({ topidle: { ligado: false, proximo: 3 * MIN }, idlehub: { ligado: true, proximo: 60 * MIN } }, 0)).toBe(10 * MIN)
   })
 })

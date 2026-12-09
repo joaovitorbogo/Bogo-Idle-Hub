@@ -1,5 +1,5 @@
 // Funções tipadas finas sobre window.hub.
-import { IPC, type EstadoRelatorio, type PedidoRelatorio, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
+import { IPC, type EstadoRelatorio, type PedidoRelatorio, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste, type SiteLogin } from '../../shared/ipc'
 import type { DadosPlataformas } from '../../shared/buffs'
 import type { EstadoUltra } from '../../shared/ultra-pokeidle'
 import type { AcaoAtualizacao, EstadoAtualizacao } from '../../shared/atualizacao'
@@ -54,6 +54,6 @@ export const lerModulos = (perfilId: string, chaves: null | string | string[] | 
 export const gravarModulos = (perfilId: string, itens: Record<string, unknown>): Promise<void> => hub().invoke(IPC.modulosSet, { perfilId, itens })
 export const atualizacaoAcao = (acao: AcaoAtualizacao): Promise<EstadoAtualizacao> => hub().invoke(IPC.atualizacao, { acao })
 export const adicionarJogo = (url: string): Promise<Game> => hub().invoke(IPC.adicionarJogo, { url })
-export const idlehubLogado = (perfilId: string): Promise<boolean> => hub().invoke(IPC.idlehubLogado, { perfilId })
-export const entrarIdlehub = (perfilId: string): Promise<void> => hub().invoke(IPC.entrarIdlehub, { perfilId })
+export const idlehubLogado = (perfilId: string, site: SiteLogin = 'idlehub'): Promise<boolean> => hub().invoke(IPC.idlehubLogado, { perfilId, site })
+export const entrarIdlehub = (perfilId: string, site: SiteLogin = 'idlehub'): Promise<void> => hub().invoke(IPC.entrarIdlehub, { perfilId, site })
 export const testarVoto = (perfilId: string): Promise<{ nick: string }> => hub().invoke(IPC.testarVoto, { perfilId })

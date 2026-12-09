@@ -110,3 +110,23 @@ describe('sessaoIdlehub (login no idlehub.io desta conta)', () => {
     expect(sessaoIdlehub([{ name: '__Host-idlehub-login', expirationDate: agora / 1000 + 600 }], agora)).toBe(false)
   })
 })
+
+describe('MaquinaVoto.reservar (voto do One Piece: o endereço vem de fora)', () => {
+  it('reserva só ligado, no horário e sem janela; marca aberto e a próxima tentativa em 30 min', () => {
+    const { m, avancar, agora } = criar()
+    expect(m.reservar('k', false)).toBe(false)
+    expect(m.reservar('k', true)).toBe(true)
+    expect(m.estado('k')).toEqual({ proxima: agora() + 30 * MIN, aberto: true })
+    expect(m.reservar('k', true)).toBe(false) // janela aberta
+    m.janelaFechada('k')
+    expect(m.reservar('k', true)).toBe(false) // antes dos 30 min
+    avancar(30 * MIN)
+    expect(m.reservar('k', true)).toBe(true)
+  })
+  it('chaves diferentes não se misturam', () => {
+    const { m } = criar()
+    expect(m.reservar('p1:op:topidle', true)).toBe(true)
+    expect(m.reservar('p1:op:idlehub', true)).toBe(true)
+    expect(m.estado('p1').aberto).toBe(false)
+  })
+})

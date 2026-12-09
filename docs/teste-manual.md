@@ -44,6 +44,17 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Voto que precisa de você (login, captcha): a janela aparece e o evento "precisa de você" é registrado e notificado.
 - [ ] Passe de Batalha: o resgate automático acontece quando o prêmio aparece.
 
+## One Piece Idle
+
+- [ ] Vote e Ganhe: na conta One Piece, ligar "Votar sozinho no TopIdle e no IdleHub"; entrar no TopIdle e no
+  idlehub.io pelos botões da seção (a janela fecha sozinha depois do login) e ver "Conectado no …".
+- [ ] "🧪 Testar voto agora" na barra da conta abre à vista o voto dos sites que o servidor do jogo ligou; o resultado
+  aparece em "último" de cada site e o diamante cai no jogo.
+- [ ] Com o voto liberado no jogo (selo no botão "Votar"), o Hub vota sozinho em até 10 min, sem janela à vista; o
+  "próximo" passa a mostrar o horário seguinte.
+- [ ] Verificação que não passa sozinha (Turnstile, hCaptcha, pergunta anti-robô) ou a defesa contra várias contas na
+  mesma rede: a janela aparece e o evento "Voto no TopIdle precisa de você" é registrado; nada é resolvido sozinho.
+
 ## Bandeja, autostart e notificações
 
 - [ ] Menu da bandeja: abrir, pausar/retomar farm e sair funcionam.
