@@ -22,3 +22,64 @@ nos arquivos injetados). Os scripts que na extensão rodavam no mundo isolado (`
 alteração: só usam DOM, `chrome.storage` e `chrome.runtime`, e o embrulho impede que as declarações de topo
 (`const`, `function`) colidam com as do jogo. `items_db.js` continua funcionando embrulhado porque exporta
 tudo o que o `injected.js` usa em `window.*`.
+
+## Patch 4: Auto Hunt configurado no Hub (`auto-capture/src/auto.js`)
+
+Pedido do teste manual (Task 24). Mudanças mínimas, todas marcadas com `PATCH Hub` ou ligadas a ele:
+
+- A config passa a viver na chave `hub_auto_hunt` do `chrome.storage.local` (shim do Hub), com o campo novo
+  `soOutland` (padrão `false`). A leitura inicial segue síncrona pelo `localStorage`; logo depois o storage é
+  lido e vence (sem a chave, migra o `localStorage`). `gravarCfg` grava nos dois; `storage.onChanged` atualiza o
+  `cfg` ao vivo, redesenha o bloco do painel e reavalia, sem regravar o eco. Sem `chrome.storage` (extensão
+  antiga), o comportamento é o de antes.
+- `escolherTopo(linhas, soOutland)`: com `soOutland`, a primeira hunt de Outland não inviável; sem nenhuma, não
+  troca. O Modo Pokédex não muda. Checkbox "Só Outland" no bloco do painel do jogo.
+- `publicarLoja`: grava `hub_auto_loja` (`[{chave, nome, preco, grupo}]`, sem ícone), só se mudou, para o editor do Hub.
+  Desde o teste manual 2, o `welcome` já publica a loja (com o jogo carregado), sem esperar "Repor o estoque"
+  ligado nem o ciclo de 30 s do `avaliar`: o editor do Hub mostra os itens logo que a conta conecta.
+  Cada item publicado leva `icone` como URL absoluta do jogo (`location.origin` + caminho), porque o editor
+  não roda no pokeidle.io.
+- `publicarEstoque`: grava `hub_auto_estoque` (`{ chave: quantidade }` dos itens da loja) a cada `estado`,
+  só se mudou e no máximo a cada 5 s (a última mudança sai no fim da espera), porque o storage vai para o
+  disco a cada gravação e as bolas mudam várias vezes por minuto caçando.
+
+Revisão: a sincronização é por campo. A página guarda o que o storage conhece (`base`) e grava só a diferença
+(`alterados`); o `StoreModulos.set` funde `hub_auto_hunt` por campo e, em `regras`, por item, validando números
+(>= 0, `alvo >= min`); o Hub também manda só os campos alterados. Na inicialização, antes de o `get` voltar,
+`gravarCfg` não escreve no storage; depois, storage + alterações locais (as locais vencem nos campos alterados)
+e o que o storage não tem é migrado do cache. O valor que chega pelo `onChanged` é normalizado, e um eco igual
+ao `cfg` atual não redesenha nem reavalia.
+
+## Patch 6: Auto Hunt no lugar mesmo com o "Apontar" (`auto-capture/src/ui.js`)
+
+`ancora()`: o pokémon apontado à mão só vira o modo flutuante (`pih-fixo`) quando fica FORA do painel "Em campo"
+ou quando o layout padrão (`#p-ativo` + `#ativo-card`) não existe. Apontado dentro do "Em campo" (por exemplo o
+próprio `#ativo-card`), o botão fica na barra, no fluxo, entre o título e o card; flutuando ele cobria o título
+"Em campo" (e o Comparador PvE, que fica logo acima do Auto Hunt, ia junto). Marcado com `PATCH Hub`.
+
+## Patch 5: o voto usa o nick da conta do jogo (`voto/idlehub.js`)
+
+O Hub abre a página de voto com `?jogador=<nick>` (o `#tr-nick` lido no jogo pela `voto/jogo.js`). Se o
+formulário vier com outro nick (o site lembra o do último voto daquela conta do idlehub.io), o `idlehub.js`
+troca pelo da URL antes de enviar, marcado com `PATCH Hub`. Sem o parâmetro, nada muda.
+
+## Arquivos do Hub (não vêm da extensão): `comparador/`
+
+O **Comparador PvE** é do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por causa dele. Ao trazer
+uma versão nova da extensão, mantenha a pasta `comparador/` como está.
+
+- `comparador/motor.js` — porte fiel do motor do "Comparador de melhoria PvE" (`comparador.html`: `PokeIdlePvePower`,
+  `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. Do Hub, sem par no
+  original: `ordenarConta` (a lista "Da conta" por poder estimado — todos no nível da comparação ou, em branco, no
+  maior nível da conta —, nível, nota, IV total ou nome). As espécies vêm do
+  catálogo que `PIH.carregarJogo()` (game.js) monta ao vivo, convertidas por `especieDoJogo`; os 630 KB do
+  `window.PI_ESPECIES` do HTML não vêm para o Hub. Duas diferenças, as duas regras do próprio jogo: TM elemental física
+  (`tmFisico`, só o pokémon do jogo informa) e, na página, lendário/mítico pelo `ehLendarioOuMitico` do
+  `shared/mistico.mjs` (a lista do original fica de reserva). O teste `tests/main/comparador-motor.test.ts` roda o
+  motor original (`tests/fixtures/comparador-original/`) e este com os mesmos dados e confere o mesmo poder.
+- `comparador/comparador.js` — o botão "Comparador PvE" logo acima do Auto Hunt no "Em campo" (`#p-ativo`) e o painel.
+  Regra de posição "estar antes de" (do Auto Hunt; sem ele, do card), a mesma forma da do ui.js, para os
+  reposicionamentos (ui.js, content.js e este) não brigarem; a classe não é `pih-barra` (o content.js procura o Auto
+  Hunt por ela). Sprites pelo `sprites.mjs` do jogo (a página tem CSP `img-src 'self' data:`, o PokeAPI não carrega).
+- `comparador/comparador.css` — só o que é do comparador; a moldura do painel é a do `auto-capture/src/ui.css`, que
+  passa a ser injetado também com o módulo `comparador` ligado.

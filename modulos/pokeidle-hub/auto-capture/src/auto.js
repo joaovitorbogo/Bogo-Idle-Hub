@@ -42,7 +42,7 @@
 
   // modo: 'melhor' | 'pokedex'. pokedexAntes: o arremesso e o pokémon em campo de antes do Modo
   // Pokédex mexer neles, para devolver quando ele sair (D-09); fica salvo para sobreviver a um F5.
-  const PADRAO = { trocarHunt: false, reporEstoque: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
+  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
   const lerJson = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
   const salvo = lerJson(CHAVE_CFG, {});
   const cfg = { ...PADRAO, ...salvo, regras: { ...salvo.regras } };
@@ -52,7 +52,94 @@
     if (salvo.reporEstoque === undefined) cfg.reporEstoque = !!salvo.ligado;
     delete cfg.ligado;
   }
-  const gravarCfg = () => { try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ } };
+  // PATCH Hub: a fonte de verdade é `hub_auto_hunt` no storage do perfil (editado no Hub); o localStorage é cache.
+  // Tudo por campo: a página e o Hub gravam só o que mudaram (o main funde; `regras` item a item), e a fusão
+  // aqui nunca apaga o que só existe de um dos lados.
+  const CHAVE_HUB = 'hub_auto_hunt';
+  const CHAVE_HUB_LOJA = 'hub_auto_loja';
+  // PATCH Hub: quanto há de cada item da loja, para o editor do Hub. Grava em disco a cada set: só se mudou,
+  // no máximo a cada ESTOQUE_A_CADA_MS (caçando, as bolas mudam várias vezes por minuto).
+  const CHAVE_HUB_ESTOQUE = 'hub_auto_estoque';
+  const ESTOQUE_A_CADA_MS = 5000;
+  const armazem = typeof chrome !== 'undefined' && chrome?.storage?.local ? chrome : null;
+  const CAMPOS = Object.keys(PADRAO);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const inteiro = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; };
+  /** Só os campos presentes em `v`, cada um validado (números >= 0, alvo >= min). */
+  function sanitizar(v) {
+    const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const out = {};
+    for (const k of ['trocarHunt', 'soOutland', 'reporEstoque']) if (k in o) out[k] = !!o[k];
+    if ('modo' in o) out.modo = o.modo === 'pokedex' ? 'pokedex' : 'melhor';
+    if ('reservaOuro' in o) out.reservaOuro = inteiro(o.reservaOuro);
+    if ('pokedexAntes' in o) out.pokedexAntes = o.pokedexAntes ?? null;
+    if ('regras' in o) {
+      out.regras = {};
+      const br = o.regras && typeof o.regras === 'object' && !Array.isArray(o.regras) ? o.regras : {};
+      for (const [k, r] of Object.entries(br)) {
+        if (!r || typeof r !== 'object') continue;
+        const min = inteiro(r.min);
+        out.regras[k] = { min, alvo: Math.max(min, inteiro(r.alvo)) };
+      }
+    }
+    return out;
+  }
+  /** `base` com os campos de `parcial` por cima; `regras` item a item. */
+  const fundir = (base, parcial) => {
+    const out = { ...base, ...parcial };
+    if (base.regras || parcial.regras) out.regras = { ...base.regras, ...parcial.regras };
+    return out;
+  };
+  const igualJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // O que o storage sabe (antes de o `get` voltar, o cache do localStorage): o que difere dele é alteração a gravar.
+  let base = clone(cfg);
+  let storagePronto = !armazem;
+  const alterados = () => {
+    const d = {};
+    for (const k of CAMPOS) if (!igualJson(cfg[k], base[k])) d[k] = clone(cfg[k]);
+    return d;
+  };
+  const gravarCfg = () => {
+    try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
+    if (!armazem || !storagePronto) return; // antes do `get` voltar, nada de gravar o cache por cima do storage
+    const d = alterados();
+    if (!Object.keys(d).length) return;
+    base = fundir(base, clone(d));
+    Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB]: d })).catch(() => {});
+  };
+  let aoMudarCfg = () => {};
+  /** Aplica o que o storage tem; devolve se o `cfg` mudou. */
+  const aplicarDoStorage = (v) => {
+    const novo = fundir(cfg, sanitizar(v));
+    const mudou = CAMPOS.some((k) => !igualJson(cfg[k], novo[k]));
+    base = fundir(base, sanitizar(v));
+    if (!mudou) return false;
+    Object.assign(cfg, novo);
+    try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
+    return true;
+  };
+  if (armazem) {
+    Promise.resolve(armazem.storage.local.get(CHAVE_HUB)).then((r) => {
+      const st = r?.[CHAVE_HUB];
+      const locais = alterados(); // mexido aqui antes do `get` voltar: vence nos campos alterados
+      storagePronto = true;
+      if (st && typeof st === 'object') {
+        const pronto = fundir(fundir(cfg, sanitizar(st)), locais);
+        Object.assign(cfg, pronto);
+        base = sanitizar(st); // só o que o storage tem: o resto do cache e as alterações locais vão para lá
+        try { localStorage.setItem(CHAVE_CFG, JSON.stringify(cfg)); } catch { /* sem armazenamento */ }
+        aoMudarCfg();
+      } else {
+        base = {}; // storage sem a chave: migra o cache inteiro
+      }
+      gravarCfg();
+    }).catch(() => { storagePronto = true; });
+    armazem.storage.onChanged?.addListener((mud) => {
+      const m = mud?.[CHAVE_HUB];
+      if (!m || !m.newValue || !storagePronto) return;
+      if (aplicarDoStorage(m.newValue)) aoMudarCfg();
+    });
+  }
 
   const nf = new Intl.NumberFormat('pt-BR');
   const num = (v) => nf.format(Math.round(Number(v) || 0));
@@ -98,7 +185,14 @@
   }
   const campoSemVivo = () => viuSelvagem && ![...vivos.values()].some(Boolean);
 
-  PIH.on('welcome', (m) => { welcome = m; loja = null; });
+  PIH.on('welcome', (m) => {
+    welcome = m;
+    loja = null;
+    // PATCH Hub: a loja vai para o editor do Hub assim que o jogo conecta, sem esperar a compra ligar.
+    Promise.resolve(PIH.carregarJogo?.())
+      .then((jogo) => { if (jogo && welcome === m) { loja ??= catalogoDaLoja(jogo); publicarLoja(loja); publicarEstoque(); } })
+      .catch(() => {});
+  });
   PIH.on('campo.init', (m) => {
     vivos.clear();
     viuSelvagem = false;
@@ -111,6 +205,7 @@
   });
   PIH.on('estado', (e) => {
     eu = e;
+    publicarEstoque();
     if (e?.servidorAgora && e.servidorAgora !== ultimoServidorAgora) {
       ultimoServidorAgora = e.servidorAgora;
       desvio = e.servidorAgora - Date.now();
@@ -174,7 +269,41 @@
       }));
     return [...bolas, ...itens];
   }
+  let lojaPublicada = '';
+  /** Publica a loja para o editor do Hub, só se mudou. O ícone vai como URL absoluta do jogo (o editor não está no pokeidle.io). */
+  function publicarLoja(itens) {
+    if (!armazem || !itens?.length) return;
+    const origem = root.location?.origin;
+    const absoluto = (src) => { try { return origem && src ? new URL(src, origem).href : undefined; } catch { return undefined; } };
+    const lista = itens.map(({ chave, nome, preco, grupo, icone }) => {
+      const url = absoluto(icone);
+      return url ? { chave, nome, preco, grupo, icone: url } : { chave, nome, preco, grupo };
+    });
+    const j = JSON.stringify(lista);
+    if (j === lojaPublicada) return;
+    lojaPublicada = j;
+    Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB_LOJA]: lista })).catch(() => {});
+  }
   const tenho = (p) => Number((p.kind === 'ball' ? eu?.balls : eu?.items)?.[p.id]) || 0;
+
+  let estoquePublicado = '';
+  let ultimoEstoque = 0;
+  let alarmeEstoque = null;
+  /** Publica `{ chave: quantidade }` dos itens da loja, só se mudou e no máximo a cada ESTOQUE_A_CADA_MS. */
+  function publicarEstoque() {
+    if (!armazem || !loja?.length || !eu) return;
+    const mapa = Object.fromEntries(loja.map((p) => [p.chave, tenho(p)]));
+    const j = JSON.stringify(mapa);
+    if (j === estoquePublicado) return;
+    const espera = ultimoEstoque + ESTOQUE_A_CADA_MS - Date.now();
+    if (espera > 0) {
+      alarmeEstoque ??= setTimeout(() => { alarmeEstoque = null; publicarEstoque(); }, espera);
+      return;
+    }
+    estoquePublicado = j;
+    ultimoEstoque = Date.now();
+    Promise.resolve(armazem.storage.local.set({ [CHAVE_HUB_ESTOQUE]: mapa })).catch(() => {});
+  }
 
   /**
    * A primeira compra que as regras pedem agora, ou null. `pendente` é a compra já enviada e
@@ -202,6 +331,7 @@
   async function comprarSePreciso() {
     if (!cfg.reporEstoque || !welcome || !eu) return;
     loja ??= catalogoDaLoja(await PIH.carregarJogo());
+    publicarLoja(loja);
     // O estoque subiu (a compra passou) ou a espera venceu (o servidor recusou): a fila anda.
     if (aguardando && (tenho(aguardando.item) > aguardando.tinha || Date.now() >= aguardando.ate)) aguardando = null;
     const compra = decidirCompra(loja, aguardando);
@@ -342,8 +472,14 @@
     }
     // `soLiberadas`: o servidor recusa hunt acima do nível do treinador.
     const r = await PIH.analisarAtivo?.({ soLiberadas: true });
-    const topo = r?.linhas?.[0];
+    const topo = escolherTopo(r?.linhas, cfg.soOutland);
     huntDesejada = topo && !topo.inviavel && topo.slug !== huntAtual ? topo.slug : null;
+  }
+
+  /** O topo do ranking; com `soOutland`, a primeira hunt de Outland viável (nenhuma: undefined, não troca). */
+  function escolherTopo(linhas, soOutland) {
+    if (!linhas) return undefined;
+    return soOutland ? linhas.find((l) => l.regiao === 'outland' && !l.inviavel) : linhas[0];
   }
 
   /**
@@ -390,6 +526,7 @@
         tentarTrocarHunt();
         tentarPokedex();
       }
+      if (welcome) { loja ??= catalogoDaLoja(await PIH.carregarJogo()); publicarLoja(loja); }
       await comprarSePreciso();
     } catch (err) {
       console.error('[auto-hunt]', err);
@@ -481,6 +618,7 @@
           title="${configAberta ? 'Recolher' : 'Configurar compras'}">${CHEVRON}</button>
       </div>
       <label class="auto-linha"><input type="checkbox" data-auto="trocarHunt" ${cfg.trocarHunt ? 'checked' : ''}> Trocar de hunt sozinho</label>
+      <label class="auto-linha"><input type="checkbox" data-auto="soOutland" ${cfg.soOutland ? 'checked' : ''}> Só Outland</label>
       <label class="auto-linha"><input type="checkbox" data-auto="reporEstoque" ${cfg.reporEstoque ? 'checked' : ''}> Repor o estoque sozinho</label>
       ${blocoModo()}
       <div class="pih-auto-config" ${configAberta ? '' : 'hidden'}>
@@ -500,7 +638,7 @@
     for (const img of bloco.querySelectorAll('.auto-chip img')) {
       img.addEventListener('error', () => { img.src = srcIcone(ICONE_GENERICO); }, { once: true });
     }
-    for (const chave of ['trocarHunt', 'reporEstoque']) {
+    for (const chave of ['trocarHunt', 'soOutland', 'reporEstoque']) {
       const liga = bloco.querySelector(`[data-auto="${chave}"]`);
       liga?.addEventListener('change', () => {
         cfg[chave] = liga.checked;
@@ -558,8 +696,21 @@
     }
   }
 
+  // Config mudou no Hub: redesenha o bloco aberto e reavalia.
+  aoMudarCfg = async () => {
+    const jogo = await Promise.resolve(PIH.carregarJogo?.()).catch(() => null);
+    for (const bloco of (typeof document === 'undefined' ? [] : document.querySelectorAll('.pih-auto'))) {
+      const painel = bloco.parentElement;
+      if (!painel) continue;
+      bloco.outerHTML = blocoPainel(jogo);
+      ligarPainel(painel);
+    }
+    plano = null; huntDesejada = null;
+    setTimeout(avaliar, 300);
+  };
+
   PIH.auto = {
     blocoPainel, ligarPainel, avaliar, cfg,
-    _interno: { catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano },
+    _interno: { escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano },
   };
 })(globalThis);

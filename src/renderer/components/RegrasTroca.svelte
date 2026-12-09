@@ -6,12 +6,15 @@
   import { dados } from '../lib/stores'
   import { listarRecompensas, salvarConta } from '../lib/api'
   import { t } from '../lib/i18n'
+  import { porCustoCrescente } from '../../shared/recompensas'
+  import Secao from './Secao.svelte'
 
-  let { contaId, vinculado }: { contaId: string; vinculado: boolean } = $props()
+  let { contaId }: { contaId: string } = $props()
 
   const conta = $derived($dados?.contas.find((c) => c.id === contaId))
   const regras = $derived(conta?.regras ?? [])
 
+  const resumo = $derived(regras.length ? $t('regras.resumo', { n: regras.length, ativas: regras.filter((r) => r.ativa).length }) : $t('regras.resumo_vazio'))
   let erro = $state('')
   let adicionando = $state(false)
   let canal = $state('')
@@ -37,7 +40,7 @@
     const c = canal.trim().toLowerCase()
     if (!c) return
     buscando = true; erro = ''; lista = null
-    try { lista = await listarRecompensas(contaId, c) } catch (e) { erro = (e as Error).message } finally { buscando = false }
+    try { lista = porCustoCrescente(await listarRecompensas(contaId, c)) } catch (e) { erro = (e as Error).message } finally { buscando = false }
   }
   function escolher(r: Recompensa) {
     if (r.pedeTexto) return
@@ -47,12 +50,12 @@
   }
 </script>
 
+<Secao titulo={$t('regras.titulo')} chave="regras" {resumo} nivel={2}>
 <div class="regras">
   <div class="topo">
-    <span class="titulo">{$t('regras.titulo')}</span>
+    <span class="mudo">{$t('regras.dica_curta')}</span>
     {#if !adicionando}<button type="button" onclick={() => { adicionando = true; canal = canal || conta?.canais[0]?.slug || '' }}>{$t('regras.adicionar')}</button>{/if}
   </div>
-  {#if regras.length && !vinculado}<span class="aviso">{$t('regras.sem_vinculo')}</span>{/if}
 
   {#each regras as r (r.id)}
     <div class="regra" class:off={!r.ativa}>
@@ -110,11 +113,11 @@
   {/if}
   {#if erro}<span class="erro">{erro}</span>{/if}
 </div>
+</Secao>
 
 <style>
-  .regras { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--borda); padding-top: 8px; }
+  .regras { display: flex; flex-direction: column; gap: 6px; }
   .topo { display: flex; justify-content: space-between; align-items: center; }
-  .titulo { font-size: 12px; color: var(--texto2); }
   .regra { border: 1px solid var(--borda); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
   .regra.off { opacity: 0.6; }
   .linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
@@ -126,6 +129,5 @@
   .rec { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; }
   .rec:disabled { opacity: 0.45; cursor: not-allowed; }
   .mudo { color: var(--texto2); font-size: 12px; }
-  .aviso { color: var(--aviso, #e6b450); font-size: 12px; }
   .erro { color: var(--erro); font-size: 12px; }
 </style>

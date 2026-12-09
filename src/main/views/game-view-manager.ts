@@ -7,6 +7,8 @@ import type { ProfileStore } from '../store/profile-store'
 import type { EventLog } from '../store/event-log'
 import type { AlvoView } from '../perf/politica'
 import type { Ret } from './layout'
+import { destinoDoPopup } from './popups'
+import { uaChrome } from '../ua'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
 /** O main é empacotado em out/main/index.js; o preload do jogo fica em out/preload/game.cjs. */
@@ -49,6 +51,7 @@ export function mesmoDominio(url: string, base: string): boolean {
 export class GameViewManager extends EventEmitter {
   private readonly entradas = new Map<string, Entrada>()
   private readonly jogos: Map<string, Game>
+  private readonly sessoesPreparadas = new Set<string>()
 
   constructor(
     private readonly janela: BaseWindow,
@@ -60,6 +63,9 @@ export class GameViewManager extends EventEmitter {
     super()
     this.jogos = new Map(catalogo.map((g) => [g.id, g]))
   }
+
+  /** Jogo novo no catálogo ("Outros", pelo link): os perfis dele passam a ter view. */
+  registrarJogo(g: Game): void { this.jogos.set(g.id, g) }
 
   /** Ids dos perfis com view, na ordem do ProfileStore (é a ordem da grade). */
   ids(): string[] {
@@ -126,6 +132,9 @@ export class GameViewManager extends EventEmitter {
     }
   }
 
+  /** A view está na janela (visível): a recarga automática espera ela sair da tela. */
+  naTela(perfilId: string): boolean { return !!this.entradas.get(perfilId)?.naJanela }
+
   /** Recarrega a página atual se ela é do jogo; senão (erro, página externa, vazia) volta à URL do jogo. */
   recarregar(perfilId: string): void {
     const e = this.entradas.get(perfilId)
@@ -170,18 +179,25 @@ export class GameViewManager extends EventEmitter {
     })
     const wc = view.webContents
     const base = hostBase(game.url)
+    // Chrome de verdade para o Google aceitar o login (sem "Electron/x"); uma vez por sessão, antes do loadURL.
+    const ses = wc.session
+    if (ses && !this.sessoesPreparadas.has(perfil.partition)) {
+      this.sessoesPreparadas.add(perfil.partition)
+      ses.setUserAgent(uaChrome(ses.getUserAgent()), 'pt-BR,pt,en')
+    }
     wc.setWindowOpenHandler(({ url }) => {
-      if (url === 'about:blank' || mesmoDominio(url, base)) {
-        // Popup do próprio jogo (login social, loja): janela filha na mesma sessão.
+      const destino = destinoDoPopup(url, base)
+      if (destino === 'janela') {
+        // Popup do próprio jogo ou de login social (Google/Discord): janela filha na mesma sessão, com opener.
         return {
           action: 'allow',
           overrideBrowserWindowOptions: {
-            parent: this.janela, autoHideMenuBar: true,
+            parent: this.janela, autoHideMenuBar: true, title: `${perfil.apelido} — Entrar`,
             webPreferences: { partition: perfil.partition, contextIsolation: true, sandbox: true, spellcheck: false }
           }
         }
       }
-      if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+      if (destino === 'externo') void shell.openExternal(url)
       return { action: 'deny' }
     })
     // Instantâneo próprio: o store muta o perfil no lugar, e comparar com o mesmo objeto nunca acusaria mudança.

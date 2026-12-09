@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { dados } from '../lib/stores'
+  import { perfisVisiveis } from '../lib/stores'
   import { t } from '../lib/i18n'
   import ResumoDia from './ResumoDia.svelte'
   import CartaoPerfil from './CartaoPerfil.svelte'
@@ -8,7 +8,7 @@
 <div class="painel">
   <ResumoDia />
   <div class="cartoes">
-    {#each $dados?.perfis ?? [] as p (p.id)}
+    {#each $perfisVisiveis as p (p.id)}
       <CartaoPerfil perfil={p} />
     {:else}
       <p class="vazio">{$t('painel.vazio')}</p>

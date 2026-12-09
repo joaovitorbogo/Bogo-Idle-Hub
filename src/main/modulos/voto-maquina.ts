@@ -55,3 +55,11 @@ export class MaquinaVoto {
     return e
   }
 }
+
+/** Cookie da sessão do idlehub.io depois do login (Google/Discord). O `__Host-idlehub-login` é só o do login em andamento. */
+export const COOKIE_SESSAO_IDLEHUB = '__Host-idlehub'
+
+/** A conta já entrou no idlehub.io? `expirationDate` em segundos (como o Electron devolve); sem ele é cookie de sessão. */
+export function sessaoIdlehub(cookies: { name: string; expirationDate?: number }[], agoraMs: number): boolean {
+  return cookies.some((c) => c.name === COOKIE_SESSAO_IDLEHUB && (c.expirationDate === undefined || c.expirationDate * 1000 > agoraMs))
+}

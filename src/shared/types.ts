@@ -1,3 +1,4 @@
+import { FPS_PADRAO } from './fps'
 import type { ModuloPokeIdle } from './modulos'
 
 export type Plataforma = 'twitch' | 'kick'
@@ -111,6 +112,16 @@ export interface Configuracoes {
   iniciarComWindows: boolean
   fecharParaBandeja: boolean
   idioma: 'pt-BR' | 'en'
+  /** Teto de fps dos jogos (ver shared/fps.ts); config antiga sem o campo recebe o padrão do store. */
+  fpsMaximo: number
+  /** Aceleração de GPU do Chromium (main/gpu.ts); vale a partir do próximo início do Hub. */
+  aceleracaoGpu: boolean
+  /** Conta oculta há 2 min vai a 0 fps (main/perf/congelamento.ts). */
+  economiaMaxima: boolean
+  /** Recarga automática periódica, em minutos (shared/recarga.ts); 0 = desligada. */
+  recargaMinutos: number
+  /** Impede o repouso do Windows enquanto houver conta ligada. */
+  impedirRepouso: boolean
   notificacoes: RegrasNotificacao
 }
 
@@ -122,6 +133,8 @@ export interface HubData {
   contas: StreamAccount[]
   extensoes: ExtensaoInfo[]
   config: Configuracoes
+  /** Jogos fora da lista de sugeridos, criados pelo link em "Outros" (sem automação). */
+  jogosExtras: Game[]
   /** Só na saída para o painel: false quando não há cofre (Discord/Telegram ficam desativados). */
   cofreOk?: boolean
 }
@@ -139,6 +152,11 @@ export const CONFIG_PADRAO: Configuracoes = {
   iniciarComWindows: false,
   fecharParaBandeja: true,
   idioma: 'pt-BR',
+  fpsMaximo: FPS_PADRAO,
+  aceleracaoGpu: false,
+  economiaMaxima: true,
+  recargaMinutos: 0,
+  impedirRepouso: false,
   notificacoes: {
     windows: true,
     som: false,

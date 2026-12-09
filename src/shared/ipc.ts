@@ -4,6 +4,7 @@ import type { ModoVisual, TipoEvento } from './types'
 export const IPC = {
   dados: 'hub:dados',              // invoke → HubData; o main também envia neste canal quando o ProfileStore muda
   jogos: 'hub:jogos',              // invoke → Game[]
+  adicionarJogo: 'hub:adicionarJogo', // invoke {url} → Game: "Outros" no editor (jogo sem automação pelo link)
   salvarPerfil: 'hub:salvarPerfil', removerPerfil: 'hub:removerPerfil',
   salvarConta: 'hub:salvarConta', removerConta: 'hub:removerConta',
   salvarConfig: 'hub:salvarConfig',
@@ -16,6 +17,8 @@ export const IPC = {
   ligadoDesde: 'hub:ligadoDesde',  // invoke → Record<perfilId, number> (ms epoch em que o perfil foi ligado); o main também envia neste canal quando muda
   evento: 'hub:evento',            // evento → EventoHub
   recentes: 'hub:recentes', resumo: 'hub:resumo',
+  relatorio: 'hub:relatorio',      // invoke PedidoRelatorio → { aberto, mini } (painel: alternar; relatório: focar/mini/fechar/estado)
+  focar: 'hub:focar',              // evento → perfilId: o relatório pediu para mostrar esta conta no painel
   perf: 'hub:perf',                // evento → { total: {ramMB, cpu}, porPerfil: Record<perfilId,{ramMB,cpu}> }
   twitchLogin: 'hub:twitchLogin',  // invoke {contaId}: inicia o login por device code
   twitchLoginCancelar: 'hub:twitchLoginCancelar', // invoke {contaId}
@@ -39,6 +42,8 @@ export const IPC = {
   testarNotificacao: 'hub:testarNotificacao', // invoke → ResultadoTeste[]: manda um aviso de teste a cada canal ligado
   modulosGet: 'hub:modulosGet',    // invoke {perfilId, chaves}: lê o storage dos módulos PokeIdle do perfil (semântica do chrome.storage.local.get)
   modulosSet: 'hub:modulosSet',    // invoke {perfilId, itens}: grava no storage dos módulos PokeIdle do perfil
+  modulosMudou: 'hub:modulosMudou', // evento → {perfilId, changes}: só hub_auto_hunt/hub_auto_loja do storage dos módulos
+  idlehubLogado: 'hub:idlehubLogado', // invoke {perfilId} → boolean: a conta já entrou no idlehub.io (cookie de sessão)
   entrarIdlehub: 'hub:entrarIdlehub', // invoke {perfilId}: abre idlehub.io numa janela visível na partition da conta (login do voto)
 } as const
 
@@ -106,6 +111,8 @@ export interface AreaViews {
   hoverId?: string
   focoId?: string
   celulas?: Record<string, Ret>
+  /** Aba de jogo da Grade: só estes perfis aparecem (ausente = todos). */
+  ids?: string[]
 }
 
 export type AcaoPerfil = 'recarregar' | 'ligar' | 'desligar' | 'devtools' | 'abrirVinculo' | 'abrirAba' | 'cockpit'
@@ -121,4 +128,10 @@ export interface FiltroRecentes { perfilId?: string; contaId?: string; tipos?: T
 
 export interface Uso { ramMB: number; cpu: number }
 
-export interface AmostraPerf { total: Uso; porPerfil: Record<string, Uso> }
+export interface PedidoRelatorio { acao: 'alternar' | 'focar' | 'mini' | 'fechar' | 'estado'; perfilId?: string }
+export interface EstadoRelatorio { aberto: boolean; mini: boolean }
+
+/** RAM (MB, memória privada) por parte do Hub. */
+export interface PartesMemoria { jogos: number; painel: number; gpu: number; principal: number; servicos: number; outros: number }
+
+export interface AmostraPerf { total: Uso; porPerfil: Record<string, Uso>; partes?: PartesMemoria }

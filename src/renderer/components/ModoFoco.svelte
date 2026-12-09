@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Ret } from '../../shared/ipc'
-  import { dados, focoId } from '../lib/stores'
+  import { focoId, perfisVisiveis } from '../lib/stores'
   import { t } from '../lib/i18n'
   import { medirArea } from '../lib/visual'
   import BarraConta from './BarraConta.svelte'
 
   let { onarea }: { onarea: (r: Ret) => void } = $props()
-  const perfil = $derived($dados?.perfis.find((p) => p.id === $focoId) ?? $dados?.perfis[0])
+  const perfil = $derived($perfisVisiveis.find((p) => p.id === $focoId) ?? $perfisVisiveis[0])
 </script>
 
 <div class="foco">

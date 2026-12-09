@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Profile } from '../../shared/types'
   import type { AcaoExtensao } from '../../shared/ipc'
-  import { dados, jogos, estados } from '../lib/stores'
+  import { dados, estados } from '../lib/stores'
   import { abrirPopupExtensao, acaoPerfil, acoesExtensao } from '../lib/api'
   import { t } from '../lib/i18n'
   import { JOGO_POKEIDLE } from '../../shared/modulos'
@@ -10,8 +10,6 @@
   let { perfil }: { perfil: Profile } = $props()
   const est = $derived($estados[perfil.id] ?? 'desligada')
   const temCockpit = $derived(perfil.gameId === JOGO_POKEIDLE && perfil.modulos?.rotomSniper === true)
-  const jogo = $derived($jogos.find((j) => j.id === perfil.gameId))
-  const vinculos = $derived((['twitch', 'kick'] as const).filter((p) => jogo?.urlVinculo?.[p]))
 
   // Botões das extensões ligadas na conta; refaz quando o perfil ou a lista de extensões muda.
   let acoes = $state<AcaoExtensao[]>([])
@@ -47,9 +45,6 @@
   {/each}
   {#each perfil.abasExtras as aba, i (i)}
     <button onclick={() => agir('abrirAba', i)} title={aba.url}>{aba.titulo}</button>
-  {/each}
-  {#each vinculos as p (p)}
-    <button onclick={() => agir('abrirVinculo', p)}>🔗 {$t('barra.vinculo')} {p === 'twitch' ? 'Twitch' : 'Kick'}</button>
   {/each}
   {#if temCockpit}
     <button onclick={() => agir('cockpit')} title={$t('cockpit.dica')}>🎯 {$t('cockpit.abrir')}</button>

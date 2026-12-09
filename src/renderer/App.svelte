@@ -2,8 +2,11 @@
   import { onMount, untrack } from 'svelte'
   import type { ModoVisual } from '../shared/types'
   import type { Ret } from '../shared/ipc'
-  import { dados, perf, modo, focoId, destaqueId, editor, historicoAberto, configAberta, iniciarStores, mudarModo } from './lib/stores'
-  import { enviarAreaViews } from './lib/api'
+  import { focar, modo, focoId, destaqueId, editor, historicoAberto, configAberta, iniciarStores, mudarModo, abas, abaAtual, abaJogo, perfisVisiveis } from './lib/stores'
+  import MonitorRam from './components/MonitorRam.svelte'
+  import { enviarAreaViews, ouvir, relatorioAcao } from './lib/api'
+  import { IPC, type EstadoRelatorio } from '../shared/ipc'
+  import Relatorio from './components/Relatorio.svelte'
   import { t } from './lib/i18n'
   import Sidebar from './components/Sidebar.svelte'
   import ModoPainel from './components/ModoPainel.svelte'
@@ -13,31 +16,44 @@
   import Historico from './components/Historico.svelte'
   import Configuracoes from './components/Configuracoes.svelte'
 
+  // A mesma página serve ao relatório flutuante (janela própria, aberta com #relatorio).
+  const ehRelatorio = location.hash === '#relatorio'
   let pronto = $state(false)
+  let relatorioAberto = $state(false)
+  const alternarRelatorio = () => void relatorioAcao({ acao: 'alternar' }).then((e) => { relatorioAberto = e.aberto }).catch((e) => console.error(e))
   let area = $state.raw<{ modo: ModoVisual; ret: Ret } | undefined>()
 
   onMount(() => {
     let parar: (() => void) | undefined
     let cancelado = false
     iniciarStores().then((f) => { if (cancelado) f(); else { parar = f; pronto = true } }).catch((e) => console.error(e))
-    return () => { cancelado = true; parar?.() }
+    if (ehRelatorio) return () => { cancelado = true; parar?.() }
+    // O relatório pediu para mostrar uma conta; e o estado dele (aberto/fechado) para o botão do topo.
+    const pararFocar = ouvir(IPC.focar, (id: string) => { editor.set(undefined); historicoAberto.set(false); configAberta.set(false); focar(id) })
+    const pararRel = ouvir(IPC.relatorio, (e: EstadoRelatorio) => { relatorioAberto = e.aberto })
+    void relatorioAcao({ acao: 'estado' }).then((e) => { relatorioAberto = e.aberto }).catch(() => {})
+    return () => { cancelado = true; parar?.(); pararFocar(); pararRel() }
   })
 
-  const modalAberto = $derived($editor !== undefined || $historicoAberto || $configAberta)
-  const focoEfetivo = $derived(($dados?.perfis.find((p) => p.id === $focoId) ?? $dados?.perfis[0])?.id)
+  let monitorAberto = $state(false)
+  const modalAberto = $derived($editor !== undefined || $historicoAberto || $configAberta || monitorAberto)
+  const focoEfetivo = $derived(($perfisVisiveis.find((p) => p.id === $focoId) ?? $perfisVisiveis[0])?.id)
+  // Grade com aba de jogo: só as contas dela entram na grade (as outras ficam ocultas).
+  const idsAba = $derived($abaAtual ? $perfisVisiveis.map((p) => p.id) : undefined)
   // Com um modal aberto as views dos jogos (nativas, por cima do painel) sairiam na frente dele: esconde-as.
   const modoEfetivo = $derived<ModoVisual>(modalAberto ? 'painel' : $modo)
 
   // Informa o main onde ficam as views; sempre em pixels da janela.
   $effect(() => {
-    if (!pronto) return
+    if (!pronto || ehRelatorio) return
     if (modoEfetivo === 'painel') {
       enviarAreaViews({ modo: 'painel', area: { x: 0, y: 0, width: 0, height: 0 } })
     } else if (area && area.modo === modoEfetivo) {
       enviarAreaViews({
         modo: modoEfetivo, area: area.ret,
         hoverId: modoEfetivo === 'grade' ? $destaqueId : undefined,
-        focoId: modoEfetivo === 'foco' ? focoEfetivo : undefined
+        focoId: modoEfetivo === 'foco' ? focoEfetivo : undefined,
+        ids: modoEfetivo === 'grade' ? idsAba : undefined
       })
     } else {
       // Modo novo ainda sem medida: esconde as views (retângulo zero) em vez de deixar o layout do modo anterior.
@@ -59,7 +75,9 @@
   const BOTOES: ModoVisual[] = ['grade', 'painel', 'foco']
 </script>
 
-{#if pronto}
+{#if pronto && ehRelatorio}
+  <Relatorio />
+{:else if pronto}
   <div class="app">
     <Sidebar />
     <div class="coluna">
@@ -70,12 +88,26 @@
           {/each}
         </nav>
         <span class="esp"></span>
-        <span class="uso" title="{$t('topo.ram')} / {$t('topo.cpu')}">
-          {$t('topo.ram')} {$perf ? ($perf.total.ramMB / 1024).toFixed(1) + ' GB' : '—'} · {$t('topo.cpu')} {$perf ? $perf.total.cpu.toFixed(0) + '%' : '—'}
-        </span>
+        <MonitorRam bind:aberto={monitorAberto} />
+        <button class:ligado={relatorioAberto} onclick={alternarRelatorio} title={$t('rel.botao_dica')}>{$t('rel.botao')}</button>
         <button onclick={() => historicoAberto.set(true)}>{$t('topo.historico')}</button>
         <button onclick={() => configAberta.set(true)}>⚙ {$t('topo.config')}</button>
       </header>
+      {#if $abas.length > 0}
+        <!-- Com um jogo só, a aba dele (sem "Todos"); com mais, "Todos" e uma por jogo. -->
+        {@const unico = $abas.length === 1}
+        <div class="abas" role="tablist" aria-label={$t('abas.rotulo')}>
+          {#if !unico}
+            <button role="tab" aria-selected={!$abaAtual} class:ativa={!$abaAtual} onclick={() => abaJogo.set(undefined)}>
+              {$t('abas.todos')} <span class="n">{$abas.reduce((s, a) => s + a.total, 0)}</span></button>
+          {/if}
+          {#each $abas as a (a.gameId)}
+            {@const ativa = unico || $abaAtual === a.gameId}
+            <button role="tab" aria-selected={ativa} class:ativa onclick={() => abaJogo.set(unico ? undefined : a.gameId)}>
+              {a.nome} <span class="n">{a.total}</span></button>
+          {/each}
+        </div>
+      {/if}
       <main>
         {#key remedir}
           {#if $modo === 'painel'}<ModoPainel />
@@ -120,6 +152,11 @@
   nav button { border: none !important; background: none !important; color: var(--texto2) !important; padding: 5px 14px !important; }
   nav button.ativo { background: var(--acento) !important; color: #fff !important; }
   .esp { flex: 1; }
-  .uso { color: var(--texto2); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  header button.ligado { border-color: var(--acento); color: var(--acento); }
+  .abas { flex: none; display: flex; gap: 2px; padding: 0 12px; background: var(--painel); border-bottom: 1px solid var(--borda); overflow-x: auto; }
+  .abas button { border: none !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; background: none !important; color: var(--texto2) !important; padding: 8px 14px 6px !important; white-space: nowrap; }
+  .abas button:hover { color: var(--texto) !important; }
+  .abas button.ativa { color: var(--texto) !important; border-bottom-color: var(--acento) !important; }
+  .abas .n { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--campo); font-size: 11px; text-align: center; }
   main { flex: 1; min-height: 0; }
 </style>

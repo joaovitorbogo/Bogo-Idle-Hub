@@ -77,4 +77,20 @@ describe('StoreModulos', () => {
   it('recusa perfilId que sairia da pasta', () => {
     expect(() => s.set('../fora', { x: 1 })).toThrow()
   })
+
+  it('hub_auto_hunt: grava por campo e funde regras item a item (Hub e jogo não se sobrescrevem)', () => {
+    s.set('a', { hub_auto_hunt: { regras: { 'ball:2': { min: 5, alvo: 9 } }, reservaOuro: 300 } })
+    s.set('a', { hub_auto_hunt: { soOutland: true } })
+    s.set('a', { hub_auto_hunt: { regras: { 'item:1': { min: 3, alvo: 1 } } } })
+    expect(s.get('a', 'hub_auto_hunt').hub_auto_hunt).toEqual({
+      regras: { 'ball:2': { min: 5, alvo: 9 }, 'item:1': { min: 3, alvo: 3 } }, reservaOuro: 300, soOutland: true
+    })
+  })
+  it('hub_auto_hunt: valida números e emite só a mudança real', () => {
+    const ev: unknown[] = []
+    s.on('mudou', (_id, ch) => ev.push(ch))
+    s.set('a', { hub_auto_hunt: { reservaOuro: -3 } })
+    s.set('a', { hub_auto_hunt: { reservaOuro: 0 } })
+    expect(ev).toHaveLength(1)
+  })
 })

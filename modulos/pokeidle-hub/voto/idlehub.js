@@ -32,6 +32,13 @@ function fim(ok, texto) {
     return fim(false, 'Formulário de voto não apareceu (faça login no IdleHub?)');
   }
   const nick = form.querySelector('input[name="jogador"]');
+  // PATCH Hub: o voto vai para a conta do jogo que pediu (o nick lido no jogo vem em ?jogador=), mesmo que o site
+  // tenha preenchido o nick do último voto desta conta do idlehub.io.
+  const pedido = (new URLSearchParams(location.search).get('jogador') || '').trim();
+  if (nick && pedido && nick.value.trim() !== pedido) {
+    nick.value = pedido;
+    nick.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   if (nick && !nick.value.trim()) return fim(false, 'Nick vazio no formulário');
 
   const token = () => form.querySelector('input[name="cf-turnstile-response"]')?.value;

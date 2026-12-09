@@ -35,7 +35,7 @@ const js = <T>(wc: WebContents, codigo: string): Promise<T> =>
 function criarPerfil(a: DepsSmokeCockpit, apelido: string): Profile {
   const base = a.store.novoPerfil(JOGO_POKEIDLE, apelido)
   const perfil: Profile = { ...base, modulos: {
-    autoCaptura: false, ondeCacar: false, rotomSniper: true, potencial: false, rate: false, passe: false, voto: false, antiThrottle: false
+    autoCaptura: false, ondeCacar: false, comparador: false, rotomSniper: true, potencial: false, rate: false, passe: false, voto: false, antiThrottle: false
   } }
   a.store.salvarPerfil(perfil)
   return perfil

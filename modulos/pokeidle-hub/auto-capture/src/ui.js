@@ -87,15 +87,17 @@
   let alvoManual = lerJson(CHAVE_ALVO, null); // seletor escolhido pelo jogador, se o padrão falhar
 
   function ancora() {
-    if (alvoManual) {
-      const el = document.querySelector(alvoManual);
-      if (el) return { modo: 'manual', el };
-    }
     const card = document.getElementById('ativo-card');
     const painel = document.getElementById('p-ativo');
     const nome = card?.querySelector('.ativo-nome');
-    if (card && painel && nome && !card.classList.contains('vazio')) return { modo: 'padrao', card, nome };
-    return null;
+    const padrao = card && painel && nome && !card.classList.contains('vazio') ? { modo: 'padrao', card, nome } : null;
+    if (alvoManual) {
+      const el = document.querySelector(alvoManual);
+      // PATCH Hub: apontado DENTRO do "Em campo" com o layout padrão de pé = a barra no fluxo (flutuar ali em cima
+      // cobria o título "Em campo" e deixava o botão fora do lugar). O manual vale para layouts que o padrão não acha.
+      if (el && !(padrao && painel.contains(el))) return { modo: 'manual', el };
+    }
+    return padrao;
   }
 
   let quadro = 0;

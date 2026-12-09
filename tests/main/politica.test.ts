@@ -30,4 +30,22 @@ describe('politica', () => {
     expect(politica('foco', [], {})).toEqual([])
     expect(politica('painel', [], {})).toEqual([])
   })
+  it('teto (Máximo de FPS das Configurações) limita todos os modos; abaixo dele nada muda', () => {
+    expect(politica('foco', ['a'], { teto: 15 })[0].fps).toBe(15)
+    expect(politica('grade', ['a', 'b'], { teto: 15 }).map((v) => v.fps)).toEqual([15, 5])
+    expect(politica('grade', ['a', 'b'], { teto: 3 }).map((v) => v.fps)).toEqual([3, 3])
+    expect(politica('painel', ['a'], { teto: 15 })[0].fps).toBe(1)
+    expect(politica('foco', ['a'], { teto: 60 })[0].fps).toBe(60)
+  })
+  it('aba de jogo na grade (ids): só as da aba aparecem; as outras ficam ocultas a 1 fps e mudas', () => {
+    const r = politica('grade', ['a', 'b', 'c'], { ids: ['b', 'c'] })
+    expect(r.map((v) => [v.perfilId, v.visivel, v.fps, v.mudo])).toEqual([['a', false, 1, true], ['b', true, 30, false], ['c', true, 5, true]])
+    expect(politica('grade', ['a', 'b'], { ids: ['b'], hoverId: 'a' }).find((v) => v.perfilId === 'b')?.fps).toBe(30)
+  })
+  it('congeladas (ocultas há 2 min, economia máxima): 0 fps; visível nunca congela', () => {
+    const c = new Set(['b', 'a'])
+    expect(politica('foco', ['a', 'b'], { focoId: 'a', congeladas: c }).map((v) => v.fps)).toEqual([60, 0])
+    expect(politica('painel', ['a'], { congeladas: c, teto: 15 })[0].fps).toBe(0)
+    expect(politica('grade', ['a', 'b'], { ids: ['a'], congeladas: c }).map((v) => v.fps)).toEqual([30, 0])
+  })
 })

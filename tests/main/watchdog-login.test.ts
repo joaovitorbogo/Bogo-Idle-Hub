@@ -32,3 +32,25 @@ describe('tickValido', () => {
     expect(tickValido('https://x.com/play')).toBe(true)
   })
 })
+
+describe('login social fora do domínio do jogo não é sessão expirada', () => {
+  const jogo = { jaCarregouJogo: true, noLogin: false, completa: true, base: 'pokeidle.io' }
+  it('Google/Discord (endereços com signin/login) depois do jogo carregado: ignorar', () => {
+    expect(acaoDeNavegacao('https://accounts.google.com/v3/signin/identifier?client_id=x', jogo)).toBe('ignorar')
+    expect(acaoDeNavegacao('https://discord.com/login?redirect_to=%2Foauth2%2Fauthorize', jogo)).toBe('ignorar')
+  })
+  it('voltar ao jogo depois do provedor continua sendo o jogo', () => {
+    expect(acaoDeNavegacao('https://pokeidle.io/app', jogo)).toBe('jogo')
+  })
+  it('login no próprio domínio (ou subdomínio) do jogo continua sendo sessão expirada', () => {
+    expect(acaoDeNavegacao('https://pokeidle.io/login', jogo)).toBe('tratar_login')
+    expect(acaoDeNavegacao('https://auth.pokeidle.io/signin', jogo)).toBe('tratar_login')
+  })
+  it('domínio parecido não passa por domínio do jogo', () => {
+    expect(acaoDeNavegacao('https://pokeidle.io.evil.com/login', jogo)).toBe('ignorar')
+  })
+  it('tick: fora do domínio do jogo não conta (o login no provedor não é página travada)', () => {
+    expect(tickValido('https://accounts.google.com/v3/signin/identifier', 'pokeidle.io')).toBe(false)
+    expect(tickValido('https://pokeidle.io/app', 'pokeidle.io')).toBe(true)
+  })
+})

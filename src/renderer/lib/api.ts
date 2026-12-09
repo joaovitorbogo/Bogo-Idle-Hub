@@ -1,5 +1,5 @@
 // Funções tipadas finas sobre window.hub.
-import { IPC, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
+import { IPC, type EstadoRelatorio, type PedidoRelatorio, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 
@@ -18,6 +18,7 @@ export const salvarConfig = (c: Configuracoes): Promise<void> => hub().invoke(IP
 export const acaoPerfil = (p: PedidoAcaoPerfil): Promise<void> => hub().invoke(IPC.acaoPerfil, p)
 export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invoke(IPC.recentes, f)
 export const resumo = (): Promise<ResumoDia> => hub().invoke(IPC.resumo)
+export const relatorioAcao = (p: PedidoRelatorio): Promise<EstadoRelatorio> => hub().invoke(IPC.relatorio, p)
 export const enviarAreaViews = (a: AreaViews): void => hub().send(IPC.areaViews, a)
 export const ouvir = (canal: string, cb: (v: any) => void): (() => void) => hub().on(canal, cb)
 export const twitchLogin = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLogin, { contaId })
@@ -41,4 +42,6 @@ export const testarNotificacao = (): Promise<ResultadoTeste[]> => hub().invoke(I
 export const definirSegredoNotif = (canal: 'discord' | 'telegram', valor: string | null): Promise<void> => hub().invoke(IPC.notifSegredo, { canal, valor })
 export const lerModulos = (perfilId: string, chaves: null | string | string[] | Record<string, unknown>): Promise<Record<string, unknown>> => hub().invoke(IPC.modulosGet, { perfilId, chaves })
 export const gravarModulos = (perfilId: string, itens: Record<string, unknown>): Promise<void> => hub().invoke(IPC.modulosSet, { perfilId, itens })
+export const adicionarJogo = (url: string): Promise<Game> => hub().invoke(IPC.adicionarJogo, { url })
+export const idlehubLogado = (perfilId: string): Promise<boolean> => hub().invoke(IPC.idlehubLogado, { perfilId })
 export const entrarIdlehub = (perfilId: string): Promise<void> => hub().invoke(IPC.entrarIdlehub, { perfilId })

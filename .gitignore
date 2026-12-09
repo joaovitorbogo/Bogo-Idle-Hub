@@ -7,3 +7,6 @@ dist/
 release/
 *.tsbuildinfo
 bench-*.json
+
+# worktrees dos agentes (nunca versionar)
+.claude/worktrees/

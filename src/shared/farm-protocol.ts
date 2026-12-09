@@ -6,7 +6,7 @@ export interface ContaFarm {
   usuario: string
   canais: CanalFarm[]
   regras: RegraTroca[]
-  podeTrocar: boolean // vinculoConfirmado da plataforma em algum perfil que usa a conta
+  podeTrocar: boolean // alguma conta de jogo ligada usa esta conta de stream (o vínculo é feito no jogo)
   twitch?: { token: string; deviceId: string; userId: string }
   /** Kick já logada (userId lido de /api/v1/user). O token fica no main, no cookie da partition. */
   kick?: { userId: string }

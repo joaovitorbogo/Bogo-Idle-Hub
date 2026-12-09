@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  let { titulo, onfechar, largura = 560, children }: { titulo: string; onfechar: () => void; largura?: number; children: Snippet } = $props()
+  // fecharNoFundo=false: formulários longos (editor de conta) só fecham pelo ×, Esc ou pelos botões; um clique
+  // perdido no fundo escuro (ex.: voltando do navegador no meio do login da Twitch) não joga a edição fora.
+  let { titulo, onfechar, largura = 560, fecharNoFundo = true, children }: { titulo: string; onfechar: () => void; largura?: number; fecharNoFundo?: boolean; children: Snippet } = $props()
 </script>
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') onfechar() }} />
 
-<div class="fundo" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget) onfechar() }}>
+<div class="fundo" role="presentation" onmousedown={(e) => { if (fecharNoFundo && e.target === e.currentTarget) onfechar() }}>
   <div class="caixa" role="dialog" aria-modal="true" aria-label={titulo} style:width="{largura}px">
     <header>
       <h2>{titulo}</h2>

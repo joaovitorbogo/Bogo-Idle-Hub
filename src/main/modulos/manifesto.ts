@@ -12,15 +12,18 @@ export interface ScriptModulo { arquivo: string; quando: 'start' | 'idle' }
  */
 const SCRIPTS: { rel: string; quando: 'start' | 'idle'; se: (f: Flags) => boolean }[] = [
   // 1. auto-capture/src/*.js — MAIN, document_start
-  { rel: 'auto-capture/src/hook.js', quando: 'start', se: base },
+  { rel: 'auto-capture/src/hook.js', quando: 'start', se: nucleo },
   { rel: 'auto-capture/src/segundo-plano.js', quando: 'start', se: (f) => !!f.antiThrottle },
   { rel: 'auto-capture/src/captura-oculta.js', quando: 'start', se: (f) => !!f.autoCaptura },
-  { rel: 'auto-capture/src/game.js', quando: 'start', se: base },
+  { rel: 'auto-capture/src/game.js', quando: 'start', se: nucleo },
   { rel: 'auto-capture/src/ritmo.js', quando: 'start', se: base },
   { rel: 'auto-capture/src/engine.js', quando: 'start', se: base },
   { rel: 'auto-capture/src/geo.js', quando: 'start', se: base },
   { rel: 'auto-capture/src/ui.js', quando: 'start', se: (f) => !!f.ondeCacar },
   { rel: 'auto-capture/src/auto.js', quando: 'start', se: (f) => !!f.ondeCacar },
+  // Comparador PvE (do Hub, não da extensão): motor e tela, depois do hook e do game.js de que dependem.
+  { rel: 'comparador/motor.js', quando: 'start', se: (f) => !!f.comparador },
+  { rel: 'comparador/comparador.js', quando: 'start', se: (f) => !!f.comparador },
   // 3. content_script.js (ponte do Rotom Sniper) — document_start; depois catálogo e motor
   { rel: 'content_script.js', quando: 'start', se: (f) => !!f.rotomSniper },
   { rel: 'items_db.js', quando: 'start', se: (f) => !!f.rotomSniper },
@@ -37,15 +40,21 @@ const SCRIPTS: { rel: string; quando: 'start' | 'idle'; se: (f: Flags) => boolea
   { rel: 'voto/passe.js', quando: 'idle', se: (f) => !!f.passe }
 ]
 
-/** No manifest o ui.css vai com o content.js do Auto capturar (a caixa no jogo usa o estilo) e serve à tela do ui.js. */
+/**
+ * No manifest o ui.css vai com o content.js do Auto capturar (a caixa no jogo usa o estilo) e serve à tela do ui.js.
+ * O Comparador PvE usa a moldura do painel dele (.pih-painel, .pih-btn…) e acrescenta o comparador.css.
+ */
 const CSS: { rel: string; se: (f: Flags) => boolean }[] = [
-  { rel: 'auto-capture/src/ui.css', se: (f) => !!(f.ondeCacar || f.autoCaptura) },
+  { rel: 'auto-capture/src/ui.css', se: (f) => !!(f.ondeCacar || f.autoCaptura || f.comparador) },
+  { rel: 'comparador/comparador.css', se: (f) => !!f.comparador },
   { rel: 'potencial/content.css', se: (f) => !!f.potencial },
   { rel: 'rate/rate.css', se: (f) => !!f.rate }
 ]
 
 /** Hook do WebSocket, catálogo do jogo, ritmo, motor e geo: a base do Auto capturar e do "Onde caçar?". */
 function base(f: Flags): boolean { return !!(f.autoCaptura || f.ondeCacar) }
+/** Hook do WebSocket (o estado do jogador) e catálogo do jogo: a base e também o Comparador PvE. */
+function nucleo(f: Flags): boolean { return base(f) || !!f.comparador }
 
 /** Scripts a injetar, os 'start' antes dos 'idle'. */
 export function scriptsDoPerfil(raiz: string, flags: Flags): ScriptModulo[] {
