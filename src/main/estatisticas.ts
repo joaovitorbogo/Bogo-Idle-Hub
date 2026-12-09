@@ -2,13 +2,13 @@
 // no localStorage a cada 20 s; aqui ficam as amostras da última hora (1 por minuto) para o ritmo recente.
 // Só na memória: a sessão em si continua guardada pelo jogo.
 import { EventEmitter } from 'node:events'
-import { escolherSessao, ritmos, type Amostra, type ResumoSessao } from '../shared/sessao-jogo'
+import { escolherSessao, ritmos, type Amostra, type FormatoSessao, type ResumoSessao } from '../shared/sessao-jogo'
 import type { DadosPlataformas } from '../shared/buffs'
 
 const PASSO = 60_000
 const GUARDAR = 70 * 60_000
 
-interface Conta { nick: string; amostras: Amostra[] }
+interface Conta { nick: string; amostras: Amostra[]; formato: FormatoSessao }
 
 /** Eventos: 'mudou' (sessão de hunt) e 'plataformas' (buffs e parceiros da Twitch/Kick). */
 export class EstatisticasJogo extends EventEmitter {
@@ -22,8 +22,9 @@ export class EstatisticasJogo extends EventEmitter {
     const achou = escolherSessao(entradas, prefixo, nick)
     if (!achou) return
     const ts = this.agora()
-    const c = this.contas.get(perfilId) ?? { nick: achou.nick, amostras: [] }
+    const c = this.contas.get(perfilId) ?? { nick: achou.nick, amostras: [], formato: achou.formato }
     c.nick = achou.nick
+    c.formato = achou.formato
     const ultima = c.amostras.at(-1)
     // A última amostra a menos de 1 min da penúltima é "provisória": a nova toma o lugar dela. Assim a lista fica
     // com uma amostra por minuto e a última é sempre a mais fresca.
@@ -67,7 +68,7 @@ export class EstatisticasJogo extends EventEmitter {
     for (const [id, c] of this.contas) {
       const ultima = c.amostras.at(-1)
       if (!ultima) continue
-      r[id] = { nick: c.nick, ms: ultima.s.ms, atualizadoEm: ultima.ts, ritmos: ritmos(c.amostras, agora) }
+      r[id] = { nick: c.nick, ms: ultima.s.ms, atualizadoEm: ultima.ts, ritmos: ritmos(c.amostras, agora), formato: c.formato }
     }
     return r
   }

@@ -4,6 +4,7 @@ import { ID_EXTENSAO_MODULOS } from '../shared/modulos'
 import { criarChromeShim } from './chrome-shim'
 import { instalarLimitadorFps } from '../shared/limitador-fps'
 import { instalarObservadorPlataformas } from '../shared/observador-plataformas'
+import { compactarSessao } from '../shared/sessao-jogo'
 // Limitador de fps no mundo da página (rAF e animações CSS infinitas): fps controlado pelo main.
 contextBridge.executeInMainWorld({ func: instalarLimitadorFps })
 ipcRenderer.on('perf:fps', (_e, fps: number) => {
@@ -55,7 +56,9 @@ if (sessao) {
       const entradas: DadosSessaoView['entradas'] = []
       for (let i = 0; i < localStorage.length && entradas.length < 20; i++) {
         const chave = localStorage.key(i)
-        if (chave?.startsWith(sessao.prefixo)) entradas.push({ chave, valor: localStorage.getItem(chave) })
+        if (!chave?.startsWith(sessao.prefixo)) continue
+        const valor = localStorage.getItem(chave)
+        entradas.push({ chave, valor: valor === null ? null : compactarSessao(valor) })
       }
       if (entradas.length) {
         const nick = sessao.seletorNick ? document.querySelector(sessao.seletorNick)?.textContent?.trim() || undefined : undefined

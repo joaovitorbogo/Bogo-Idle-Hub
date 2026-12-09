@@ -1,8 +1,11 @@
 // Estatísticas da "sessão de hunt" que o próprio PokeIdle guarda no localStorage (`sessao-hunt:<nick>`,
 // regravada a cada 2 s pelo cliente do jogo: contadores + `ms` de duração). O preload da conta lê, o main guarda as
 // amostras da última hora e o painel/relatório mostram total, média por hora e ritmo da última hora.
+// O One Piece Idle guarda a dele em `oip-ana-<id>` ({ ses, pausada }); sanearSessao converte para as mesmas métricas.
 
-export type GrupoMetrica = 'principal' | 'shiny' | 'drop'
+export type GrupoMetrica = 'principal' | 'shiny' | 'drop' | 'estrela'
+/** De que jogo veio a sessão (muda os rótulos e o que o cartão mostra). */
+export type FormatoSessao = 'pokeidle' | 'onepiece'
 export interface MetricaSessao { chave: string; grupo: GrupoMetrica }
 
 /** As métricas da sessão, na ordem em que aparecem (a mesma do jogo: `sessaoNova` + `DROPS_SESSAO`). */
@@ -25,7 +28,9 @@ export const METRICAS_SESSAO: readonly MetricaSessao[] = [
   { chave: 'tmPecaAoe', grupo: 'drop' },
   { chave: 'ticketMistico', grupo: 'drop' },
   { chave: 'ticketSafari', grupo: 'drop' },
-  { chave: 'fragOvoShiny', grupo: 'drop' }
+  { chave: 'fragOvoShiny', grupo: 'drop' },
+  // One Piece Idle: sombras seladas por raridade (fraco = 1★ … mítico = 7★).
+  ...[1, 2, 3, 4, 5, 6, 7].map((n) => ({ chave: `selados${n}`, grupo: 'estrela' as const }))
 ]
 const CHAVES = METRICAS_SESSAO.map((m) => m.chave)
 
@@ -36,13 +41,13 @@ export interface Ritmo { total: number; mediaH: number | null; recenteH: number 
 export type Ritmos = Record<string, Ritmo>
 
 /** O que o main manda ao painel por conta. */
-export interface ResumoSessao { nick: string; ms: number; atualizadoEm: number; ritmos: Ritmos }
+export interface ResumoSessao { nick: string; ms: number; atualizadoEm: number; ritmos: Ritmos; formato?: FormatoSessao }
 
 /** Opções do relatório: `'drops'` = todos os drops com valor > 0. */
 export type RitmoRelatorio = 'media' | 'recente' | 'ambos'
 export interface ConfigRelatorio { metricas: string[]; ritmo: RitmoRelatorio }
 export const RELATORIO_PADRAO: ConfigRelatorio = { metricas: ['xpTreinador', 'gold', 'abates', 'shiniesVistos', 'shinies', 'drops'], ritmo: 'ambos' }
-export const OPCOES_METRICAS = [...METRICAS_SESSAO.filter((m) => m.grupo !== 'drop').map((m) => m.chave), 'drops']
+export const OPCOES_METRICAS = [...METRICAS_SESSAO.filter((m) => m.grupo !== 'drop' && m.grupo !== 'estrela').map((m) => m.chave), 'drops']
 
 const H = 3_600_000
 const JANELA_RECENTE = 60 * 60_000
@@ -54,24 +59,76 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
+const objeto = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
+
+/** Raridades do One Piece Idle na ordem do jogo (TORD): a posição + 1 é o número de estrelas. */
+const RARIDADES_OP = ['fraco', 'comum', 'incomum', 'raro', 'epico', 'lendario', 'mitico']
+
+/**
+ * A sessão do One Piece Idle (`{ ses, pausada }`) nas métricas do Hub. Como no painel do jogo, vale a pausada
+ * quando existe. XP da conta → xpTreinador, XP do pirata → xpPokemon, berries (caçada + vendas) → gold,
+ * sombras seladas → capturas, cromas selados/vistos → shinies/shiniesVistos, selados por raridade → seladosN.
+ */
+function converterOnePiece(o: Record<string, unknown>): Record<string, unknown> | null {
+  const s = objeto(o.pausada) ?? objeto(o.ses)
+  if (!s) return null
+  const porTier = objeto(s.porTier) ?? {}
+  const r: Record<string, unknown> = {
+    ms: num(s.tCaca) * 1000, xpTreinador: s.xp, xpPokemon: s.xpN, gold: num(s.gold) + num(s.venda), abates: s.kills,
+    capturas: s.capt, shinies: s.skinsC, shiniesVistos: s.skinsV
+  }
+  RARIDADES_OP.forEach((t, i) => { r[`selados${i + 1}`] = objeto(porTier[t])?.c })
+  return r
+}
+
+/** Campos da sessão do One Piece que converterOnePiece lê (o resto, como as 300 últimas capturas, fica no jogo). */
+const CAMPOS_OP = ['tCaca', 'xp', 'xpN', 'gold', 'venda', 'kills', 'capt', 'skinsC', 'skinsV']
+
+/**
+ * O preload manda ao main só o necessário: a sessão do One Piece guarda listas de capturas e falhas que passam
+ * fácil dos 50 KB que o main aceita por entrada. PokeIdle e texto que não é JSON passam como estão.
+ */
+export function compactarSessao(valor: string): string {
+  let j: unknown
+  try { j = JSON.parse(valor) } catch { return valor }
+  const o = objeto(j)
+  if (!o || formatoDe(o) !== 'onepiece') return valor
+  const enxuta = (v: unknown): Record<string, unknown> | null => {
+    const s = objeto(v)
+    if (!s) return null
+    const r: Record<string, unknown> = {}
+    for (const k of CAMPOS_OP) if (k in s) r[k] = s[k]
+    const porTier: Record<string, unknown> = {}
+    for (const [t, x] of Object.entries(objeto(s.porTier) ?? {})) porTier[t] = { c: objeto(x)?.c }
+    r.porTier = porTier
+    return r
+  }
+  return JSON.stringify({ ses: enxuta(o.ses), pausada: enxuta(o.pausada) })
+}
+
+/** O formato da sessão crua: a do One Piece é um objeto com `ses`. */
+function formatoDe(o: Record<string, unknown>): FormatoSessao { return objeto(o.ses) ? 'onepiece' : 'pokeidle' }
+
 /** Só as métricas conhecidas, números finitos >= 0; null se não for um objeto. */
 export function sanearSessao(bruto: unknown): SessaoJogo | null {
-  if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return null
-  const o = bruto as Record<string, unknown>
+  const cru = objeto(bruto)
+  if (!cru) return null
+  const o = formatoDe(cru) === 'onepiece' ? converterOnePiece(cru) : cru
+  if (!o) return null
   const s = { ms: num(o.ms) } as SessaoJogo
   for (const k of CHAVES) s[k] = num(o[k])
   return s
 }
 
 /** Entre as sessões guardadas (uma por nick que já jogou nesta conta), a do nick atual; senão a de maior duração. */
-export function escolherSessao(entradas: { chave: string; valor: string | null }[], prefixo: string, nick?: string): { nick: string; sessao: SessaoJogo } | null {
-  const validas: { nick: string; sessao: SessaoJogo }[] = []
+export function escolherSessao(entradas: { chave: string; valor: string | null }[], prefixo: string, nick?: string): { nick: string; sessao: SessaoJogo; formato: FormatoSessao } | null {
+  const validas: { nick: string; sessao: SessaoJogo; formato: FormatoSessao }[] = []
   for (const e of entradas) {
     if (!e.chave.startsWith(prefixo) || !e.valor) continue
     let j: unknown
     try { j = JSON.parse(e.valor) } catch { continue }
     const s = sanearSessao(j)
-    if (s) validas.push({ nick: e.chave.slice(prefixo.length), sessao: s })
+    if (s) validas.push({ nick: e.chave.slice(prefixo.length), sessao: s, formato: formatoDe(j as Record<string, unknown>) })
   }
   if (!validas.length) return null
   const alvo = nick?.trim().toLowerCase()
@@ -120,11 +177,16 @@ export function somarRitmos(lista: readonly Ritmos[]): Ritmos {
   return r
 }
 
-/** As métricas que o relatório mostra, na ordem do jogo; `'drops'` expande para os drops com valor. */
-export function metricasVisiveis(escolhidas: readonly string[], r: Ritmos): string[] {
+/**
+ * As métricas que o relatório mostra, na ordem do jogo; `'drops'` expande para os drops com valor.
+ * No One Piece os cromas selados e as sombras por estrela (1★ a 7★) aparecem sempre; fora dele, nunca as estrelas.
+ */
+export function metricasVisiveis(escolhidas: readonly string[], r: Ritmos, formato: FormatoSessao = 'pokeidle'): string[] {
   const drops = escolhidas.includes('drops')
+  const op = formato === 'onepiece'
   return METRICAS_SESSAO
-    .filter((m) => escolhidas.includes(m.chave) || (drops && m.grupo === 'drop' && (r[m.chave]?.total ?? 0) > 0))
+    .filter((m) => m.grupo === 'estrela' ? op
+      : escolhidas.includes(m.chave) || (op && m.chave === 'shinies') || (drops && m.grupo === 'drop' && (r[m.chave]?.total ?? 0) > 0))
     .map((m) => m.chave)
 }
 

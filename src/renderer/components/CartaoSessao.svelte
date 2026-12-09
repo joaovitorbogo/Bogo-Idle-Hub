@@ -8,10 +8,15 @@
   let { resumo, cfg }: { resumo: ResumoSessao | undefined; cfg: ConfigRelatorio } = $props()
 
   const grupo = (k: string) => METRICAS_SESSAO.find((m) => m.chave === k)?.grupo
-  const visiveis = $derived(resumo ? metricasVisiveis(cfg.metricas, resumo.ritmos) : [])
-  const chips = $derived(visiveis.filter((k) => grupo(k) !== 'principal'))
+  const op = $derived(resumo?.formato === 'onepiece')
+  const visiveis = $derived(resumo ? metricasVisiveis(cfg.metricas, resumo.ritmos, resumo.formato) : [])
+  const chips = $derived(visiveis.filter((k) => grupo(k) === 'shiny' || grupo(k) === 'drop'))
+  const estrelas = $derived(visiveis.filter((k) => grupo(k) === 'estrela'))
   const linhas = $derived(visiveis.filter((k) => grupo(k) === 'principal'))
   const n = (v: number | null | undefined) => compacto(v, $idioma)
+  // No One Piece as mesmas métricas têm outro nome (XP da conta, berries, sombras seladas, cromas).
+  const ROTULOS_OP = ['xpTreinador', 'xpPokemon', 'gold', 'capturas', 'shiniesVistos', 'shinies']
+  const rotulo = (k: string) => $t((op && ROTULOS_OP.includes(k) ? 'met.op.' : 'met.') + k)
 </script>
 
 {#if !resumo}
@@ -21,10 +26,19 @@
     <div class="chips">
       {#each chips as k (k)}
         {@const r = resumo.ritmos[k]}
-        <span class="chip" class:shiny={grupo(k) === 'shiny'} class:zero={!r?.total}
+        <span class="chip" class:shiny={grupo(k) === 'shiny'} class:zero={!r?.total} class:pegou={op && k === 'shinies' && !!r?.total}
           title={r?.mediaH != null ? `${n(r.mediaH)}${$t('rel.por_hora')}` : undefined}>
-          <b>{n(r?.total)}</b> {$t('met.' + k)}
+          {#if op && k === 'shinies' && r?.total}✨ {/if}<b>{n(r?.total)}</b> {rotulo(k)}
         </span>
+      {/each}
+    </div>
+  {/if}
+  {#if estrelas.length}
+    <div class="chips estrelas" title={$t('met.op.estrelas_dica')}>
+      <span class="rot">{$t('met.op.estrelas')}</span>
+      {#each estrelas as k, i (k)}
+        {@const r = resumo.ritmos[k]}
+        <span class="chip" class:zero={!r?.total}>{$t('met.op.estrela', { n: i + 1 })} <b>{n(r?.total)}</b></span>
       {/each}
     </div>
   {/if}
@@ -32,7 +46,7 @@
     <div class="linhas">
       {#each linhas as k (k)}
         {@const r = resumo.ritmos[k]}
-        <span class="rot">{$t('met.' + k)}</span>
+        <span class="rot">{rotulo(k)}</span>
         <span class="tot">{n(r?.total)}</span>
         {#if cfg.ritmo !== 'recente'}<span class="h">{r?.mediaH != null ? `+${n(r.mediaH)}${$t('rel.por_hora')}` : '—'}</span>{/if}
         {#if cfg.ritmo !== 'media'}<span class="h rec" title={$t('rel.ultima_h')}>{r?.recenteH != null ? `${n(r.recenteH)}${$t('rel.por_hora')}` : '—'}</span>{/if}
@@ -48,6 +62,9 @@
   .chip b { color: var(--texto); font-variant-numeric: tabular-nums; }
   .chip.shiny b { color: #f5c542; }
   .chip.zero { opacity: 0.55; }
+  .chip.pegou { border-color: #f5c542; background: color-mix(in srgb, #f5c542 14%, var(--campo)); }
+  .estrelas { margin-top: 4px; align-items: center; }
+  .estrelas .rot { font-size: 12px; margin-right: 2px; }
   .linhas { display: grid; grid-template-columns: 1fr auto auto auto; gap: 2px 10px; align-items: baseline; font-size: 12px; margin-top: 4px; }
   .rot { color: var(--texto2); }
   .tot { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }

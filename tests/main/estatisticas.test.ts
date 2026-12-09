@@ -21,6 +21,15 @@ describe('EstatisticasJogo', () => {
     expect(r.ritmos.gold.recenteH).toBe(3000) // +1500 em 30 min
     expect(mudou).toHaveBeenCalledTimes(2)
   })
+  it('marca o formato da sessão (One Piece Idle: oip-ana-) para o cartão do Resumo', () => {
+    const e = new EstatisticasJogo(() => 0)
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', M, 1)])
+    e.registrar('p2', 'oip-ana-', [{ chave: 'oip-ana-7', valor: JSON.stringify({ ses: { tCaca: 120, skinsC: 1, porTier: { raro: { c: 2 } } } }) }])
+    expect(e.resumo().p1.formato).toBe('pokeidle')
+    expect(e.resumo().p2.formato).toBe('onepiece')
+    expect(e.resumo().p2.ritmos.selados4.total).toBe(2)
+    expect(e.resumo().p2.ritmos.shinies.total).toBe(1)
+  })
   it('no máximo uma amostra por minuto (a mais nova substitui) e só os últimos 70 min', () => {
     let agora = 0
     const e = new EstatisticasJogo(() => agora)
