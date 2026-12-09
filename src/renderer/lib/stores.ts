@@ -6,6 +6,7 @@ import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, 
 import type { ResumoDia } from './tipos'
 import type { ResumoSessao } from '../../shared/sessao-jogo'
 import * as api from './api'
+import { contarNovidades } from '../../shared/atividade'
 import { idioma } from './i18n'
 
 export type EstadosStream = Record<string, { estado: EstadoStream; canais: CanalStatus[] }>
@@ -19,6 +20,8 @@ export const estadosStream = writable<EstadosStream>({})
 export const eventos = writable<EventoHub[]>([]) // mais novo primeiro, no máximo 200
 export const resumo = writable<ResumoDia | null>(null)
 export const perf = writable<AmostraPerf | null>(null)
+/** Últimas 60 amostras de CPU/RAM (gráfico do monitor da tela Início). */
+export const historicoPerf = writable<{ cpu: number; ramMB: number }[]>([])
 /** Estatísticas da sessão de hunt por perfil (ver shared/sessao-jogo.ts). */
 export const estatisticas = writable<Record<string, ResumoSessao>>({})
 export const modo = writable<ModoVisual>('painel')
@@ -42,10 +45,36 @@ export const abaAtual = derived([abaJogo, abas], ([$a, $abas]) => abaValida($a, 
 /** As contas da aba em vigor: o que a barra lateral, o Painel, a Grade e o Foco mostram. */
 export const perfisVisiveis = derived([dados, abaAtual], ([$d, $a]) => perfisDaAba($d?.perfis ?? [], $a))
 
-/** Modais: 'novo' | id do perfil | undefined. */
+/** Modal do editor de conta: 'novo' | id do perfil | undefined. */
 export const editor = writable<string | undefined>(undefined)
-export const historicoAberto = writable(false)
-export const configAberta = writable(false)
+
+/** Preferência simples deste computador (localStorage), à prova de storage bloqueado. */
+function lembrado<T>(chave: string, padrao: T, valido: (v: unknown) => v is T) {
+  let ini = padrao
+  try { const v = JSON.parse(localStorage.getItem(chave) ?? 'null'); if (valido(v)) ini = v } catch { /* sem storage */ }
+  const w = writable<T>(ini)
+  w.subscribe((v) => { try { localStorage.setItem(chave, JSON.stringify(v)) } catch { /* sem storage */ } })
+  return w
+}
+
+/** Páginas da barra lateral. As views dos jogos só aparecem em 'jogo'. */
+export type Pagina = 'inicio' | 'jogo' | 'atividade' | 'extensoes' | 'configuracoes'
+const PAGINAS: Pagina[] = ['inicio', 'jogo', 'atividade', 'extensoes', 'configuracoes']
+export const pagina = lembrado<Pagina>('hub.pagina', 'inicio', (v): v is Pagina => PAGINAS.includes(v as Pagina))
+export const sidebarRecolhida = lembrado<boolean>('hub.sidebarRecolhida', false, (v): v is boolean => typeof v === 'boolean')
+/** Painel de Objetivos aberto ao lado das contas. */
+export const objetivosAberto = lembrado<boolean>('hub.objetivos', false, (v): v is boolean => typeof v === 'boolean')
+/** Última vez que a página Atividade foi vista (base do contador de novidades). */
+export const atividadeVista = lembrado<number>('hub.atividadeVista', 0, (v): v is number => typeof v === 'number')
+/** Com a Atividade aberta não há novidade: o que chega já está na tela. */
+export const novidades = derived([eventos, atividadeVista, pagina], ([$e, $v, $p]) => ($p === 'atividade' ? 0 : contarNovidades($e, $v)))
+
+/** Abre uma página; entrar na Atividade ou sair dela marca tudo como visto. */
+export function irPara(p: Pagina, gameId?: string): void {
+  if (gameId !== undefined) abaJogo.set(gameId)
+  if (p === 'atividade' || get(pagina) === 'atividade') atividadeVista.set(Date.now())
+  pagina.set(p)
+}
 
 const MAX_EVENTOS = 200
 
@@ -77,7 +106,7 @@ export async function iniciarStores(): Promise<() => void> {
       eventos.update((l) => [e, ...l].slice(0, MAX_EVENTOS))
       atualizarResumo()
     }),
-    api.ouvir(IPC.perf, (a: AmostraPerf) => perf.set(a)),
+    api.ouvir(IPC.perf, (a: AmostraPerf) => { perf.set(a); historicoPerf.update((h) => [...h, { cpu: a.total.cpu, ramMB: a.total.ramMB }].slice(-60)) }),
     api.ouvir(IPC.estatisticas, (e: Record<string, ResumoSessao>) => estatisticas.set(e)),
     api.ouvir(IPC.atualizacao, (e: EstadoAtualizacao) => atualizacao.set(e))
   ]
@@ -120,8 +149,11 @@ export function mudarModo(m: ModoVisual): void {
   persistirModo(m, get(focoId))
 }
 
-/** Foca um perfil no modo Foco. */
+/** Foca um perfil no modo Foco (abrindo a página do jogo dele). */
 export function focar(perfilId: string): void {
+  const p = get(dados)?.perfis.find((x) => x.id === perfilId)
+  if (p && get(abas).length > 1) abaJogo.set(p.gameId)
+  pagina.set('jogo')
   focoId.set(perfilId)
   modo.set('foco')
   persistirModo('foco', perfilId)

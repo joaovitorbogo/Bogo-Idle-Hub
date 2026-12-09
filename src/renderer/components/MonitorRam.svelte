@@ -1,5 +1,5 @@
 <script lang="ts">
-  // RAM/CPU do topo; clicar abre o detalhe por parte do Hub e por conta.
+  // RAM do rodapé; clicar abre o detalhe por parte do Hub e por conta.
   import { dados, perf } from '../lib/stores'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
@@ -13,7 +13,7 @@
 </script>
 
 <button class="uso" onclick={() => { aberto = true }} title={$t('ram.abrir')}>
-  {$t('topo.ram')} {$perf ? gb($perf.total.ramMB) : '—'} · {$t('topo.cpu')} {$perf ? $perf.total.cpu.toFixed(0) + '%' : '—'}
+  {$t('topo.ram')} <b>{$perf ? gb($perf.total.ramMB) : '—'}</b>
 </button>
 
 {#if aberto}
@@ -46,6 +46,7 @@
 
 <style>
   .uso { background: none !important; border: none !important; color: var(--texto2) !important; font-variant-numeric: tabular-nums; margin-right: 6px; padding: 4px 6px !important; }
+  .uso b { color: var(--texto); font-weight: 500; }
   .uso:hover { color: var(--texto) !important; }
   .total { margin: 0 0 8px; font-size: 14px; }
   h3 { margin: 12px 0 6px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--texto2); }

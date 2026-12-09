@@ -12,7 +12,7 @@
   import Notificacoes from './Notificacoes.svelte'
   import Atualizacao from './Atualizacao.svelte'
 
-  let { onfechar }: { onfechar: () => void } = $props()
+  let { onfechar, embutido = false }: { onfechar: () => void; embutido?: boolean } = $props()
 
   const cfg: Configuracoes = $state(structuredClone($state.snapshot($dados!.config)))
   // O chat ID nasce vazio para o bind funcionar; gravar() normaliza (vazio vira ausente).
@@ -57,7 +57,7 @@
   }
 </script>
 
-<Modal titulo={$t('cfg.titulo')} {onfechar} largura={560}>
+<Modal titulo={$t('cfg.titulo')} {onfechar} {embutido} largura={560}>
   <div class="col">
     <label>{$t('cfg.idioma')}
       <select bind:value={cfg.idioma} onchange={gravar}><option value="pt-BR">Português (Brasil)</option><option value="en">English</option></select>
@@ -119,7 +119,7 @@
       <legend>{$t('atu.titulo')}</legend>
       <Atualizacao />
     </fieldset>
-    <footer><button class="primario" onclick={onfechar}>{$t('cfg.fechar')}</button></footer>
+    {#if !embutido}<footer><button class="primario" onclick={onfechar}>{$t('cfg.fechar')}</button></footer>{/if}
   </div>
 </Modal>
 

@@ -6,7 +6,7 @@
   import { horaLocal } from '../lib/visual'
   import Modal from './Modal.svelte'
 
-  let { onfechar }: { onfechar: () => void } = $props()
+  let { onfechar, embutido = false }: { onfechar: () => void; embutido?: boolean } = $props()
 
   const TIPOS: TipoEvento[] = ['conectada', 'caiu', 'recarregou', 'voltou', 'precisa_atencao', 'pontos', 'bonus', 'raid',
     'troca_ok', 'troca_falhou', 'troca_pulada', 'relogar', 'ext', 'info', 'erro']
@@ -27,7 +27,7 @@
   const apelido = (id?: string) => $dados?.perfis.find((p) => p.id === id)?.apelido ?? ''
 </script>
 
-<Modal titulo={$t('hist.titulo')} {onfechar} largura={760}>
+<Modal titulo={embutido ? $t('nav.atividade') : $t('hist.titulo')} {onfechar} {embutido} largura={760}>
   <div class="filtros">
     <label>{$t('hist.perfil')}
       <select bind:value={perfilId}>
