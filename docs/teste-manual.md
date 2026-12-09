@@ -49,6 +49,9 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   o Histórico mostra "Treinador: … entrou no posto da Casa #…" e "… chegou ao nível …".
 - [ ] Treinador de XP com todos os filtrados no nível alvo: um alerta "todos os filtrados chegaram ao nível …" e as vagas
   ficam com o topo da ordem. Desligar o módulo: nada mais é trocado (sem recarregar a conta).
+- [ ] Treinador de XP ao recarregar/reconectar a conta: nenhum posto é esvaziado e nenhum Exp. Share é tirado enquanto
+  a conta sincroniza. Se o editor mostrar "Parado: não reconheci a Coleção ★ desta conta", avisar (o formato do jogo
+  mudou). Com nota mínima > 0, os pokémons filtrados batem com a nota mostrada no jogo.
 
 ## One Piece Idle
 

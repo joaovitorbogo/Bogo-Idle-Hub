@@ -477,3 +477,94 @@ describe('treinador.js: ciclo', () => {
     expect(r.timeouts.some((x) => x.ms === 10_000)).toBe(true)
   })
 })
+
+describe('treinador.js: falha fechado com estado incompleto', () => {
+  async function ligado(eu: any, o: Opcoes & { cfg?: Pk } = {}) {
+    const r = carregar({ ...o, storage: { hub_treinador: CFG(o.cfg), hub_treinador_ativo: true, ...(o.storage ?? {}) } })
+    await tick()
+    r.enviados.length = 0
+    r.handlers.estado(eu)
+    return r
+  }
+  const estadoGravado = (r: any) => r.storage.hub_treinador_estado as any
+  const ultimoEstado = (r: any) => r.sets.filter((s: any) => 'hub_treinador_estado' in s).length
+  /** Deixa o freio de 5 s passar e roda o ciclo de novo. */
+  const reciclar = (r: any, eu?: any) => { r.relogio.t += 6000; if (eu) r.handlers.estado(eu); else r.tr.ciclo() }
+
+  it('motivoParaNaoAgir devolve null numa conta normal', () => {
+    const { interno } = carregar()
+    const eu = conta({ casas: [['rara', [1]]], pokemons: [pk(1, 10), pk(2, 20)] })
+    expect(interno.motivoParaNaoAgir(eu, CFG(), (p: Pk) => (p.id === 1 ? 5 : 6))).toBeNull()
+  })
+
+  it('lista de pokémons vazia: não envia e diz o motivo', async () => {
+    const r = await ligado({ ...conta({ casas: [['rara', [1]]], xp: 1, pokemons: [pk(1, 10)] }), pokemons: [] })
+    expect(r.enviados).toEqual([])
+    expect(estadoGravado(r).proximo).toBe('esperando a lista de pokémons da conta')
+  })
+
+  it('pokémon do posto fora da lista: não envia e diz o motivo', async () => {
+    const r = await ligado(conta({ casas: [['rara', [7]]], xp: 1, pokemons: [pk(1, 10), pk(2, 20)] }))
+    expect(r.enviados).toEqual([])
+    expect(estadoGravado(r).proximo).toBe('esperando a conta sincronizar (pokémon do posto fora da lista)')
+  })
+
+  it('ocupante de posto que parece Depot (Coleção ★ não reconhecida): não envia', async () => {
+    const r = await ligado(conta({ casas: [['rara', [1]]], xp: 1, travados: [], pokemons: [pk(1, 10), pk(2, 20)] }))
+    expect(r.enviados).toEqual([])
+    expect(estadoGravado(r).proximo).toBe('não reconheci a Coleção ★ desta conta; nada será trocado')
+  })
+
+  it('nota ausente para mais da metade: não envia', async () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 10), pk(2, 20), pk(3, 30)] })
+    const r = await ligado(eu, { cfg: { notaMin: 5 } })
+    r.interno.usarNota(() => undefined, new Map())
+    reciclar(r)
+    expect(r.enviados).toEqual([])
+    expect(estadoGravado(r).proximo).toBe('a nota do jogo não veio para estes pokémons; nada será trocado')
+  })
+
+  it('reconexão: estado sem pokémons não esvazia o posto, e o estado completo volta a manter o 1', async () => {
+    const eu = conta({ casas: [['rara', [1]]], pokemons: [pk(1, 10), pk(2, 20)] })
+    const r = await ligado(eu)
+    expect(r.enviados).toEqual([])
+    reciclar(r, { ...eu, pokemons: [] })
+    expect(r.enviados).toEqual([])
+    reciclar(r, eu)
+    expect(r.enviados).toEqual([])
+    expect(eu.casa.lista[0].postos).toEqual([1])
+  })
+
+  it('3ª falha seguida ao carregar a nota: alerta uma vez só', async () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 10), pk(2, 20)] })
+    const r = await ligado(eu, { cfg: { notaMin: 5 } })
+    let usados = 0
+    const rodar = async () => {
+      await tick(); await tick()
+      for (; usados < r.timeouts.length; usados++) if (r.timeouts[usados].ms === 60000) r.timeouts[usados].fn()
+    }
+    const alertas = () => r.relatos.filter((x) => x.tipo === 'alerta' && x.texto.includes('não consegui carregar a nota'))
+    await rodar(); r.relogio.t += 61_000; r.tr.ciclo()
+    await rodar(); expect(alertas()).toHaveLength(0)
+    r.relogio.t += 61_000; r.tr.ciclo()
+    await rodar(); expect(alertas()).toHaveLength(1)
+    r.relogio.t += 61_000; r.tr.ciclo()
+    await rodar(); expect(alertas()).toHaveLength(1)
+    expect(alertas()[0].texto).toBe('Treinador: não consegui carregar a nota do jogo; com filtro ou ordem por nota o Treinador fica parado')
+  })
+
+  it('estado que volta ao gravado dentro dos 5 s: o timer atrasado não grava o velho', async () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 10, { apelido: 'Pika' }), pk(2, 20)] })
+    const r = await ligado(eu)
+    const n = ultimoEstado(r)
+    const antes = r.timeouts.length
+    r.relogio.t += 1000
+    eu.pokemons.push(pk(3, 5)); (eu.automation.pokemonTravado as number[]).push(3)
+    r.tr.ciclo() // muda a fila (2 -> 3): fica pendente
+    eu.pokemons.pop(); (eu.automation.pokemonTravado as number[]).pop()
+    r.relogio.t += 1000
+    r.tr.ciclo() // volta ao gravado
+    for (const t of r.timeouts.slice(antes)) if (t.ms < 6000) t.fn()
+    expect(ultimoEstado(r)).toBe(n)
+  })
+})

@@ -292,6 +292,7 @@
   // Nota (shared/nota-pokemon.mjs do jogo) e espécies (game.js): só carregadas quando a config precisa da nota.
   let notaFn = null
   let carregandoNota = false
+  let falhasNota = 0
   function usarNota(fn, mapa) { notaFn = typeof fn === 'function' ? fn : null; if (mapa) especies = mapa }
   async function carregarNota() {
     if (carregandoNota || notaFn) return
@@ -304,6 +305,8 @@
     } catch (e) {
       console.warn('[Bogo-Idle-Hub] Treinador: nota do jogo indisponível', e)
     } finally {
+      if (notaFn) falhasNota = 0
+      else if (++falhasNota === 3) relatar('alerta', 'não consegui carregar a nota do jogo; com filtro ou ordem por nota o Treinador fica parado')
       // Falhou: tenta de novo em 1 min (o próximo ciclo depois disso chama de novo).
       setTimeout(() => { carregandoNota = false }, notaFn ? 0 : 60000)
     }
@@ -324,7 +327,7 @@
       try {
         const esp = especies && typeof especies.get === 'function' ? especies.get(pk.speciesId) : null
         const r = notaFn ? notaFn(pk, esp) : null
-        const v = typeof r === 'number' ? r : Number(r && r.nota)
+        const v = typeof r === 'number' ? r : r == null ? NaN : Number(r.nota)
         n = Number.isFinite(v) ? v : null
       } catch { n = null }
       cache.set(id, n)
@@ -338,6 +341,27 @@
     f.n++
     f.ate = t + Math.min(ESPERA_MAX_MS, ESPERA_MIN_MS * 2 ** (f.n - 1))
     falhas.set(chave, f)
+  }
+
+  /**
+   * Falha fechado: devolve o motivo (texto pt-BR) para NÃO mexer em nada quando o estado da conta está incompleto ou
+   * não é reconhecido; null quando pode agir. Sem isso, "ninguém passa nos filtros" esvaziaria postos e Exp. Share.
+   */
+  function motivoParaNaoAgir(eu, c, nota) {
+    const pokemons = eu && Array.isArray(eu.pokemons) ? eu.pokemons : []
+    if (!pokemons.length) return 'esperando a lista de pokémons da conta'
+    const porId = new Map(pokemons.filter((pk) => pk && idDe(pk.id) != null).map((pk) => [idDe(pk.id), pk]))
+    const travados = travadosDe(eu)
+    const ocupantes = postosDe(eu).map((p) => p.atual).filter((id) => id != null)
+    if (ocupantes.some((id) => !porId.has(id))) return 'esperando a conta sincronizar (pokémon do posto fora da lista)'
+    if (ocupantes.some((id) => localDe(porId.get(id), travados) === 'depot')) return 'não reconheci a Coleção ★ desta conta; nada será trocado'
+    if (c.notaMin > 0 || c.ordem === 'nota') {
+      const ativoId = idDe(eu.activeId)
+      const base = pokemons.filter((pk) => pk && idDe(pk.id) != null && idDe(pk.id) !== ativoId && localDe(pk, travados) !== 'depot')
+      const semNota = base.filter((pk) => nota(pk) == null).length
+      if (semNota > 0 && semNota > base.length / 2) return 'a nota do jogo não veio para estes pokémons; nada será trocado'
+    }
+    return null
   }
 
   /** Avisa no Histórico quem estava numa vaga e cruzou o nível alvo. */
@@ -380,7 +404,7 @@
       proximoEm: proximoEm || 0
     }
     const j = JSON.stringify(est)
-    if (j === pubJson) return
+    if (j === pubJson) { pubPendente = null; return }
     pubPendente = est
     const t = agora()
     if (t - pubUltimo >= FREIO_ESTADO_MS) gravarEstado()
@@ -405,7 +429,10 @@
       publicar(null, 'carregando a nota do jogo', 0)
       return
     }
-    const plano = planejar(eu, cfg, criarNota())
+    const nota = criarNota()
+    const motivo = motivoParaNaoAgir(eu, cfg, nota)
+    if (motivo) { publicar(null, motivo, 0); return }
+    const plano = planejar(eu, cfg, nota)
     avisarNiveis(eu, plano)
     avisarFila(plano)
 
@@ -479,7 +506,7 @@
       ativo: () => ativo,
       pronto: () => pronto,
       usarNota, pendente: () => pendente,
-      idDe, candidatos, postosDe, planejar, passos, proximoPasso, atualDoPosto, nomeDe,
+      idDe, candidatos, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, atualDoPosto, nomeDe,
     }
   }
 })()
