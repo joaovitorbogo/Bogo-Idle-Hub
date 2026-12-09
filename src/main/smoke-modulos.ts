@@ -126,6 +126,24 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   const poderes = await esperar(() => js<string>(wc, lerPoderes).then((t) => t.includes(' x ') && t), 5000,
     () => 'o Comparador PvE não mostrou o resultado das fichas de exemplo')
   if (poderes !== '2.496.351 x 2.408.340 -3,5%') throw new Error(`o Comparador PvE calculou ${poderes} (o original dá 2.496.351 x 2.408.340 -3,5%)`)
+  // "Da conta" ordenado: dois Blastoise da conta (o de nível menor é o mais forte), por poder e depois por nível.
+  // (A página do smoke é data: e não tem localStorage: a ordem não fica salva aqui; começa no padrão, por poder.)
+  const errConta = await js<string>(wc, `(() => { try {
+    const ivs = (n) => ({ hp: n, atk: n, def: n, spAtk: n, spDef: n, speed: n });
+    window.__pokeidleHunt.emit('estado', { activeId: 1, pokemons: [
+      { id: 1, nome: 'Fraco', speciesId: 9, level: 900, potencia: 1, quality: 0.9, shiny: false, ivs: ivs(5) },
+      { id: 2, nome: 'Forte', speciesId: 9, level: 700, potencia: 5, quality: 1.7, shiny: false, ivs: ivs(32) }] });
+    document.querySelector('.pih-cmp-painel [data-acao="recolher"]')?.click();
+    document.querySelector('.pih-cmp-painel [data-lado="b"] [data-modo="conta"]').click(); return '' } catch (e) { return String(e && e.stack || e) } })()`)
+  if (errConta) throw new Error(`"Da conta" no Comparador PvE: ${errConta}`)
+  const listaConta = `[...document.querySelectorAll('.pih-cmp-painel [data-lado="b"] [data-conta] option')].slice(1).map((o) => o.textContent.split(' · ')[0]).join(',')`
+  const porPoder = await esperar(() => js<string>(wc, listaConta).then((t) => t.includes(',') && t), 3000, () => 'a lista "Da conta" não apareceu')
+  if (porPoder !== 'Forte,Fraco') throw new Error(`"Da conta" por poder estimado saiu ${porPoder} (esperado Forte,Fraco)`)
+  await js(wc, `(() => { const s = document.querySelector('.pih-cmp-painel [data-lado="b"] [data-ordem]'); s.value = 'nivel'; s.dispatchEvent(new Event('change')) })()`)
+  const porNivel = await js<string>(wc, listaConta)
+  if (porNivel !== 'Fraco,Forte') throw new Error(`"Da conta" por nível saiu ${porNivel} (esperado Fraco,Forte)`)
+  await js(wc, `document.querySelector('.pih-cmp-painel [data-lado="b"] [data-sentido]').click()`)
+  if (await js<string>(wc, listaConta) !== 'Forte,Fraco') throw new Error('o botão de sentido não inverteu a lista "Da conta"')
   await js(wc, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   if (await js<boolean>(wc, `!!document.querySelector('.pih-cmp-painel')`)) throw new Error('Esc não fechou o painel do Comparador PvE')
   // Desfaz: sem o Auto Hunt o Auto capturar volta a flutuar no corpo (o passo 3 clica nele) e o "Em campo" sai.
@@ -194,6 +212,6 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   if (a.modulos.acordado()) throw new Error('o powerSaveBlocker continuou ligado sem páginas com módulos')
 
   return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
-    'Comparador PvE acima do Auto Hunt sem oscilar e com o poder do original, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
+    'Comparador PvE acima do Auto Hunt sem oscilar, com o poder do original e a lista da conta ordenada, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
     'ao vivo ao desligar, powerSaveBlocker e limpeza'
 }

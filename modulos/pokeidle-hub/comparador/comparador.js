@@ -35,6 +35,15 @@
     b: { modo: 'ficha', ficha: '', contaId: '' },
   };
   let nivelTxt = '';
+  // Ordem da lista "Da conta" (a mesma nos dois lados), lembrada nesta página do jogo.
+  const ORDENS = { poder: 'Poder estimado', nivel: 'Nível', nota: 'Nota (qualidade)', iv: 'IV total', nome: 'Nome' };
+  const CHAVE_ORDEM = 'hub_cmp_ordem';
+  let ordem = { criterio: 'poder', desc: true };
+  try {
+    const o = JSON.parse(localStorage.getItem(CHAVE_ORDEM) || 'null');
+    if (o && ORDENS[o.criterio]) ordem = { criterio: o.criterio, desc: o.desc !== false };
+  } catch { /* sem storage: fica o padrão */ }
+  const gravarOrdem = () => { try { localStorage.setItem(CHAVE_ORDEM, JSON.stringify(ordem)); } catch { /* idem */ } };
   let recolhido = false;
   let resultado = null; // { r, looks, versao }
   let mensagem = { texto: '', erro: false };
@@ -42,6 +51,7 @@
 
   // ---- catálogo (ao vivo, só ao abrir) ---------------------------------------------------
   let catalogo = null;
+  let catPronto = null; // o mesmo catálogo, já carregado (a lista ordenada por poder lê sem esperar)
   function carregarCatalogo() {
     return (catalogo ??= (async () => {
       if (typeof PIH.carregarJogo !== 'function') throw Error('o catálogo do jogo (game.js) não foi carregado');
@@ -53,7 +63,7 @@
         const mis = await import(`${location.origin}/shared/mistico.mjs`);
         if (typeof mis.ehLendarioOuMitico === 'function') ehLendario = (id) => !!mis.ehLendarioOuMitico(id);
       } catch { /* fica a lista do comparador original */ }
-      return { cat, ehLendario, versao: jogo.versao ?? null };
+      return (catPronto = { cat, ehLendario, versao: jogo.versao ?? null });
     })().catch((err) => { catalogo = null; throw err; }));
   }
 
@@ -230,12 +240,61 @@
       : '<div class="pih-cmp-info pih-dim">Nenhum pokémon em campo. Coloque um em campo ou escolha outra opção.</div>';
   }
 
+  /** Nível da comparação digitado (válido), ou null: o poder da lista é então o de cada um no nível atual. */
+  const nivelComum = () => { const n = Number(nivelTxt.trim()); return nivelTxt.trim() && Number.isInteger(n) && n >= 1 && n <= 9999 ? n : null; };
+
   function blocoConta(s) {
-    if (!eu) return '<div class="pih-cmp-info pih-dim">Esperando o jogo conectar…</div>';
-    const lista = [...(eu.pokemons ?? [])].sort((x, y) => (y.level ?? 0) - (x.level ?? 0) || String(x.nome).localeCompare(String(y.nome)));
-    if (!lista.length) return '<div class="pih-cmp-info pih-dim">A conta não tem pokémon.</div>';
-    const ops = lista.map((pk) => `<option value="${esc(pk.id)}" ${String(pk.id) === String(s.contaId) ? 'selected' : ''}>${esc(rotuloPk(pk))}${pk.id === eu.activeId ? ' (em campo)' : ''}</option>`).join('');
-    return `<select class="pih-cmp-select" data-conta><option value="">Escolha um pokémon…</option>${ops}</select>`;
+    if (!eu) return '<div class="pih-cmp-conta"><div class="pih-cmp-info pih-dim">Esperando o jogo conectar…</div></div>';
+    const pks = eu.pokemons ?? [];
+    if (!pks.length) return '<div class="pih-cmp-conta"><div class="pih-cmp-info pih-dim">A conta não tem pokémon.</div></div>';
+    // Por poder precisa do catálogo: até ele chegar, a lista sai por nível e é refeita quando carregar.
+    const porPoder = ordem.criterio === 'poder';
+    const esperando = porPoder && !catPronto;
+    if (esperando) carregarCatalogo().then(redesenharContas, () => {});
+    const nv = nivelComum();
+    const lista = M.ordenarConta(pks, {
+      criterio: esperando ? 'nivel' : ordem.criterio, desc: ordem.desc,
+      especieDe: catPronto?.cat.especie, nivel: nv, opcoes: { ehLendario: catPronto?.ehLendario },
+    });
+    const ops = lista.map(({ pk, poder }) => `<option value="${esc(pk.id)}" ${String(pk.id) === String(s.contaId) ? 'selected' : ''}>${esc(rotuloPk(pk))}${porPoder && !esperando ? ` · PvE ${poder == null ? '—' : fmt(poder)}` : ''}${pk.id === eu.activeId ? ' (em campo)' : ''}</option>`).join('');
+    const criterios = Object.entries(ORDENS).map(([c, rot]) => `<option value="${c}" ${c === ordem.criterio ? 'selected' : ''}>${c === 'poder' ? `${rot} (${nv ? `Nv ${fmt(nv)}` : 'nível atual'})` : rot}</option>`).join('');
+    const sentido = ordem.desc ? '↓ maior primeiro' : '↑ menor primeiro';
+    return `<div class="pih-cmp-conta">
+      <div class="pih-cmp-ordem"><label>Ordenar por <select class="pih-cmp-select" data-ordem>${criterios}</select></label>
+        <button type="button" class="pih-cmp-sentido" data-sentido title="Inverter a ordem">${ordem.criterio === 'nome' ? (ordem.desc ? '↓ Z → A' : '↑ A → Z') : sentido}</button>
+        ${esperando ? '<small class="pih-dim">calculando o poder…</small>' : ''}</div>
+      <select class="pih-cmp-select" data-conta><option value="">Escolha um pokémon… (${fmt(pks.length)})</option>${ops}</select>
+    </div>`;
+  }
+
+  /** Refaz só as listas "Da conta" (sem tocar no resto do painel nem no foco de quem digita o nível). */
+  function redesenharContas() {
+    if (!painel) return;
+    for (const lado of ['a', 'b']) {
+      const s = lados[lado];
+      const caixa = painel.querySelector(`[data-lado="${lado}"]`);
+      const atual = caixa?.querySelector('.pih-cmp-conta');
+      if (s.modo !== 'conta' || !atual) continue;
+      atual.outerHTML = blocoConta(s);
+      ligarConta(caixa, s);
+    }
+  }
+
+  function ligarConta(caixa, s) {
+    const sel = caixa.querySelector('[data-conta]');
+    sel?.addEventListener('change', () => { s.contaId = sel.value; comparar(true); });
+    const crit = caixa.querySelector('[data-ordem]');
+    crit?.addEventListener('change', () => {
+      // Nome começa de A → Z; os números, do maior.
+      ordem = { criterio: crit.value, desc: crit.value !== 'nome' };
+      gravarOrdem(); redesenharContas();
+      painel?.querySelector(`[data-lado="${caixa.dataset.lado}"] [data-ordem]`)?.focus();
+    });
+    caixa.querySelector('[data-sentido]')?.addEventListener('click', () => {
+      ordem = { ...ordem, desc: !ordem.desc };
+      gravarOrdem(); redesenharContas();
+      painel?.querySelector(`[data-lado="${caixa.dataset.lado}"] [data-sentido]`)?.focus();
+    });
   }
 
   function blocoLado(lado) {
@@ -395,6 +454,7 @@
   }
 
   let timerComparar = 0;
+  let timerContas = 0;
   function agendarComparar() {
     clearTimeout(timerComparar);
     timerComparar = setTimeout(() => { if (painel && prontos()) comparar(true); }, 450);
@@ -423,7 +483,12 @@
     painel.querySelector('[data-acao="limpar"]')?.addEventListener('click', limpar);
     painel.querySelector('[data-acao="recolher"]')?.addEventListener('click', () => { recolhido = !recolhido; desenhar(); });
     const nivel = painel.querySelector('[data-nivel]');
-    nivel?.addEventListener('input', () => { nivelTxt = nivel.value; agendarComparar(); });
+    nivel?.addEventListener('input', () => {
+      nivelTxt = nivel.value;
+      agendarComparar();
+      // A lista por poder usa o nível da comparação: acompanha (só as listas; o foco fica no campo do nível).
+      if (ordem.criterio === 'poder') { clearTimeout(timerContas); timerContas = setTimeout(redesenharContas, 450); }
+    });
     for (const caixa of painel.querySelectorAll('[data-lado]')) {
       const s = lados[caixa.dataset.lado];
       for (const b of caixa.querySelectorAll('[data-modo]')) {
@@ -438,8 +503,7 @@
       const ficha = caixa.querySelector('.pih-cmp-ficha');
       ficha?.addEventListener('input', () => { s.ficha = ficha.value; agendarComparar(); });
       ficha?.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); comparar(false); } });
-      const sel = caixa.querySelector('[data-conta]');
-      sel?.addEventListener('change', () => { s.contaId = sel.value; comparar(true); });
+      ligarConta(caixa, s);
     }
   }
 

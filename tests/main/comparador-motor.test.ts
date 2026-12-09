@@ -201,4 +201,44 @@ describe('comparador: motor do Hub x motor do comparador.html', () => {
     expect(comRegra.stats.hp).toBeGreaterThan(semRegra.stats.hp * 3.9)
     expect(comRegra.power).toBeGreaterThan(semRegra.power * 50) // ×4 em todos os stats: o poder sobe ~4⁴ vezes
   })
+
+  describe('ordenarConta ("Da conta" ordenado por poder, nível, nota, IV ou nome)', () => {
+    const ivs = (n: number) => ({ hp: n, atk: n, def: n, spAtk: n, spDef: n, speed: n })
+    // Charizard alto nível e fraco de nota; Blastoise médio e ótimo; Surskit baixo; um sem IVs (dado incompleto).
+    const pks = [
+      { id: 1, nome: 'Charizard', speciesId: 6, level: 800, potencia: 1, quality: 0.9, shiny: false, ivs: ivs(10) },
+      { id: 2, nome: 'Blastoise', speciesId: 9, level: 600, potencia: 5, quality: 1.7, shiny: false, ivs: ivs(32) },
+      { id: 3, nome: 'Surskit', speciesId: 283, level: 50, potencia: 2, quality: 1.2, shiny: false, ivs: ivs(20) },
+      { id: 4, nome: 'Abra', speciesId: 63, level: 900, potencia: 1, quality: 1.0, shiny: false, ivs: {} }
+    ]
+    const ids = (l: { pk: { id: number } }[]) => l.map((x) => x.pk.id)
+
+    it('poder estimado: maior primeiro, cada um no nível atual; sem dados para calcular vai para o fim', () => {
+      const { M, cat } = motorHub()
+      const l = M.ordenarConta(pks, { criterio: 'poder', desc: true, especieDe: cat.especie })
+      expect(ids(l)).toEqual([2, 1, 3, 4])
+      const esperado = M.ladoNoNivel(M.pokemonDoJogo(pks[1]), 600, cat.especie(9)).powerWithMoveCooldown
+      expect(l[0].poder).toBe(esperado)
+      expect(l[3].poder).toBeNull()
+      // Crescente: o sem poder continua no fim.
+      expect(ids(M.ordenarConta(pks, { criterio: 'poder', desc: false, especieDe: cat.especie }))).toEqual([3, 1, 2, 4])
+    })
+
+    it('poder no nível da comparação: todos projetados no mesmo nível', () => {
+      const { M, cat } = motorHub()
+      const l = M.ordenarConta(pks, { criterio: 'poder', desc: true, especieDe: cat.especie, nivel: 1000 })
+      expect(l[0].poder).toBe(M.ladoNoNivel(M.pokemonDoJogo(pks[1]), 1000, cat.especie(9)).powerWithMoveCooldown)
+      expect(ids(l)[0]).toBe(2)
+    })
+
+    it('nível, nota (qualidade), IV total e nome; empate desempata pelo nome', () => {
+      const { M } = motorHub()
+      expect(ids(M.ordenarConta(pks, { criterio: 'nivel', desc: true }))).toEqual([4, 1, 2, 3])
+      expect(ids(M.ordenarConta(pks, { criterio: 'nota', desc: true }))).toEqual([2, 3, 4, 1])
+      expect(ids(M.ordenarConta(pks, { criterio: 'iv', desc: true }))).toEqual([2, 3, 1, 4])
+      expect(ids(M.ordenarConta(pks, { criterio: 'nome', desc: false }))).toEqual([4, 2, 1, 3])
+      const empate = [{ ...pks[0], id: 7, nome: 'Zubat', level: 5 }, { ...pks[0], id: 8, nome: 'Arbok', level: 5 }]
+      expect(ids(M.ordenarConta(empate, { criterio: 'nivel', desc: true }))).toEqual([8, 7])
+    })
+  })
 })

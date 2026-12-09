@@ -62,7 +62,8 @@ O **Comparador PvE** é do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copi
 uma versão nova da extensão, mantenha a pasta `comparador/` como está.
 
 - `comparador/motor.js` — porte fiel do motor do "Comparador de melhoria PvE" (`comparador.html`: `PokeIdlePvePower`,
-  `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. As espécies vêm do
+  `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. Do Hub, sem par no
+  original: `ordenarConta` (a lista "Da conta" por poder estimado, nível, nota, IV total ou nome). As espécies vêm do
   catálogo que `PIH.carregarJogo()` (game.js) monta ao vivo, convertidas por `especieDoJogo`; os 630 KB do
   `window.PI_ESPECIES` do HTML não vêm para o Hub. Duas diferenças, as duas regras do próprio jogo: TM elemental física
   (`tmFisico`, só o pokémon do jogo informa) e, na página, lendário/mítico pelo `ehLendarioOuMitico` do
