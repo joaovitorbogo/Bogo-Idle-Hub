@@ -1,5 +1,6 @@
 // Funções tipadas finas sobre window.hub.
 import { IPC, type EstadoRelatorio, type PedidoRelatorio, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
+import type { DadosPlataformas } from '../../shared/buffs'
 import type { AcaoAtualizacao, EstadoAtualizacao } from '../../shared/atualizacao'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
@@ -19,6 +20,7 @@ export const removerConta = (id: string): Promise<void> => hub().invoke(IPC.remo
 export const salvarConfig = (c: Configuracoes): Promise<void> => hub().invoke(IPC.salvarConfig, c)
 export const acaoPerfil = (p: PedidoAcaoPerfil): Promise<void> => hub().invoke(IPC.acaoPerfil, p)
 export const estatisticas = (): Promise<Record<string, ResumoSessao>> => hub().invoke(IPC.estatisticas)
+export const plataformas = (): Promise<Record<string, DadosPlataformas>> => hub().invoke(IPC.plataformas)
 export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invoke(IPC.recentes, f)
 export const resumo = (): Promise<ResumoDia> => hub().invoke(IPC.resumo)
 export const relatorioAcao = (p: PedidoRelatorio): Promise<EstadoRelatorio> => hub().invoke(IPC.relatorio, p)

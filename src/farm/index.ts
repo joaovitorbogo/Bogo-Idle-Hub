@@ -4,6 +4,7 @@ import { relogioReal } from '../shared/relogio'
 import { loginDeviceCode, novoDeviceId, usuarioDoToken } from './twitch/auth'
 import type { ContaFarm, FarmParaMain, MainParaFarm } from '../shared/farm-protocol'
 import type { Recompensa } from '../shared/types'
+import type { BuffsConta } from '../shared/buffs'
 import { evento } from './log'
 import { ContaTwitch } from './twitch/twitch-account'
 import { ContaKick } from './kick/kick-account'
@@ -22,6 +23,8 @@ const pontes = new PontesKick(emitir, relogioReal)
 const redeemers = new Map<string, { red: Redeemer; molde: string }>()
 
 const pausa = new ControlePausa<ContaFarm>()
+/** Última leitura dos buffs do jogo por conta de stream (vem do main; sobrevive a pausa e reinício do Redeemer). */
+const buffs = new Map<string, BuffsConta>()
 
 const cfg = (id: string) => contas.find((c) => c.id === id)
 const chaveMolde = (c: ContaFarm) => (c.molde ? JSON.stringify(c.molde) : '')
@@ -46,7 +49,8 @@ function ligarRedeemer(c: ContaFarm, fonte: FonteTroca): Redeemer {
     atualizarRecompensas: async (canal) => { await fonte.atualizar(canal) },
     regras: () => cfg(id)?.regras ?? [],
     podeTrocar: () => cfg(id)?.podeTrocar ?? false,
-    trocasBase: () => cfg(id)?.trocasHoje
+    trocasBase: () => cfg(id)?.trocasHoje,
+    buffs: () => buffs.get(id)
   })
   redeemers.set(id, { red, molde: chaveMolde(c) })
   return red
@@ -221,6 +225,9 @@ function rotear(m: MainParaFarm): void {
     if (m.pausado) for (const id of antes) emitir({ t: 'estado', contaId: id, estado: 'parado', canais: [] })
   } else if (m.t === 'kick:resposta' || m.t === 'twitch:pagina:resposta') {
     pontes.resposta(m)
+  } else if (m.t === 'buffs') {
+    if (m.buffs) buffs.set(m.contaId, m.buffs); else buffs.delete(m.contaId)
+    redeemers.get(m.contaId)?.red.gatilho() // o buff pode ter caído abaixo do mínimo
   } else if (m.t === 'diagnostico:trocar') {
     void diagnosticar(m.contaId, m.canal, m.rewardId)
   } else if (m.t === 'twitch:login') {

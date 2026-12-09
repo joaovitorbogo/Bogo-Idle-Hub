@@ -3,14 +3,17 @@
 // Só na memória: a sessão em si continua guardada pelo jogo.
 import { EventEmitter } from 'node:events'
 import { escolherSessao, ritmos, type Amostra, type ResumoSessao } from '../shared/sessao-jogo'
+import type { DadosPlataformas } from '../shared/buffs'
 
 const PASSO = 60_000
 const GUARDAR = 70 * 60_000
 
 interface Conta { nick: string; amostras: Amostra[] }
 
+/** Eventos: 'mudou' (sessão de hunt) e 'plataformas' (buffs e parceiros da Twitch/Kick). */
 export class EstatisticasJogo extends EventEmitter {
   private readonly contas = new Map<string, Conta>()
+  private readonly plat = new Map<string, DadosPlataformas>()
 
   constructor(private readonly agora: () => number = Date.now) { super() }
 
@@ -34,8 +37,17 @@ export class EstatisticasJogo extends EventEmitter {
 
   amostras(perfilId: string): readonly Amostra[] { return this.contas.get(perfilId)?.amostras ?? [] }
 
+  /** Buffs e parceiros (já saneados) que a view da conta leu do jogo. */
+  registrarPlataformas(perfilId: string, dados: DadosPlataformas): void {
+    this.plat.set(perfilId, dados)
+    this.emit('plataformas')
+  }
+
+  plataformas(): Record<string, DadosPlataformas> { return Object.fromEntries(this.plat) }
+
   remover(perfilId: string): void {
     if (this.contas.delete(perfilId)) this.emit('mudou')
+    if (this.plat.delete(perfilId)) this.emit('plataformas')
   }
 
   /** Esquece as contas fora da lista (perfil removido ou desligado). */
@@ -44,6 +56,9 @@ export class EstatisticasJogo extends EventEmitter {
     let mudou = false
     for (const id of [...this.contas.keys()]) if (!ok.has(id)) { this.contas.delete(id); mudou = true }
     if (mudou) this.emit('mudou')
+    let mudouPlat = false
+    for (const id of [...this.plat.keys()]) if (!ok.has(id)) { this.plat.delete(id); mudouPlat = true }
+    if (mudouPlat) this.emit('plataformas')
   }
 
   resumo(): Record<string, ResumoSessao> {

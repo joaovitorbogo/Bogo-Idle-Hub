@@ -4,7 +4,8 @@ import type { Relogio } from '../../shared/relogio'
 import { aleatorio, diaLocal } from '../../shared/relogio'
 import type { Recompensa, RegraTroca } from '../../shared/types'
 import { evento, type Emitir } from '../log'
-import { avaliar, TEXTO_MOTIVO, type Motivo } from './elegivel'
+import { avaliar, regraDeBuff, TEXTO_MOTIVO, type Motivo } from './elegivel'
+import { restanteMs, type BuffsConta, type TipoBuff } from '../../shared/buffs'
 
 /** `bruto`: resposta crua (sem tokens), mostrada no diagnóstico. `transitorio`: erro conhecido e passageiro
  *  (sessão, Cloudflare, limite de requisições, rede) que não conta para desativar a regra (§6.4: só erro desconhecido). */
@@ -40,6 +41,8 @@ export class Redeemer {
   /** Regras que o Redeemer desativou e que o main ainda não gravou como inativas. */
   private readonly desativadas = new Set<string>()
   private readonly pendente = new Map<string, SaldoPendente>()
+  /** Quando cada troca de regra com buff deu certo: soma no buff até a próxima leitura do jogo refletir. */
+  private readonly trocasBuff = new Map<TipoBuff, number[]>()
   private readonly rnd: () => number
 
   constructor(private readonly d: {
@@ -54,6 +57,8 @@ export class Redeemer {
     podeTrocar: () => boolean
     /** Trocas ok de hoje por regra, informadas pelo main (EventLog): o contador não depende da vida desta instância. */
     trocasBase?: () => { dia: string; porRegra: Record<string, number> } | undefined
+    /** Buffs do jogo lidos da conta de jogo vinculada (PokeIdle), para "manter no mínimo X horas". */
+    buffs?: () => BuffsConta | undefined
     rnd?: () => number
   }) {
     this.rnd = d.rnd ?? Math.random
@@ -135,6 +140,17 @@ export class Redeemer {
 
   // ---------- internos ----------
 
+  private buffRestante(regra: RegraTroca): number | undefined {
+    if (!regraDeBuff(regra)) return undefined
+    return restanteMs(this.d.buffs?.(), regra.buff!, this.d.relogio.agora(), this.trocasBuff.get(regra.buff!) ?? [])
+  }
+
+  /** Guarda a troca (só as das últimas 24 h: as mais velhas o jogo já refletiu). */
+  private trocaDeBuff(tipo: TipoBuff): void {
+    const agora = this.d.relogio.agora()
+    this.trocasBuff.set(tipo, [...(this.trocasBuff.get(tipo) ?? []).filter((ts) => agora - ts < 86_400_000), agora])
+  }
+
   private dia(): string {
     return diaLocal(this.d.relogio.agora())
   }
@@ -187,7 +203,7 @@ export class Redeemer {
       const rec = this.d.recompensas(canal).find((x) => x.id === regra.rewardId)
       const av = avaliar({
         regra, recompensa: rec, saldo: this.saldo(canal), trocasHoje: this.trocasHoje(regra.id),
-        podeTrocar: this.d.podeTrocar(), agora: this.d.relogio.agora()
+        podeTrocar: this.d.podeTrocar(), agora: this.d.relogio.agora(), buffRestanteMs: this.buffRestante(regra)
       })
       if (!av.ok) { this.pulo(regra, canal, av.motivo); return }
       // Intervalo entre trocas da conta: espera e reavalia (o estado pode ter mudado).
@@ -205,6 +221,7 @@ export class Redeemer {
         this.ultimoMotivo.set(regra.id, 'ok')
         const dia = this.dia()
         this.hoje.set(regra.id, { dia, n: this.trocasHoje(regra.id) + 1 })
+        if (regraDeBuff(regra)) this.trocaDeBuff(regra.buff!)
         const real = this.d.saldo(canal)
         // Compara real com real: se a plataforma ainda não refletiu, acumula o desconto na estimativa; senão a descarta.
         if (real !== undefined) {

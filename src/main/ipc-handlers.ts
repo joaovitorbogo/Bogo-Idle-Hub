@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fpsMaximoValido } from '../shared/fps'
 import { recargaValida } from '../shared/recarga'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { CANAL_REPORT, CANAL_SESSAO, IPC, type DadosSessaoView, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico, type PedidoRelatorio, type EstadoRelatorio } from '../shared/ipc'
+import { CANAL_PLATAFORMAS, CANAL_REPORT, CANAL_SESSAO, IPC, type DadosSessaoView, type ConfigSessaoView, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico, type PedidoRelatorio, type EstadoRelatorio } from '../shared/ipc'
 import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
 import type { ExtensionHost } from './extensions/extension-host'
 import type { StoreModulos } from './modulos/store-modulos'
@@ -15,6 +15,7 @@ import type { AcaoAtualizacao, EstadoAtualizacao } from '../shared/atualizacao'
 import { jogoDeLink } from '../shared/jogo-link'
 import { configRelatorioValida } from '../shared/sessao-jogo'
 import { objetivosValidos } from '../shared/objetivos'
+import { sanearPlataformas } from '../shared/buffs'
 import type { EstatisticasJogo } from './estatisticas'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
@@ -78,7 +79,7 @@ export interface DepsHandlers {
 }
 
 /** O que o relatório flutuante pode chamar: só leitura, mais as ações dele. */
-const CANAIS_RELATORIO = new Set<string>([IPC.dados, IPC.jogos, IPC.estadosAtuais, IPC.estadosStreamAtuais, IPC.ligadoDesde, IPC.recentes, IPC.resumo, IPC.relatorio, IPC.estatisticas])
+const CANAIS_RELATORIO = new Set<string>([IPC.dados, IPC.jogos, IPC.estadosAtuais, IPC.estadosStreamAtuais, IPC.ligadoDesde, IPC.recentes, IPC.resumo, IPC.relatorio, IPC.estatisticas, IPC.plataformas])
 const ACOES_RELATORIO = new Set(['alternar', 'focar', 'mini', 'fechar', 'estado', 'config'])
 
 const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
@@ -311,8 +312,17 @@ export function registrarHandlers(d: DepsHandlers): void {
   }
   ipcMain.on(CANAL_SESSAO.config, (e) => {
     const s = jogoDaView(e.sender)?.jogo.sessao
-    e.returnValue = s ? { prefixo: s.prefixo, seletorNick: s.seletorNick } : null
+    e.returnValue = s ? { prefixo: s.prefixo, seletorNick: s.seletorNick, plataformas: s.plataformas === true } satisfies ConfigSessaoView : null
   })
+  ipcMain.on(CANAL_PLATAFORMAS, (_e, s: unknown) => {
+    const alvo = jogoDaView(_e.sender)
+    if (!alvo?.jogo.sessao?.plataformas || !d.estatisticas || typeof s !== 'string' || s.length > 100_000) return
+    let v: unknown
+    try { v = JSON.parse(s) } catch { return }
+    const dados = sanearPlataformas(v, Date.now())
+    if (dados) d.estatisticas.registrarPlataformas(alvo.perfilId, dados)
+  })
+  handle(IPC.plataformas, () => d.estatisticas?.plataformas() ?? {})
   ipcMain.on(CANAL_SESSAO.dados, (e, v: DadosSessaoView) => {
     const alvo = jogoDaView(e.sender)
     const prefixo = alvo?.jogo.sessao?.prefixo

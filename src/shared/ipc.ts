@@ -21,6 +21,7 @@ export const IPC = {
   relatorio: 'hub:relatorio',      // invoke PedidoRelatorio → { aberto, mini } (painel: alternar; relatório: focar/mini/fechar/estado)
   focar: 'hub:focar',              // evento → perfilId: o relatório pediu para mostrar esta conta no painel
   estatisticas: 'hub:estatisticas', // invoke → Record<perfilId, ResumoSessao>; main → painel/relatório: o mesmo, a cada mudança
+  plataformas: 'hub:plataformas', // invoke → Record<perfilId, DadosPlataformas>; main → painel/relatório: o mesmo, a cada mudança
   perf: 'hub:perf',                // evento → { total: {ramMB, cpu}, porPerfil: Record<perfilId,{ramMB,cpu}> }
   twitchLogin: 'hub:twitchLogin',  // invoke {contaId}: inicia o login por device code
   twitchLoginCancelar: 'hub:twitchLoginCancelar', // invoke {contaId}
@@ -65,6 +66,10 @@ export const CANAL_SESSAO = {
   dados: 'idleHub:sessao:dados'    // send { nick?, entradas: {chave, valor}[] }
 } as const
 export interface DadosSessaoView { nick?: string; entradas: { chave: string; valor: string | null }[] }
+/** Resposta do CANAL_SESSAO.config. `plataformas`: o jogo manda buffs/parceiros da Twitch e da Kick (shared/buffs.ts). */
+export interface ConfigSessaoView { prefixo: string; seletorNick?: string; plataformas?: boolean }
+/** Preload do jogo → main: o recorte de eu.twitch/eu.kick em JSON (texto até 100 KB). */
+export const CANAL_PLATAFORMAS = 'idleHub:plataformas'
 
 /**
  * Canais dos módulos PokeIdle (preload do jogo ⇄ main); fora do prefixo "hub:" de propósito.

@@ -1,6 +1,7 @@
 import { FPS_PADRAO } from './fps'
 import type { ModuloPokeIdle } from './modulos'
 import { RELATORIO_PADRAO, type ConfigRelatorio } from './sessao-jogo'
+import type { TipoBuff } from './buffs'
 import type { ObjetivosJogo } from './objetivos'
 
 export type Plataforma = 'twitch' | 'kick'
@@ -14,7 +15,7 @@ export interface Game {
   urlVinculo?: { twitch?: string; kick?: string }
   login?: { email: string; senha: string; botao: string } // seletores CSS
   /** Sessão de hunt que o jogo guarda no localStorage (estatísticas do relatório; ver shared/sessao-jogo.ts). */
-  sessao?: { prefixo: string; seletorNick?: string }
+  sessao?: { prefixo: string; seletorNick?: string; plataformas?: boolean }
 }
 
 export interface AbaExtra { titulo: string; url: string }
@@ -46,6 +47,9 @@ export interface RegraTroca {
   modo: 'sempre' | 'manter_reserva'
   reserva?: number
   maxPorDia?: number
+  /** Buff do jogo que esta recompensa dá (PokeIdle): com `manterHoras`, só troca enquanto o buff tiver menos que isso. */
+  buff?: TipoBuff
+  manterHoras?: number
   ativa: boolean
 }
 

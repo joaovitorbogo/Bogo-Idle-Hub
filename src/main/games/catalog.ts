@@ -31,8 +31,8 @@ function opcionaisValidos(b: Partial<Game>): string | null {
   if (s !== undefined) {
     const o = s as Record<string, unknown>
     if (!s || typeof s !== 'object' || !textoNaoVazio(o.prefixo) || (o.prefixo as string).length > 64 ||
-        (o.seletorNick !== undefined && !textoNaoVazio(o.seletorNick))) {
-      return '"sessao" precisa de prefixo (texto até 64) e, opcional, seletorNick (texto)'
+        (o.seletorNick !== undefined && !textoNaoVazio(o.seletorNick)) || (o.plataformas !== undefined && typeof o.plataformas !== 'boolean')) {
+      return '"sessao" precisa de prefixo (texto até 64) e, opcionais, seletorNick (texto) e plataformas (true/false)'
     }
   }
   return null

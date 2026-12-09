@@ -3,7 +3,9 @@
   // com as estatísticas da sessão de hunt, monitor de CPU/RAM e o farming de hoje com as lives que estão tocando.
   import type { PartesMemoria } from '../../shared/ipc'
   import { RELATORIO_PADRAO } from '../../shared/sessao-jogo'
-  import { dados, estados, estadosStream, estatisticas, focar, historicoPerf, irPara, jogos, novidades, perf, resumo } from '../lib/stores'
+  import { onDestroy } from 'svelte'
+  import { dados, estados, estadosStream, estatisticas, focar, historicoPerf, irPara, jogos, novidades, perf, plataformas, resumo } from '../lib/stores'
+  import { textoDuracao, TIPOS_BUFF, type Parceiro } from '../../shared/buffs'
   import { t } from '../lib/i18n'
   import { corEstadoConta, duracao, numero } from '../lib/visual'
   import CartaoSessao from './CartaoSessao.svelte'
@@ -47,6 +49,22 @@
   ]
   const somaPartes = $derived(PARTES.reduce((n, p) => n + ($perf?.partes?.[p.k] ?? 0), 0))
   const nomeJogo = (gameId: string) => $jogos.find((j) => j.id === gameId)?.nome ?? gameId
+
+  // Buffs da Twitch/Kick no jogo (PokeIdle), por conta, e quantos parceiros estão ao vivo.
+  let agora = $state(Date.now())
+  const relogio = setInterval(() => { agora = Date.now() }, 30_000)
+  onDestroy(() => clearInterval(relogio))
+  const buffsContas = $derived(ligados.filter((p) => $plataformas[p.id]).map((p) => ({ p, d: $plataformas[p.id] })))
+  const parceirosVivo = (pl: 'twitch' | 'kick') => {
+    let melhor: { lidoEm: number; lista: Parceiro[] } | undefined
+    for (const l of Object.values($plataformas)) {
+      const x = l[pl]
+      if (x && (!melhor || l.lidoEm > melhor.lidoEm)) melhor = { lidoEm: l.lidoEm, lista: x.parceiros }
+    }
+    return melhor?.lista.filter((x) => x.ativo && x.aoVivo).length
+  }
+  const PLATS = ['twitch', 'kick'] as const
+  const corPlat = { twitch: '#a970ff', kick: '#53fc18' }
 </script>
 
 <div class="inicio">
@@ -134,7 +152,7 @@
         {/if}
       </section>
 
-      {#if twitch.contas || kick.contas}
+      {#if twitch.contas || kick.contas || buffsContas.length}
         <section class="bloco">
           <div class="cab"><h2>{$t('nav.farming')}</h2></div>
           <div class="hoje">
@@ -151,6 +169,27 @@
           {:else}
             <p class="vazio">{$t('ini.sem_lives')}</p>
           {/each}
+          {#if buffsContas.length}
+            <h3>{$t('ini.buffs')}
+              {#each PLATS as pl (pl)}{@const n = parceirosVivo(pl)}{#if n !== undefined}<small class="pv"><IconeStream plataforma={pl} cor={corPlat[pl]} titulo="" /> {$t('ini.parceiros_vivo', { n })}</small>{/if}{/each}
+            </h3>
+            {#each buffsContas as { p, d } (p.id)}
+              <div class="buffs">
+                <b>{p.apelido}</b>
+                {#each PLATS as pl (pl)}
+                  {@const x = d[pl]}
+                  {#if x}
+                    <span class="bl"><IconeStream plataforma={pl} cor={corPlat[pl]} titulo={pl === 'twitch' ? 'Twitch' : 'Kick'} />
+                      {#each TIPOS_BUFF as tb (tb)}
+                        {@const ms = Math.max(0, (x.fim[tb] ?? 0) - agora)}
+                        <span class="bf" class:on={ms > 0}>{$t('buff.' + tb)} <i>{textoDuracao(ms)}</i></span>
+                      {/each}
+                    </span>
+                  {/if}
+                {/each}
+              </div>
+            {/each}
+          {/if}
         </section>
       {/if}
     </div>
@@ -173,6 +212,12 @@
   .colunas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 22px; align-items: start; }
   @media (max-width: 1100px) { .colunas { grid-template-columns: 1fr; } }
   .lateral { display: flex; flex-direction: column; gap: 22px; }
+  .pv { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--texto2); font-weight: 400; font-size: 11.5px; }
+  .buffs { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-top: 1px solid var(--borda); font-size: 12.5px; }
+  .bl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--texto2); }
+  .bf { border: 1px solid var(--borda); border-radius: 6px; padding: 1px 6px; font-size: 11.5px; }
+  .bf i { font-style: normal; font-variant-numeric: tabular-nums; }
+  .bf.on { color: var(--texto); border-color: var(--borda2); background: var(--campo); }
   .bloco { display: flex; flex-direction: column; gap: 10px; }
   .lateral .bloco { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px; }
   .cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

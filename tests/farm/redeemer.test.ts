@@ -168,3 +168,27 @@ describe('Redeemer — extras', () => {
     expect(t.trocador.trocar).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('Redeemer — manter no mínimo X horas de buff', () => {
+  const H = 3_600_000
+  it('cada troca conta "minutos" no buff até o jogo refletir: para no mínimo pedido', async () => {
+    const r = new RelogioFalso(); const msgs: any[] = []; let saldo = 10_000
+    const lidoEm = r.agora()
+    const buffs = { fim: { xp: lidoEm + 30 * 60_000 }, minutos: 60, lidoEm }
+    const trocador = { trocar: vi.fn(async () => { saldo -= 1000; return { ok: true } }) }
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => saldo, recompensas: () => [rec],
+      atualizarRecompensas: async () => {}, regras: () => [{ ...regra, buff: 'xp', manterHoras: 3 }], podeTrocar: () => true, rnd: () => 0, buffs: () => buffs })
+    red.gatilho(); await r.avancar(2000 + 3000 * 5)
+    // 30 min + 3 trocas de 1 h = 3h30 ≥ 3 h: a 4ª não acontece, mesmo com saldo para 10.
+    expect(trocador.trocar).toHaveBeenCalledTimes(3)
+    expect(msgs.filter((m) => m.evento?.tipo === 'troca_pulada').map((m) => m.evento.texto)).toEqual(['Pokébola: buff já tem o mínimo pedido'])
+  })
+  it('sem leitura do jogo não troca', async () => {
+    const r = new RelogioFalso(); const msgs: any[] = []
+    const trocador = { trocar: vi.fn(async () => ({ ok: true })) }
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => 10_000, recompensas: () => [rec],
+      atualizarRecompensas: async () => {}, regras: () => [{ ...regra, buff: 'shiny', manterHoras: 2 }], podeTrocar: () => true, rnd: () => 0, buffs: () => undefined })
+    red.gatilho(); await r.avancar(5000)
+    expect(trocador.trocar).not.toHaveBeenCalled()
+  })
+})

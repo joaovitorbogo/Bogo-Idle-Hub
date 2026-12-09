@@ -3,7 +3,9 @@
   // (aplicada sobre a conta mais recente da store), independente do botão Salvar do perfil.
   import type { Recompensa, RegraTroca, StreamAccount } from '../../shared/types'
   import { get } from 'svelte/store'
-  import { dados } from '../lib/stores'
+  import { onDestroy } from 'svelte'
+  import { dados, plataformas } from '../lib/stores'
+  import { buffDoTitulo, buffsDaConta, restanteMs, textoDuracao, TIPOS_BUFF, type TipoBuff } from '../../shared/buffs'
   import { listarRecompensas, salvarConta } from '../lib/api'
   import { t } from '../lib/i18n'
   import { porCustoCrescente } from '../../shared/recompensas'
@@ -13,6 +15,22 @@
 
   const conta = $derived($dados?.contas.find((c) => c.id === contaId))
   const regras = $derived(conta?.regras ?? [])
+  // Buffs do jogo (PokeIdle) das contas de jogo ligadas que usam esta conta de stream.
+  const buffs = $derived(conta && buffsDaConta(($dados?.perfis ?? [])
+    .filter((p) => p.ligado && (conta.plataforma === 'twitch' ? p.twitchId : p.kickId) === conta.id)
+    .map((p) => $plataformas[p.id]).filter((x) => x !== undefined), conta.plataforma))
+  let agora = $state(Date.now())
+  const relogio = setInterval(() => { agora = Date.now() }, 30_000)
+  onDestroy(() => clearInterval(relogio))
+  const textoBuff = (tipo: TipoBuff) => {
+    const ms = restanteMs(buffs, tipo, agora, [])
+    return ms === undefined ? $t('regras.buff_sem_leitura') : $t('regras.buff_agora', { t: textoDuracao(ms) })
+  }
+  /** Horas com meia hora de passo (0,5 h); vazio = sem mínimo. */
+  const horas = (v: string): number | undefined => {
+    const n = Math.round(Number(v.replace(',', '.')) * 2) / 2
+    return v.trim() === '' || !Number.isFinite(n) || n <= 0 ? undefined : Math.min(72, n)
+  }
 
   const resumo = $derived(regras.length ? $t('regras.resumo', { n: regras.length, ativas: regras.filter((r) => r.ativa).length }) : $t('regras.resumo_vazio'))
   let erro = $state('')
@@ -45,7 +63,9 @@
   function escolher(r: Recompensa) {
     if (r.pedeTexto) return
     const c = canal.trim().toLowerCase()
-    void gravar((rs) => [...rs, { id: crypto.randomUUID(), canal: c, rewardId: r.id, rewardTitulo: r.titulo, modo: 'sempre', ativa: true }])
+    // O buff é só sugerido pelo nome: sem "manter no mínimo" ele não muda nada.
+    const buff = buffDoTitulo(r.titulo)
+    void gravar((rs) => [...rs, { id: crypto.randomUUID(), canal: c, rewardId: r.id, rewardTitulo: r.titulo, modo: 'sempre', ativa: true, ...(buff ? { buff } : {}) }])
     adicionando = false; lista = null
   }
 </script>
@@ -80,6 +100,21 @@
         <label>{$t('regras.max_dia')}
           <input type="number" min="0" placeholder={$t('regras.sem_limite')} value={r.maxPorDia ?? ''} onchange={(e) => alterar(r.id, { maxPorDia: numero(e.currentTarget.value) })} />
         </label>
+      </div>
+      <div class="linha" title={$t('regras.buff_dica')}>
+        <label>{$t('regras.buff')}
+          <select value={r.buff ?? ''} onchange={(e) => alterar(r.id, { buff: (e.currentTarget.value || undefined) as TipoBuff | undefined })}>
+            <option value="">{$t('regras.buff_nenhum')}</option>
+            {#each TIPOS_BUFF as b (b)}<option value={b}>{$t('buff.' + b)}</option>{/each}
+          </select>
+        </label>
+        {#if r.buff}
+          <label>{$t('regras.manter_horas')}
+            <input type="number" min="0" max="72" step="0.5" placeholder={$t('regras.sem_minimo')} value={r.manterHoras ?? ''}
+              onchange={(e) => alterar(r.id, { manterHoras: horas(e.currentTarget.value) })} />
+          </label>
+          <span class="mudo buff-agora">{textoBuff(r.buff)}</span>
+        {/if}
       </div>
     </div>
   {:else}
@@ -130,4 +165,5 @@
   .rec:disabled { opacity: 0.45; cursor: not-allowed; }
   .mudo { color: var(--texto2); font-size: 12px; }
   .erro { color: var(--erro); font-size: 12px; }
+  .buff-agora { flex: 1.4; align-self: center; font-size: 11.5px; }
 </style>

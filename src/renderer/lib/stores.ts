@@ -5,6 +5,7 @@ import { IPC, type AmostraPerf } from '../../shared/ipc'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, ModoVisual } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 import type { ResumoSessao } from '../../shared/sessao-jogo'
+import type { DadosPlataformas } from '../../shared/buffs'
 import * as api from './api'
 import { contarNovidades } from '../../shared/atividade'
 import { idioma } from './i18n'
@@ -24,6 +25,8 @@ export const perf = writable<AmostraPerf | null>(null)
 export const historicoPerf = writable<{ cpu: number; ramMB: number }[]>([])
 /** Estatísticas da sessão de hunt por perfil (ver shared/sessao-jogo.ts). */
 export const estatisticas = writable<Record<string, ResumoSessao>>({})
+/** Buffs e parceiros da Twitch/Kick lidos do jogo, por perfil (PokeIdle). */
+export const plataformas = writable<Record<string, DadosPlataformas>>({})
 export const modo = writable<ModoVisual>('painel')
 /** Perfil mostrado no modo Foco. */
 export const focoId = writable<string | undefined>(undefined)
@@ -108,6 +111,7 @@ export async function iniciarStores(): Promise<() => void> {
     }),
     api.ouvir(IPC.perf, (a: AmostraPerf) => { perf.set(a); historicoPerf.update((h) => [...h, { cpu: a.total.cpu, ramMB: a.total.ramMB }].slice(-60)) }),
     api.ouvir(IPC.estatisticas, (e: Record<string, ResumoSessao>) => estatisticas.set(e)),
+    api.ouvir(IPC.plataformas, (e: Record<string, DadosPlataformas>) => plataformas.set(e)),
     api.ouvir(IPC.atualizacao, (e: EstadoAtualizacao) => atualizacao.set(e))
   ]
   const timer = setInterval(atualizarResumo, 30_000)
@@ -128,6 +132,7 @@ export async function iniciarStores(): Promise<() => void> {
     atualizarResumo()
     // Fora do main (relatório antigo, testes) o estado da atualização simplesmente não aparece.
     void api.estatisticas().then((e) => estatisticas.set(e)).catch(() => {})
+    void api.plataformas().then((e) => plataformas.set(e)).catch(() => {})
     if (location.hash !== '#relatorio') void api.atualizacaoAcao('estado').then((e) => atualizacao.set(e)).catch(() => {})
   } catch (e) {
     parar()

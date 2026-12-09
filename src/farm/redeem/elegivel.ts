@@ -4,7 +4,7 @@ import type { Recompensa, RegraTroca } from '../../shared/types'
 /** Na ordem em que os checks são feitos: o primeiro que falha é o motivo. */
 export type Motivo =
   | 'regra_inativa' | 'sem_vinculo' | 'nao_encontrada' | 'desativada' | 'pausada' | 'sem_estoque'
-  | 'cooldown' | 'limite_stream' | 'limite_usuario' | 'limite_dia' | 'saldo' | 'pede_texto'
+  | 'cooldown' | 'limite_stream' | 'limite_usuario' | 'limite_dia' | 'buff_desconhecido' | 'buff_cheio' | 'saldo' | 'pede_texto'
 
 export type Avaliacao = { ok: true } | { ok: false; motivo: Motivo }
 
@@ -20,11 +20,20 @@ export const TEXTO_MOTIVO: Record<Motivo, string> = {
   limite_stream: 'limite por stream atingido',
   limite_usuario: 'limite por usuário atingido',
   limite_dia: 'limite por dia da regra atingido',
+  buff_desconhecido: 'tempo do buff desconhecido (abra a conta do jogo)',
+  buff_cheio: 'buff já tem o mínimo pedido',
   saldo: 'saldo insuficiente',
   pede_texto: 'recompensa pede texto (não suportado)'
 }
 
-export function avaliar(d: { regra: RegraTroca; recompensa?: Recompensa; saldo: number; trocasHoje: number; podeTrocar: boolean; agora: number }): Avaliacao {
+/** Regra que só troca enquanto o buff do jogo estiver abaixo de X horas. */
+export const regraDeBuff = (r: RegraTroca): boolean => !!r.buff && (r.manterHoras ?? 0) > 0
+
+export function avaliar(d: {
+  regra: RegraTroca; recompensa?: Recompensa; saldo: number; trocasHoje: number; podeTrocar: boolean; agora: number
+  /** Quanto falta do buff da regra (undefined = o jogo não informou ou a leitura é velha). */
+  buffRestanteMs?: number
+}): Avaliacao {
   const nao = (motivo: Motivo): Avaliacao => ({ ok: false, motivo })
   const { regra, recompensa: r } = d
   if (!regra.ativa) return nao('regra_inativa')
@@ -37,6 +46,10 @@ export function avaliar(d: { regra: RegraTroca; recompensa?: Recompensa; saldo: 
   if (r.maxPorStream !== undefined && (r.resgatadasNoStream ?? 0) >= r.maxPorStream) return nao('limite_stream')
   if (r.maxPorUsuarioPorStream !== undefined && (r.resgatadasPorMimNoStream ?? 0) >= r.maxPorUsuarioPorStream) return nao('limite_usuario')
   if (regra.maxPorDia !== undefined && regra.maxPorDia !== null && d.trocasHoje >= regra.maxPorDia) return nao('limite_dia')
+  if (regraDeBuff(regra)) {
+    if (d.buffRestanteMs === undefined) return nao('buff_desconhecido')
+    if (d.buffRestanteMs >= regra.manterHoras! * 3_600_000) return nao('buff_cheio')
+  }
   const precisa = r.custo + (regra.modo === 'manter_reserva' ? regra.reserva ?? 0 : 0)
   if (!(d.saldo >= precisa)) return nao('saldo')
   if (r.pedeTexto) return nao('pede_texto')

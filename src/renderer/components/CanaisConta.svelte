@@ -3,7 +3,8 @@
   // Cada mudança é gravada na hora na conta (sobre a conta mais recente da store), como as regras de troca.
   import type { CanalFarm, StreamAccount } from '../../shared/types'
   import { get } from 'svelte/store'
-  import { dados, estadosStream } from '../lib/stores'
+  import { dados, estadosStream, plataformas } from '../lib/stores'
+  import { parceirosNovos, type Parceiro } from '../../shared/buffs'
   import { salvarConta } from '../lib/api'
   import { adicionarCanais, moverCanal, slugsDeTexto } from '../../shared/canais'
   import { t } from '../lib/i18n'
@@ -19,6 +20,17 @@
   const resumo = $derived(canais.length
     ? [$t('canais.resumo_n', { n: canais.length }), vivos ? $t('canais.resumo_vivos', { n: vivos }) : '', assistindo.length ? `▶ ${assistindo.join(', ')}` : ''].filter(Boolean).join(' · ')
     : $t('canais.resumo_vazio'))
+  // Parceiros da plataforma lidos do jogo (a lista é a mesma para todo jogador: vale a leitura mais recente).
+  const parceiros = $derived.by((): Parceiro[] => {
+    if (!conta) return []
+    let melhor: { lidoEm: number; lista: Parceiro[] } | undefined
+    for (const l of Object.values($plataformas)) {
+      const x = l[conta.plataforma]
+      if (x && (!melhor || l.lidoEm > melhor.lidoEm)) melhor = { lidoEm: l.lidoEm, lista: x.parceiros }
+    }
+    return melhor?.lista ?? []
+  })
+  const novos = $derived(parceirosNovos(parceiros, canais))
   let texto = $state('')
   let erro = $state('')
 
@@ -65,7 +77,13 @@
   <div class="add">
     <textarea rows="3" placeholder={$t('canais.placeholder')} bind:value={texto} maxlength="4000"
       onkeydown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void adicionar() } }}></textarea>
-    <button type="button" disabled={!texto.trim()} onclick={adicionar}>{$t('canais.adicionar')}</button>
+    <div class="botoes">
+      <button type="button" disabled={!texto.trim()} onclick={adicionar}>{$t('canais.adicionar')}</button>
+      {#if novos.length}
+        <button type="button" title={$t('canais.parceiros_dica', { lista: novos.map((p) => p.nome).join(', ') })}
+          onclick={() => gravar((l) => adicionarCanais(l, novos.map((p) => p.canal)))}>{$t('canais.parceiros', { n: novos.length })}</button>
+      {/if}
+    </div>
   </div>
   {#if erro}<span class="erro">{erro}</span>{/if}
 </Secao>
@@ -87,6 +105,7 @@
   .add { display: flex; gap: 8px; align-items: flex-start; }
   .add textarea { flex: 1; min-width: 0; resize: vertical; font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--borda); border-radius: 6px; padding: 5px 8px; }
   .add textarea:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
+  .botoes { display: flex; flex-direction: column; gap: 6px; }
   .mudo { color: var(--texto2); font-size: 12px; }
   .aviso { color: var(--aviso, #e6b450); font-size: 12px; }
   .erro { color: var(--erro); font-size: 12px; }

@@ -24,3 +24,23 @@ describe('avaliar', () => {
   ])('%o → %s', (over, motivo) => { expect(avaliar({ ...base, ...over } as any)).toEqual({ ok: false, motivo }) })
   it('cooldown vencido libera', () => { expect(avaliar({ ...base, recompensa: { ...rec, cooldownAte: 500 } })).toEqual({ ok: true }) })
 })
+
+describe('avaliar — manter no mínimo X horas de buff', () => {
+  const H = 3_600_000
+  const comBuff = { ...regra, buff: 'xp' as const, manterHoras: 3 }
+  it('troca só enquanto o buff estiver abaixo do mínimo', () => {
+    expect(avaliar({ ...base, regra: comBuff, buffRestanteMs: 2 * H })).toEqual({ ok: true })
+    expect(avaliar({ ...base, regra: comBuff, buffRestanteMs: 3 * H })).toEqual({ ok: false, motivo: 'buff_cheio' })
+  })
+  it('sem leitura do jogo não troca (não gasta pontos às cegas)', () => {
+    expect(avaliar({ ...base, regra: comBuff, buffRestanteMs: undefined })).toEqual({ ok: false, motivo: 'buff_desconhecido' })
+  })
+  it('regra sem buff ou com 0 h ignora o buff', () => {
+    expect(avaliar({ ...base, buffRestanteMs: undefined })).toEqual({ ok: true })
+    expect(avaliar({ ...base, regra: { ...comBuff, manterHoras: 0 }, buffRestanteMs: undefined })).toEqual({ ok: true })
+  })
+  it('o limite do dia vem antes; o saldo depois', () => {
+    expect(avaliar({ ...base, regra: { ...comBuff, maxPorDia: 1 }, trocasHoje: 1, buffRestanteMs: 0 })).toEqual({ ok: false, motivo: 'limite_dia' })
+    expect(avaliar({ ...base, regra: comBuff, saldo: 10, buffRestanteMs: 5 * H })).toEqual({ ok: false, motivo: 'buff_cheio' })
+  })
+})

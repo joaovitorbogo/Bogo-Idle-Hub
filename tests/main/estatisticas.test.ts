@@ -51,4 +51,16 @@ describe('EstatisticasJogo', () => {
     e.manter(['p2'])
     expect(Object.keys(e.resumo())).toEqual(['p2'])
   })
+  it('buffs e parceiros por conta: avisa em "plataformas" e some com manter()/remover()', () => {
+    const e = new EstatisticasJogo(() => 0)
+    const plat = vi.fn(); e.on('plataformas', plat)
+    const d = { lidoEm: 5, twitch: { fim: { xp: 10 }, minutos: 60, parceiros: [] } }
+    e.registrarPlataformas('p1', d)
+    e.registrarPlataformas('p2', d)
+    expect(e.plataformas()).toEqual({ p1: d, p2: d })
+    e.manter(['p2'])
+    e.remover('p2')
+    expect(e.plataformas()).toEqual({})
+    expect(plat).toHaveBeenCalledTimes(4)
+  })
 })

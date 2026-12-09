@@ -1,8 +1,9 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
-import { CANAL_MODULOS, CANAL_REPORT, CANAL_SESSAO, type DadosSessaoView, type ReportExtensao, type RespostaScriptsModulos } from '../shared/ipc'
+import { CANAL_MODULOS, CANAL_PLATAFORMAS, CANAL_REPORT, CANAL_SESSAO, type ConfigSessaoView, type DadosSessaoView, type ReportExtensao, type RespostaScriptsModulos } from '../shared/ipc'
 import { ID_EXTENSAO_MODULOS } from '../shared/modulos'
 import { criarChromeShim } from './chrome-shim'
 import { instalarLimitadorFps } from '../shared/limitador-fps'
+import { instalarObservadorPlataformas } from '../shared/observador-plataformas'
 // Limitador de fps no mundo da página (rAF e animações CSS infinitas): fps controlado pelo main.
 contextBridge.executeInMainWorld({ func: instalarLimitadorFps })
 ipcRenderer.on('perf:fps', (_e, fps: number) => {
@@ -40,7 +41,14 @@ if (modulos && modulos.scripts.length > 0) {
 
 // Sessão de hunt (relatório): o jogo guarda os contadores no localStorage da própria origem, que o preload também
 // enxerga. setTimeout (e não rAF) para continuar lendo com a conta oculta. Página sem localStorage (data:) é ignorada.
-const sessao = ipcRenderer.sendSync(CANAL_SESSAO.config, location.href) as { prefixo: string; seletorNick?: string } | null
+const sessao = ipcRenderer.sendSync(CANAL_SESSAO.config, location.href) as ConfigSessaoView | null
+// Buffs e parceiros da Twitch/Kick (PokeIdle): o observador fica no mundo da página e manda o recorte por aqui.
+if (sessao?.plataformas) {
+  contextBridge.exposeInMainWorld('__bogoPlataformas', (s: unknown) => {
+    if (typeof s === 'string' && s.length <= 100_000) ipcRenderer.send(CANAL_PLATAFORMAS, s)
+  })
+  contextBridge.executeInMainWorld({ func: instalarObservadorPlataformas })
+}
 if (sessao) {
   const ler = () => {
     try {

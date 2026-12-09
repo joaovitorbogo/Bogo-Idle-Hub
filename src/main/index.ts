@@ -18,6 +18,7 @@ import { Watchdog } from './watchdog/watchdog'
 import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
 import { EstatisticasJogo } from './estatisticas'
+import { buffsDaConta } from '../shared/buffs'
 import { marcarAuto, objetivosPadrao } from '../shared/objetivos'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
@@ -263,6 +264,11 @@ function iniciar(): App {
       if (b) estatisticas.registrar(b.id, 'sessao-hunt:', [{ chave: 'sessao-hunt:altkick', valor: sessao(3 * 3_600_000, 0.4) }])
     }
     relogioDemo = 0
+    // Buffs e parceiros de exemplo (o que o jogo manda em eu.twitch).
+    const agora = Date.now()
+    const parceiros = [{ canal: 'canal_a', nome: 'Canal A', aoVivo: true, espectadores: 320, ativo: true },
+      { canal: 'canal_b', nome: 'Canal B', aoVivo: false, espectadores: 0, ativo: true }]
+    if (a) estatisticas.registrarPlataformas(a.id, { lidoEm: agora, twitch: { fim: { xp: agora + 130 * 60_000, shiny: agora + 40 * 60_000 }, minutos: 60, vinculado: true, parceiros } })
   }
   let envioEstatisticas: NodeJS.Timeout | null = null
   estatisticas.on('mudou', () => {
@@ -308,6 +314,26 @@ function iniciar(): App {
     void w.loadURL('https://www.twitch.tv/activate')
   }
   const enviarConfig = () => farm.enviar({ t: 'config', contas: montarContas() })
+  // Buffs do jogo → farm ("manter no mínimo X horas de buff"): para cada conta de stream, a leitura mais recente
+  // das contas de jogo ligadas que a usam. Só vai o que mudou (forcar: o farm reiniciou e perdeu tudo).
+  const ultimosBuffs = new Map<string, string>()
+  const enviarBuffs = (forcar = false) => {
+    const leituras = estatisticas.plataformas()
+    for (const c of store.dados.contas) {
+      const lidas = store.dados.perfis.filter((p) => p.ligado && (c.plataforma === 'twitch' ? p.twitchId : p.kickId) === c.id)
+        .map((p) => leituras[p.id]).filter((x) => x !== undefined)
+      const buffs = buffsDaConta(lidas, c.plataforma)
+      const s = JSON.stringify(buffs ?? null)
+      if (!forcar && (ultimosBuffs.get(c.id) ?? 'null') === s) continue
+      ultimosBuffs.set(c.id, s)
+      farm.enviar({ t: 'buffs', contaId: c.id, buffs })
+    }
+  }
+  let envioPlataformas: NodeJS.Timeout | null = null
+  estatisticas.on('plataformas', () => {
+    enviarBuffs()
+    envioPlataformas ??= setTimeout(() => { envioPlataformas = null; enviar(IPC.plataformas, estatisticas.plataformas()) }, 2000)
+  })
   // Kick: REST dentro da sessão Chromium da conta; a janela de login/"Resolver" reenvia a config ao fechar
   // (o farm acorda a conta que estava em relogar/precisa_atencao).
   const kick = new KickBridge(store)
@@ -370,6 +396,7 @@ function iniciar(): App {
       console.log('farm pronto'); marcarPronto()
       // O host reenvia a última config (com a contagem de trocas do dia de antes da queda): manda a atual por cima.
       enviarConfig()
+      enviarBuffs(true)
     }
     else if (m.t === 'evento') log.registrar(m.evento)
     else if (m.t === 'twitch:codigo') {
@@ -534,6 +561,7 @@ function iniciar(): App {
   })
   store.on('mudou', (dados) => {
     estatisticas.manter(store.dados.perfis.filter((p) => p.ligado).map((p) => p.id))
+    enviarBuffs() // o vínculo conta de jogo ↔ conta de stream pode ter mudado
     filtroNotif.atualizar(dados.config.notificacoes)
     if (dados.config.iniciarComWindows !== autostart) {
       autostart = dados.config.iniciarComWindows
@@ -587,6 +615,7 @@ function semearDemo(store: ProfileStore, log: EventLog, catalogo: Game[]): void 
   const b = { ...store.novoPerfil(gameId, 'Alt Kick'), cor: '#3ddc84' }
   const conta = store.novaConta('twitch', 'bogo_tv')
   conta.canais = [{ slug: 'canal_a', ativo: true }]
+  conta.regras = [{ id: 'demo-xp', canal: 'canal_a', rewardId: 'r1', rewardTitulo: 'PokeIdle +50% XP (1 h)', modo: 'sempre', buff: 'xp', manterHoras: 3, ativa: true }]
   store.salvarConta(conta)
   store.salvarPerfil({ ...a, twitchId: conta.id })
   store.salvarPerfil(b)

@@ -1,4 +1,5 @@
 import type { CanalFarm, RegraTroca, EventoHub, EstadoStream, CanalStatus, Recompensa, MoldeTroca, Plataforma } from './types'
+import type { BuffsConta } from './buffs'
 
 export interface ContaFarm {
   id: string
@@ -25,6 +26,8 @@ export type MainParaFarm =
   | { t: 'recompensas:listar'; contaId: string; canal: string }
   | { t: 'diagnostico:trocar'; contaId: string; canal: string; rewardId: string }
   | { t: 'pausar'; pausado: boolean }
+  /** Buffs do jogo da conta de jogo vinculada (undefined = sem leitura): base de "manter no mínimo X horas". */
+  | { t: 'buffs'; contaId: string; buffs?: BuffsConta }
 
 export type FarmParaMain =
   | { t: 'pronto' }
