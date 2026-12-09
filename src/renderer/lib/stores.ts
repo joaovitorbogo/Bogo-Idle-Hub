@@ -1,4 +1,5 @@
-import { get, writable } from 'svelte/store'
+import { derived, get, writable } from 'svelte/store'
+import { abaValida, abasDeJogo, perfisDaAba } from '../../shared/abas'
 import { IPC, type AmostraPerf } from '../../shared/ipc'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, ModoVisual } from '../../shared/types'
 import type { ResumoDia } from './tipos'
@@ -21,6 +22,19 @@ export const focoId = writable<string | undefined>(undefined)
 export const destaqueId = writable<string | undefined>(undefined)
 /** Quando o main ligou cada perfil (ms epoch); fonte de "ligada há X" (sobrevive ao reload do painel). */
 export const ligadoDesde = writable<Record<string, number>>({})
+
+/** Aba de jogo do topo: id do jogo, ou undefined = todos. Lembrada neste computador (localStorage). */
+const CHAVE_ABA = 'hub.abaJogo'
+function abaSalva(): string | undefined { try { return localStorage.getItem(CHAVE_ABA) ?? undefined } catch { return undefined } }
+export const abaJogo = writable<string | undefined>(abaSalva())
+abaJogo.subscribe((v) => { try { if (v) localStorage.setItem(CHAVE_ABA, v); else localStorage.removeItem(CHAVE_ABA) } catch { /* sem storage */ } })
+
+/** As abas do topo (uma por jogo com conta). */
+export const abas = derived([dados, jogos], ([$d, $j]) => abasDeJogo($d?.perfis ?? [], (id) => $j.find((x) => x.id === id)?.nome ?? id))
+/** A aba em vigor (a salva, se o jogo ainda tem conta). */
+export const abaAtual = derived([abaJogo, abas], ([$a, $abas]) => abaValida($a, $abas))
+/** As contas da aba em vigor: o que a barra lateral, o Painel, a Grade e o Foco mostram. */
+export const perfisVisiveis = derived([dados, abaAtual], ([$d, $a]) => perfisDaAba($d?.perfis ?? [], $a))
 
 /** Modais: 'novo' | id do perfil | undefined. */
 export const editor = writable<string | undefined>(undefined)

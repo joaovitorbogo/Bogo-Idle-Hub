@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import {
   CONFIG_PADRAO, type Configuracoes, type ExtensaoInfo, type HubData,
-  type Plataforma, type Profile, type StreamAccount
+  type Game, type Plataforma, type Profile, type StreamAccount
 } from '../../shared/types'
+import { jogoExtraValido } from '../../shared/jogo-link'
 
 function dadosVazios(): HubData {
-  return { versao: 1, perfis: [], contas: [], extensoes: [], config: structuredClone(CONFIG_PADRAO) }
+  return { versao: 1, perfis: [], contas: [], extensoes: [], config: structuredClone(CONFIG_PADRAO), jogosExtras: [] }
 }
 
 export class ProfileStore extends EventEmitter {
@@ -26,6 +27,7 @@ export class ProfileStore extends EventEmitter {
         perfis: bruto.perfis ?? [],
         contas: bruto.contas ?? [],
         extensoes: bruto.extensoes ?? [],
+        jogosExtras: Array.isArray(bruto.jogosExtras) ? bruto.jogosExtras.filter(jogoExtraValido) : [],
         config: {
           ...CONFIG_PADRAO, ...bruto.config,
           notificacoes: { ...CONFIG_PADRAO.notificacoes, ...bruto.config?.notificacoes }
@@ -62,6 +64,12 @@ export class ProfileStore extends EventEmitter {
   /** Importação: troca perfis e contas de uma vez (uma gravação, um 'mudou'). */
   substituirPerfisEContas(perfis: Profile[], contas: StreamAccount[]): void {
     this.d.perfis = perfis; this.d.contas = contas; this.gravar()
+  }
+
+  /** "Outros": guarda o jogo do link colado (o mesmo id de novo não duplica). */
+  adicionarJogo(g: Game): void {
+    if (this.d.jogosExtras.some((x) => x.id === g.id)) return
+    this.d.jogosExtras = [...this.d.jogosExtras, g]; this.gravar()
   }
 
   salvarConfig(c: Configuracoes): void { this.d.config = c; this.gravar() }

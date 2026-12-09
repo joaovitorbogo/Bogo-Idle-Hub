@@ -4,7 +4,8 @@
   import { dados, jogos } from '../lib/stores'
   import { onDestroy } from 'svelte'
   import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
-  import { acaoPerfil, gravarLoginJogo, gravarModulos, kickLogin, lerModulos, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { adicionarJogo, gravarLoginJogo, gravarModulos, kickLogin, lerModulos, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { JOGO_OUTRO } from '../../shared/jogo-link'
   import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, jogosNaOrdem, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
   import { CHAVE_AUTO_HUNT, mesclarAutoHunt, type AutoHuntCfg } from '../../shared/auto-hunt'
   import { t } from '../lib/i18n'
@@ -12,8 +13,10 @@
   import StatusModulos from './StatusModulos.svelte'
   import AutoHunt from './AutoHunt.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
+  import Secao from './Secao.svelte'
   import CanaisConta from './CanaisConta.svelte'
   import { contasParaRemover } from '../../shared/canais'
+  import { planoReplicacao } from '../../shared/replicar'
 
   let { id, onfechar }: { id: string; onfechar: () => void } = $props()
 
@@ -27,7 +30,6 @@
   let erro = $state('')
   let confirmando = $state(false)
 
-  const jogo = $derived($jogos.find((j) => j.id === rascunho.gameId))
   const contas = (plat: 'twitch' | 'kick') => $dados?.contas.filter((c) => c.plataforma === plat) ?? []
 
   // Login Twitch por device code
@@ -112,8 +114,18 @@
     try { await navigator.clipboard.writeText(login?.userCode ?? ''); copiado = true; setTimeout(() => { copiado = false }, 1500) } catch { /* sem permissão de área de transferência */ }
   }
 
+  // "Outros": jogo fora dos sugeridos (sem automação), pelo link. Vira um jogo do catálogo ao salvar.
+  let linkJogo = $state('')
   async function salvar() {
     if (!rascunho.apelido.trim()) { erro = $t('editor.apelido_obrigatorio'); return }
+    if (novo && rascunho.gameId === JOGO_OUTRO) {
+      if (!linkJogo.trim()) { erro = $t('editor.link_obrigatorio'); return }
+      try {
+        const g = await adicionarJogo(linkJogo)
+        jogos.update((l) => (l.some((x) => x.id === g.id) ? l : [...l, g]))
+        rascunho.gameId = g.id
+      } catch (e) { erro = (e as Error).message; return }
+    }
     rascunho.apelido = rascunho.apelido.trim()
     rascunho.abasExtras = rascunho.abasExtras.filter((a) => a.url.trim())
     const editado = $state.snapshot(rascunho) as Profile
@@ -158,25 +170,71 @@
   // Perfil novo ainda não tem storage: o Auto Hunt acumula o que mudou e grava ao salvar (cancelar não deixa nada no disco).
   let autoHuntPendente: Partial<AutoHuntCfg> | null = null
   const acumularAutoHunt = (campos: Partial<AutoHuntCfg>) => { autoHuntPendente = mesclarAutoHunt(autoHuntPendente, campos) }
-  const abrirVinculo = (p: 'twitch' | 'kick') => void acaoPerfil({ perfilId: rascunho.id, acao: 'abrirVinculo', arg: p }).catch((e) => { erro = (e as Error).message })
+  // "Replicar para todas as outras contas": canais e regras nas contas de stream vinculadas de cada outra
+  // conta (sem trocar o vínculo) e, no mesmo jogo, módulos, extensões, abas e o Auto Hunt. Usa o que está
+  // no editor agora (inclusive o que ainda não foi salvo).
+  let confirmarRep = $state(false)
+  let replicando = $state(false)
+  let msgRep = $state('')
+  const outrasContas = $derived(($dados?.perfis.length ?? 0) - 1)
+  async function replicar() {
+    if (!confirmarRep) { confirmarRep = true; return }
+    confirmarRep = false; replicando = true; msgRep = ''; erro = ''
+    try {
+      const d = get(dados)
+      if (!d) return
+      const origem = $state.snapshot(rascunho) as Profile
+      const plano = planoReplicacao(d, origem, () => crypto.randomUUID())
+      for (const c of plano.contas) await salvarConta(c)
+      for (const p of plano.perfis) await salvarPerfil(p)
+      if (origem.gameId === JOGO_POKEIDLE && plano.perfisMesmoJogo.length) {
+        const r = await lerModulos(origem.id, [CHAVE_AUTO_HUNT])
+        const ms = Math.max(150, Number(intervalo) || INTERVALO_PADRAO)
+        for (const id of plano.perfisMesmoJogo) {
+          await gravarModulos(id, r[CHAVE_AUTO_HUNT] !== undefined ? { [CHAVE_AUTO_HUNT]: r[CHAVE_AUTO_HUNT], intervalMs: ms } : { intervalMs: ms })
+        }
+      }
+      const nome = (id: string) => d.perfis.find((p) => p.id === id)?.apelido ?? id
+      const sem = plano.semConta.map((x) => `${nome(x.perfilId)} (${x.plataforma === 'twitch' ? 'Twitch' : 'Kick'})`)
+      msgRep = $t('replicar.feito', { perfis: plano.perfisMesmoJogo.length, contas: plano.contas.length })
+        + (sem.length ? ' ' + $t('replicar.sem_conta', { lista: sem.join(', ') }) : '')
+    } catch (e) { erro = (e as Error).message } finally { replicando = false }
+  }
+  // Resumos dos cabeçalhos das seções (o que está dentro, sem precisar abrir).
+  const resumoPlat = (plat: 'twitch' | 'kick') => {
+    const c = plat === 'twitch' ? contaTwitch : contaKick
+    if (!c) return $t('editor.nenhuma')
+    const n = c.canais.length
+    return `${c.usuario}${c.userId ? ' ✓' : ''} · ${$t('canais.resumo_n', { n })}`
+  }
+  const resumoModulos = $derived(`${MODULOS_POKEIDLE.filter((m) => flags[m.id]).length}/${MODULOS_POKEIDLE.length} ${$t('editor.ligados')}`)
 </script>
 
-<Modal titulo={$t(novo ? 'editor.titulo_novo' : 'editor.titulo_editar')} {onfechar} fecharNoFundo={false}>
+<Modal titulo={$t(novo ? 'editor.titulo_novo' : 'editor.titulo_editar')} {onfechar} fecharNoFundo={false} largura={1120}>
   <form onsubmit={(e) => { e.preventDefault(); void salvar() }}>
     <div class="linha2">
       <label>{$t('editor.jogo')}
         <select bind:value={rascunho.gameId} disabled={!novo}>
           {#each jogosNaOrdem($jogos) as j (j.id)}<option value={j.id}>{j.nome}</option>{/each}
+          {#if novo}<option value={JOGO_OUTRO}>{$t('editor.jogo_outro')}</option>{/if}
         </select>
       </label>
       <label>{$t('editor.apelido')} <!-- svelte-ignore a11y_autofocus --><input bind:value={rascunho.apelido} autofocus maxlength="40" /></label>
       <label class="cor">{$t('editor.cor')} <input type="color" bind:value={rascunho.cor} /></label>
     </div>
+    {#if novo && rascunho.gameId === JOGO_OUTRO}
+      <label class="link-jogo">{$t('editor.link_jogo')}
+        <input type="url" bind:value={linkJogo} placeholder="https://..." maxlength="2000" />
+        <span class="mudo">{$t('editor.link_dica')}</span>
+      </label>
+    {/if}
     <label class="check"><input type="checkbox" bind:checked={rascunho.ligado} /> {$t('editor.ligada')}</label>
 
+    <!-- Duas colunas: streams (Twitch/Kick, canais e resgates) à esquerda; o resto da conta à direita. -->
+    <div class="colunas">
+    <div class="col">
     {#each ['twitch', 'kick'] as const as plat (plat)}
-      <fieldset>
-        <legend>{$t('editor.' + plat)}</legend>
+      <Secao titulo={$t('editor.' + plat)} chave={plat} resumo={resumoPlat(plat)}>
         <div class="linha2">
           <select value={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''}
             onchange={(e) => { const v = e.currentTarget.value || undefined; if (plat === 'twitch') rascunho.twitchId = v; else rascunho.kickId = v }}>
@@ -210,34 +268,29 @@
           {#if kickAberta && !contaKick?.userId}<span class="mudo">{$t('kick.aguardando')}</span>{/if}
           {#if !contaKick?.userId}<p class="aviso">{$t('kick.sem_google')}</p>{/if}
         {/if}
-        <div class="linha2">
-          <label class="check"><input type="checkbox" bind:checked={rascunho.vinculoConfirmado[plat]} /> {$t('editor.ja_vinculei')}</label>
-          <button type="button" disabled={novo || !jogo?.urlVinculo?.[plat]} onclick={() => abrirVinculo(plat)}
-            title={novo ? $t('editor.salvar_antes') : jogo?.urlVinculo?.[plat] ? '' : $t('editor.sem_vinculo')}>{$t('editor.abrir_vinculo')}</button>
-        </div>
         {#if novo && (plat === 'twitch' ? (conectada || contaTwitch?.userId) : contaKick?.userId)}
           <span class="aviso">{$t('editor.salvar_para_vincular')}</span>
         {/if}
         {#if plat === 'twitch' ? rascunho.twitchId : rascunho.kickId}
           <CanaisConta contaId={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''} />
-          <RegrasTroca contaId={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''} vinculado={rascunho.vinculoConfirmado[plat]} />
+          <RegrasTroca contaId={(plat === 'twitch' ? rascunho.twitchId : rascunho.kickId) ?? ''} />
         {/if}
-      </fieldset>
+      </Secao>
     {/each}
+    </div>
+    <div class="col">
 
-    <fieldset>
-      <legend>{$t('editor.extensoes')}</legend>
+    <Secao titulo={$t('editor.extensoes')} chave="extensoes" resumo={$t('editor.n_ligadas', { n: rascunho.extensoes.length })}>
       {#each $dados?.extensoes ?? [] as x (x.id)}
         <label class="check"><input type="checkbox" checked={rascunho.extensoes.includes(x.id)}
           onchange={(e) => { rascunho.extensoes = e.currentTarget.checked ? [...rascunho.extensoes, x.id] : rascunho.extensoes.filter((id) => id !== x.id) }} />
           {x.nome} <span class="mudo">v{x.versao}</span></label>
       {:else}<span class="mudo">{$t('editor.sem_extensoes')}</span>{/each}
       {#if !novo && ($dados?.extensoes.length ?? 0) > 0}<span class="mudo">{$t('editor.ext_recarrega')}</span>{/if}
-    </fieldset>
+    </Secao>
 
     {#if ehPokeIdle}
-      <fieldset>
-        <legend>{$t('modulos.titulo')}</legend>
+      <Secao titulo={$t('modulos.titulo')} chave="modulos" resumo={resumoModulos}>
         {#if extPokeIdle}<p class="aviso">{$t('modulos.aviso_ext')}</p>{/if}
         {#each MODULOS_POKEIDLE as m (m.id)}
           <label class="check modulo"><input type="checkbox" role="switch" checked={flags[m.id]}
@@ -251,11 +304,10 @@
           <input type="number" min="150" step="50" bind:value={intervalo} disabled={!flags.autoCaptura} /></label>
         <span class="mudo">{$t('modulos.recarrega')}</span>
         {#if existente}<StatusModulos perfilId={existente.id} />{/if}
-      </fieldset>
+      </Secao>
     {/if}
 
-    <fieldset>
-      <legend>{$t('editor.abas')}</legend>
+    <Secao titulo={$t('editor.abas')} chave="abas" resumo={String(rascunho.abasExtras.length)} aberta={false}>
       {#each rascunho.abasExtras as aba, i (i)}
         <div class="linha2">
           <input placeholder={$t('editor.aba_titulo')} bind:value={aba.titulo} maxlength="30" />
@@ -264,10 +316,9 @@
         </div>
       {/each}
       <button type="button" onclick={() => rascunho.abasExtras.push({ titulo: '', url: 'https://' })}>{$t('editor.aba_add')}</button>
-    </fieldset>
+    </Secao>
 
-    <fieldset>
-      <legend>{$t('editor.relogin_titulo')}</legend>
+    <Secao titulo={$t('editor.relogin_titulo')} chave="relogin" resumo={rascunho.autoRelogin ? $t('editor.relogin_on') : $t('editor.relogin_off')} aberta={false}>
       <div class="social">
         <strong>{$t('editor.social_titulo')}</strong>
         <ol>
@@ -285,7 +336,21 @@
       <span class="mudo">{loginSalvo ? $t('editor.relogin_tem') : $t('editor.relogin_aviso')}</span>
       {#if rascunho.autoRelogin && !loginSalvo && !(loginEmail.trim() && loginSenha)}<p class="aviso">{$t('editor.relogin_sem_cred')}</p>{/if}
       {#if loginSalvo}<button type="button" onclick={removerLogin}>{$t('editor.relogin_remover')}</button>{/if}
-    </fieldset>
+    </Secao>
+
+    {#if !novo && outrasContas > 0}
+      <Secao titulo={$t('replicar.titulo')} chave="replicar" aberta={false}>
+        <span class="mudo">{$t('replicar.dica')}</span>
+        <div class="linha2">
+          <button type="button" disabled={replicando} onclick={replicar}>{replicando ? $t('replicar.replicando') : confirmarRep ? $t('replicar.confirmar', { n: outrasContas }) : $t('replicar.botao')}</button>
+          {#if confirmarRep}<button type="button" onclick={() => { confirmarRep = false }}>{$t('editor.cancelar')}</button>{/if}
+        </div>
+        {#if msgRep}<span class="ok">{msgRep}</span>{/if}
+      </Secao>
+    {/if}
+
+    </div>
+    </div>
 
     {#if erro}<p class="erro">{erro}</p>{/if}
     <footer>
@@ -301,9 +366,9 @@
 
 <style>
   form { display: flex; flex-direction: column; gap: 12px; }
-  fieldset { border: 1px solid var(--borda); border-radius: 8px; margin: 0; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-  fieldset:disabled { opacity: 0.5; }
-  legend { font-size: 12px; color: var(--texto2); padding: 0 4px; }
+  .colunas { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  @media (max-width: 1000px) { .colunas { grid-template-columns: minmax(0, 1fr); } }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--texto2); flex: 1; }
   label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--texto); flex: none; }
   label.cor { flex: none; }
@@ -314,8 +379,9 @@
   .codigo strong { font-size: 32px; letter-spacing: 6px; font-family: monospace; }
   .ok { color: var(--ok, #3ddc84); font-size: 12px; align-self: center; }
   .mudo { color: var(--texto2); font-size: 12px; }
+  .link-jogo { display: flex; flex-direction: column; gap: 4px; }
   .erro { color: var(--erro); margin: 0; }
-  footer { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  footer { display: flex; gap: 8px; align-items: center; margin-top: 4px; position: sticky; bottom: -16px; padding: 10px 0; background: var(--painel); border-top: 1px solid var(--borda); }
   .esp { flex: 1; }
   .perigo { color: var(--erro); border-color: var(--erro); }
   label.modulo { align-items: flex-start; }

@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { dados, jogos, estados, estadosStream, modo, focoId, destaqueId, editor, focar } from '../lib/stores'
+  import { jogos, estados, estadosStream, modo, focoId, destaqueId, editor, focar, perfisVisiveis } from '../lib/stores'
   import { t } from '../lib/i18n'
   import { corEstadoConta, corEstadoStream } from '../lib/visual'
   import IconeStream from './IconeStream.svelte'
   import type { Profile } from '../../shared/types'
 
   const grupos = $derived.by(() => {
-    const perfis = $dados?.perfis ?? []
+    const perfis = $perfisVisiveis
     const mapa = new Map<string, Profile[]>()
     for (const p of perfis) mapa.set(p.gameId, [...(mapa.get(p.gameId) ?? []), p])
     return [...mapa.entries()].map(([gameId, lista]) => ({

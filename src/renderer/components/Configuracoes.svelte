@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Configuracoes } from '../../shared/types'
   import { OPCOES_FPS, fpsMaximoValido } from '../../shared/fps'
+  import { OPCOES_RECARGA_MIN, recargaValida } from '../../shared/recarga'
   import { get } from 'svelte/store'
   import { dados } from '../lib/stores'
   import { exportarDados, importarDados, salvarConfig } from '../lib/api'
@@ -31,6 +32,9 @@
       fecharParaBandeja: cfg.fecharParaBandeja,
       fpsMaximo: fpsMaximoValido(Number(cfg.fpsMaximo)),
       aceleracaoGpu: cfg.aceleracaoGpu === true,
+      economiaMaxima: cfg.economiaMaxima !== false,
+      recargaMinutos: recargaValida(Number(cfg.recargaMinutos)),
+      impedirRepouso: cfg.impedirRepouso === true,
       notificacoes: {
         ...atual.notificacoes, windows: n.windows, som: n.som, quedasPorHora: q, tipos: n.tipos,
         telegramChatId: chat || undefined
@@ -65,6 +69,20 @@
       </select>
       <span class="dica">{$t('cfg.fps_dica')}</span>
     </label>
+    <div class="opcao">
+      <label class="check"><input type="checkbox" checked={cfg.economiaMaxima !== false} onchange={(e) => { cfg.economiaMaxima = e.currentTarget.checked; gravar() }} /> {$t('cfg.economia')}</label>
+      <span class="dica">{$t('cfg.economia_dica')}</span>
+    </div>
+    <label>{$t('cfg.recarga')}
+      <select value={recargaValida(cfg.recargaMinutos)} onchange={(e) => { cfg.recargaMinutos = Number(e.currentTarget.value); gravar() }}>
+        {#each OPCOES_RECARGA_MIN as n (n)}<option value={n}>{n === 0 ? $t('cfg.recarga_off') : n < 60 ? `${n} min` : $t('cfg.recarga_h', { h: n / 60 })}</option>{/each}
+      </select>
+      <span class="dica">{$t('cfg.recarga_dica')}</span>
+    </label>
+    <div class="opcao">
+      <label class="check"><input type="checkbox" checked={cfg.impedirRepouso === true} onchange={(e) => { cfg.impedirRepouso = e.currentTarget.checked; gravar() }} /> {$t('cfg.repouso')}</label>
+      <span class="dica">{$t('cfg.repouso_dica')}</span>
+    </div>
     <div class="opcao">
       <label class="check"><input type="checkbox" bind:checked={cfg.aceleracaoGpu} onchange={() => { gpuMudou = true; gravar() }} /> {$t('cfg.gpu')}</label>
       <span class="dica">{$t('cfg.gpu_dica')}</span>

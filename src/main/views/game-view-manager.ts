@@ -64,6 +64,9 @@ export class GameViewManager extends EventEmitter {
     this.jogos = new Map(catalogo.map((g) => [g.id, g]))
   }
 
+  /** Jogo novo no catálogo ("Outros", pelo link): os perfis dele passam a ter view. */
+  registrarJogo(g: Game): void { this.jogos.set(g.id, g) }
+
   /** Ids dos perfis com view, na ordem do ProfileStore (é a ordem da grade). */
   ids(): string[] {
     return this.store.dados.perfis.filter((p) => this.entradas.has(p.id)).map((p) => p.id)
@@ -128,6 +131,9 @@ export class GameViewManager extends EventEmitter {
       }
     }
   }
+
+  /** A view está na janela (visível): a recarga automática espera ela sair da tela. */
+  naTela(perfilId: string): boolean { return !!this.entradas.get(perfilId)?.naJanela }
 
   /** Recarrega a página atual se ela é do jogo; senão (erro, página externa, vazia) volta à URL do jogo. */
   recarregar(perfilId: string): void {

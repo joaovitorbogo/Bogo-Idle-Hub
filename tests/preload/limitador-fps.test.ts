@@ -16,8 +16,9 @@ function carregar(animacoes: ReturnType<typeof anim>[]) {
   let agora = 0
   const intervalos = new Map<number, () => void>()
   let seq = 0
+  const quadros: ((t: number) => void)[] = []
   const win: Record<string, unknown> = {
-    requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+    requestAnimationFrame: (cb: (t: number) => void) => { quadros.push(cb); return quadros.length }, cancelAnimationFrame: () => {},
     document: { getAnimations: () => animacoes.filter((a) => a.playState !== 'idle') },
     performance: { now: () => agora },
     setInterval: (fn: () => void) => { intervalos.set(++seq, fn); return seq },
@@ -30,7 +31,10 @@ function carregar(animacoes: ReturnType<typeof anim>[]) {
   vm.runInContext(`(${instalarLimitadorFps.toString()})()`, win)
   const setFps = (n: number) => (win.__bogoSetFps as (n: number) => void)(n)
   const tick = (ms: number) => { agora += ms; for (const f of [...intervalos.values()]) f() }
-  return { setFps, tick, intervalos }
+  /** Roda os quadros pedidos ao navegador até aqui (um "frame"). */
+  const quadro = (t: number) => { for (const f of quadros.splice(0)) f(t) }
+  const raf = (cb: (t: number) => void) => (win.requestAnimationFrame as (cb: (t: number) => void) => number)(cb)
+  return { setFps, tick, intervalos, quadro, raf, quadros }
 }
 
 describe('instalarLimitadorFps: animações CSS infinitas andam no fps limitado', () => {
@@ -78,5 +82,36 @@ describe('instalarLimitadorFps: animações CSS infinitas andam no fps limitado'
     setFps(60)
     expect(a.playState).toBe('running')
     expect(intervalos.size).toBe(0)
+  })
+})
+
+describe('instalarLimitadorFps: 0 fps (economia máxima, conta oculta há 2 min)', () => {
+  it('pausa as infinitas sem fazer o tempo andar e não deixa relógio rodando', () => {
+    const a = anim(Infinity, 500)
+    const { setFps, tick, intervalos } = carregar([a])
+    setFps(0)
+    expect(a.playState).toBe('paused')
+    tick(10_000)
+    expect(a.currentTime).toBe(500)
+    expect(intervalos.size).toBeLessThanOrEqual(1) // no máximo o vigia lento de animações novas
+  })
+  it('segura os callbacks de rAF (nem pede quadro ao navegador) e solta ao voltar', () => {
+    const { setFps, quadro, raf, quadros } = carregar([])
+    setFps(0)
+    let rodou = 0
+    raf(() => { rodou++ })
+    quadro(16); quadro(32)
+    expect(rodou).toBe(0)
+    expect(quadros.length).toBe(0)
+    setFps(60)
+    quadro(48)
+    expect(rodou).toBe(1)
+  })
+  it('voltar de 0 para um fps limitado retoma o passo normal das animações', () => {
+    const a = anim(Infinity, 0)
+    const { setFps, tick } = carregar([a])
+    setFps(0); tick(5000)
+    setFps(10); tick(100)
+    expect(a.currentTime).toBe(100)
   })
 })

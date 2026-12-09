@@ -4,12 +4,14 @@ import type { ModoVisual } from '../../shared/types'
 import type { AmostraPerf, Uso } from '../../shared/ipc'
 import { politica } from './politica'
 import { layoutGrade, type Ret } from '../views/layout'
+import { RelogioOcultas } from './congelamento'
+import { partesDaMemoria } from './partes'
 import type { GameViewManager } from '../views/game-view-manager'
 
 const AMOSTRA_MS = 10_000
 const GAP_GRADE = 4
 
-export interface OpcoesArea { hoverId?: string; focoId?: string; celulas?: Record<string, Ret> }
+export interface OpcoesArea { hoverId?: string; focoId?: string; celulas?: Record<string, Ret>; ids?: string[] }
 
 interface Pedido { modo: ModoVisual; area: Ret; opts: OpcoesArea }
 
@@ -23,9 +25,15 @@ export class PerfGovernor extends EventEmitter {
   private readonly fpsEnviado = new Map<number, number>()
   private readonly fpsAlvo = new Map<string, number>()
   private timer?: ReturnType<typeof setInterval>
+  private readonly ocultas = new RelogioOcultas()
+  private congeladasAtuais = ''
+  /** pid do renderer do painel do Hub (para a RAM por parte). */
+  pidPainel?: () => number | undefined
 
-  /** `teto`: o "Máximo de FPS do jogo" das Configurações (lido a cada aplicar; mudou a config, o index reaplica). */
-  constructor(private readonly gvm: GameViewManager, private readonly teto: () => number = () => 60) {
+  /** `teto`: o "Máximo de FPS do jogo" das Configurações (lido a cada aplicar; mudou a config, o index reaplica).
+   *  `economia`: a "Economia máxima" (ocultas há 2 min a 0 fps). */
+  constructor(private readonly gvm: GameViewManager, private readonly teto: () => number = () => 60,
+    private readonly economia: () => boolean = () => false) {
     super()
     // Recarregar a página zera o limitador (volta a 60 fps): reenvia o fps alvo a cada dom-ready.
     gvm.on('criada', (perfilId: string, view: WebContentsView) => {
@@ -42,11 +50,17 @@ export class PerfGovernor extends EventEmitter {
   aplicar(modo: ModoVisual, area: Ret, opts: OpcoesArea = {}): void {
     this.ultimo = { modo, area, opts }
     const ids = this.gvm.ids()
-    const alvos = politica(modo, ids, { focoId: opts.focoId, hoverId: opts.hoverId, teto: this.teto() })
+    const base = { focoId: opts.focoId, hoverId: opts.hoverId, ids: opts.ids, teto: this.teto() }
+    // A visibilidade não depende do congelamento: mede quem está oculto e há quanto tempo, depois congela.
+    this.ocultas.atualizar(politica(modo, ids, base), Date.now())
+    const congeladas = this.economia() ? this.ocultas.congeladas(Date.now()) : new Set<string>()
+    this.congeladasAtuais = [...congeladas].sort().join()
+    const alvos = politica(modo, ids, { ...base, congeladas })
     const rets: Record<string, Ret> = {}
     if (modo === 'grade') {
-      const grade = layoutGrade(area, ids.length, GAP_GRADE)
-      ids.forEach((id, i) => { rets[id] = opts.celulas?.[id] ?? grade[i] })
+      const naAba = opts.ids ? ids.filter((id) => opts.ids!.includes(id)) : ids
+      const grade = layoutGrade(area, naAba.length, GAP_GRADE)
+      naAba.forEach((id, i) => { rets[id] = opts.celulas?.[id] ?? grade[i] })
     } else if (modo === 'foco') {
       for (const a of alvos) if (a.visivel) rets[a.perfilId] = area
     }
@@ -68,6 +82,9 @@ export class PerfGovernor extends EventEmitter {
   iniciar(): void {
     this.timer ??= setInterval(() => {
       try { this.emit('perf', this.amostrar()) } catch (e) { console.error('Falha ao medir CPU/RAM:', e) }
+      // Alguma conta completou os 2 min oculta (ou a opção mudou): reaplica para congelar/soltar.
+      const agora = this.economia() ? [...this.ocultas.congeladas(Date.now())].sort().join() : ''
+      if (agora !== this.congeladasAtuais) this.reaplicar()
     }, AMOSTRA_MS)
   }
 
@@ -82,20 +99,25 @@ export class PerfGovernor extends EventEmitter {
   amostrar(): AmostraPerf {
     const porPid = new Map<number, Uso>()
     const total: Uso = { ramMB: 0, cpu: 0 }
+    const medidos: { pid: number; type: string; ramMB: number }[] = []
     for (const p of app.getAppMetrics()) {
       const uso = { ramMB: (p.memory.privateBytes ?? p.memory.workingSetSize) / 1024, cpu: p.cpu.percentCPUUsage }
       porPid.set(p.pid, uso)
+      medidos.push({ pid: p.pid, type: p.type, ramMB: uso.ramMB })
       total.ramMB += uso.ramMB
       total.cpu += uso.cpu
     }
     const porPerfil: Record<string, Uso> = {}
+    const pidsJogos = new Set<number>()
     for (const id of this.gvm.ids()) {
       const wc = this.gvm.view(id)?.webContents
       if (!wc || wc.isDestroyed()) continue
-      const uso = porPid.get(wc.getOSProcessId())
+      const pid = wc.getOSProcessId()
+      pidsJogos.add(pid)
+      const uso = porPid.get(pid)
       porPerfil[id] = uso ? arred(uso) : { ramMB: 0, cpu: 0 }
     }
-    return { total: arred(total), porPerfil }
+    return { total: arred(total), porPerfil, partes: partesDaMemoria(medidos, { jogos: pidsJogos, painel: this.pidPainel?.() }) }
   }
 
   private enviarFps(wc: WebContents, fps: number): void {

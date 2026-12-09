@@ -8,6 +8,15 @@ describe('ProfileStore', () => {
   let arq: string
   beforeEach(() => { arq = join(mkdtempSync(join(tmpdir(), 'ps-')), 'profiles.json') })
 
+  it('jogos colados ("Outros") ficam salvos; um inválido no arquivo é descartado ao carregar', () => {
+    const s = new ProfileStore(arq); s.carregar()
+    expect(s.dados.jogosExtras).toEqual([])
+    const g = { id: 'link-meujogo-com', nome: 'meujogo.com', url: 'https://meujogo.com/', icone: '' }
+    s.adicionarJogo(g); s.adicionarJogo(g) // de novo: não duplica
+    expect(new ProfileStore(arq).carregar().jogosExtras).toEqual([g])
+    writeFileSync(arq, JSON.stringify({ jogosExtras: [g, { id: 'pokeidle', nome: 'x', url: 'https://a.com/' }, { id: 'link-x', nome: 'x', url: 'javascript:1' }] }))
+    expect(new ProfileStore(arq).carregar().jogosExtras).toEqual([g])
+  })
   it('começa vazio com config padrão', () => {
     const s = new ProfileStore(arq); const d = s.carregar()
     expect(d.perfis).toEqual([]); expect(d.config.modo).toBe('painel')

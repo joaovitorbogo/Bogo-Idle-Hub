@@ -1,5 +1,5 @@
 import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA } from '../shared/auto-hunt'
-import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, session } from 'electron'
+import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, powerSaveBlocker, session } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -37,6 +37,8 @@ import { dadosParaPainel, montarCanais, migrarSegredosNotificacao } from './noti
 import { relogioReal } from '../shared/relogio'
 import { fpsMaximoValido } from '../shared/fps'
 import { gpuLigadaNoArquivo } from './gpu'
+import { Manutencao } from './manutencao'
+import { JanelaRelatorio } from './relatorio'
 import { bloquearPasskeys } from './sem-passkey'
 import type { ResultadoTeste } from '../shared/ipc'
 
@@ -187,14 +189,26 @@ function iniciar(): App {
   if (process.env.ELECTRON_RENDERER_URL) void painel.webContents.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void painel.webContents.loadFile(join(aqui, '../renderer/index.html'))
 
+  // Relatório flutuante (sempre por cima): recebe os mesmos eventos do painel; o painel sabe se está aberto.
+  const relatorio = new JanelaRelatorio(aqui, () => enviar(IPC.relatorio, { aberto: false, mini: relatorio.ehMini() }))
   const enviar = (canal: string, dados: unknown) => {
     if (!painel.webContents.isDestroyed()) painel.webContents.send(canal, dados)
+    const rel = relatorio.webContents()
+    if (rel && !rel.isDestroyed()) rel.send(canal, dados)
   }
 
   // Extensões MV3: carregadas na sessão do perfil antes do primeiro loadURL da view.
   const ext = new ExtensionHost(store, dirExtensoes())
   ext.on('erro', (perfilId: string, texto: string) => log.registrar({ tipo: 'erro', texto, perfilId }))
+  // Jogos colados em "Outros" (sem automação) entram no catálogo como os de games/*.json.
+  for (const g of store.dados.jogosExtras) if (!catalogo.some((x) => x.id === g.id)) catalogo.push(g)
   const gvm = new GameViewManager(j, store, catalogo, log, (perfil, wc) => ext.aplicar(perfil, wc, j))
+  /** Registra um jogo colado: salvo, no catálogo (o painel o lê por IPC.jogos) e no GameViewManager. */
+  const registrarJogo = (g: Game): void => {
+    store.adicionarJogo(g)
+    if (!catalogo.some((x) => x.id === g.id)) catalogo.push(g)
+    gvm.registrarJogo(g)
+  }
   gvm.on('destruida', (perfilId: string) => ext.soltar(perfilId))
   // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
   const storeModulos = new StoreModulos(dirModulos())
@@ -214,7 +228,10 @@ function iniciar(): App {
     suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
     urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
-  const governor = new PerfGovernor(gvm, () => fpsMaximoValido(store.dados.config.fpsMaximo))
+  const governor = new PerfGovernor(gvm, () => fpsMaximoValido(store.dados.config.fpsMaximo), () => store.dados.config.economiaMaxima !== false)
+  governor.pidPainel = () => (painel.webContents.isDestroyed() ? undefined : painel.webContents.getOSProcessId())
+  // Recarga automática periódica e "Impedir o repouso do PC" (Configurações).
+  const manutencao = new Manutencao({ gvm, blocker: powerSaveBlocker, config: () => store.dados.config, registrar: (e) => log.registrar(e) })
   // FarmEngine (Twitch/Kick) num utilityProcess; out/main/farm.js fica ao lado do bundle principal.
   const farm = new FarmHost(join(aqui, 'farm.js'))
   farmAtual = farm
@@ -222,8 +239,8 @@ function iniciar(): App {
   let marcarPronto: () => void = () => {}
   const farmPronto = new Promise<void>((ok) => { marcarPronto = ok })
   const montarContas = (): ContaFarm[] => store.dados.contas.map((c) => {
-    const podeTrocar = store.dados.perfis.some((p) =>
-      p.ligado && (c.plataforma === 'twitch' ? p.twitchId : p.kickId) === c.id && p.vinculoConfirmado[c.plataforma])
+    // O vínculo Twitch/Kick ↔ jogo é feito no próprio jogo: basta uma conta ligada que use esta conta de stream.
+    const podeTrocar = store.dados.perfis.some((p) => p.ligado && (c.plataforma === 'twitch' ? p.twitchId : p.kickId) === c.id)
     return {
       id: c.id, plataforma: c.plataforma, usuario: c.usuario, canais: c.canais, regras: c.regras, podeTrocar,
       twitch: c.plataforma === 'twitch' ? vault?.get<{ token: string; deviceId: string; userId: string }>(`twitch:${c.id}`) : undefined,
@@ -368,7 +385,20 @@ function iniciar(): App {
       })
     }
   })
-  registrarHandlers({ painel: () => painel.webContents, store, log, vault, catalogo, gvm, governor, watchdog, estadosStream: () => estadosStream,
+  registrarHandlers({ painel: () => painel.webContents, store,
+    relatorio: () => relatorio.webContents(),
+    relatorioAcao: (p, doRelatorio) => {
+      if (p.acao === 'alternar' && !doRelatorio) relatorio.alternar()
+      else if (p.acao === 'mini' && doRelatorio) relatorio.alternarMini()
+      else if (p.acao === 'fechar') relatorio.fechar()
+      else if (p.acao === 'focar' && doRelatorio && p.perfilId && store.dados.perfis.some((x) => x.id === p.perfilId)) {
+        mostrarJanela(j)
+        if (!painel.webContents.isDestroyed()) painel.webContents.send(IPC.focar, p.perfilId)
+      }
+      const estado = { aberto: relatorio.aberto(), mini: relatorio.ehMini() }
+      if (!painel.webContents.isDestroyed()) painel.webContents.send(IPC.relatorio, estado)
+      return estado
+    }, log, vault, catalogo, registrarJogo, gvm, governor, watchdog, estadosStream: () => estadosStream,
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
     twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
     kickLogin: (contaId) => { kick.abrirLogin(contaId) },
@@ -428,7 +458,7 @@ function iniciar(): App {
     testarNotificacao,
     avisar,
     modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
-    entrarIdlehub: (id) => voto.entrar(id) })
+    entrarIdlehub: (id) => voto.entrar(id), idlehubLogado: (id) => voto.logado(id) })
 
   log.on('evento', (e) => {
     enviar(IPC.evento, e)
@@ -469,6 +499,7 @@ function iniciar(): App {
     modulos.sincronizar()
     ext.atualizarEnergia()
     governor.reaplicar()
+    manutencao.verificar()
     watchdog.emitirEstados()
     enviar(IPC.dados, dadosParaPainel(dados, vault))
     enviarConfig()
@@ -480,6 +511,7 @@ function iniciar(): App {
   governor.reaplicar()
   watchdog.iniciar()
   governor.iniciar()
+  manutencao.iniciar()
   enviarConfig()
   farm.iniciar()
 
@@ -488,6 +520,8 @@ function iniciar(): App {
     bandeja?.destroy()
     watchdog.parar()
     governor.parar()
+    manutencao.parar()
+    relatorio.fechar()
     farm.parar()
     paginaTwitch.fecharTodas()
     voto.encerrar()

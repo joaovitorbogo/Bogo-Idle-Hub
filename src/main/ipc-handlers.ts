@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fpsMaximoValido } from '../shared/fps'
+import { recargaValida } from '../shared/recarga'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico } from '../shared/ipc'
+import { CANAL_REPORT, IPC, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoCofreLogin, type ResultadoArquivo, type ResultadoTeste, type PedidoAprender, type PedidoDiagnostico, type PedidoPopup, type PedidoRecompensas, type ResultadoDiagnostico, type PedidoRelatorio, type EstadoRelatorio } from '../shared/ipc'
 import type { Configuracoes, ExtensaoInfo, Game, Profile, Recompensa, StreamAccount } from '../shared/types'
 import type { ExtensionHost } from './extensions/extension-host'
 import type { StoreModulos } from './modulos/store-modulos'
@@ -10,6 +11,7 @@ import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
 import { dadosParaPainel, definirSegredoNotificacao } from './notify/segredos'
 import { exportar, importar } from './store/export'
+import { jogoDeLink } from '../shared/jogo-link'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
 import type { Watchdog } from './watchdog/watchdog'
@@ -57,7 +59,17 @@ export interface DepsHandlers {
   cockpit?: (perfilId: string, aba: 'sniper' | 'market') => void
   /** Abre idlehub.io numa janela visível na partition do perfil (login para o voto automático). */
   entrarIdlehub?: (perfilId: string) => void
+  /** "Outros": guarda o jogo do link no store, no catálogo e no GameViewManager. */
+  registrarJogo?: (g: Game) => void
+  idlehubLogado?: (perfilId: string) => Promise<boolean>
+  /** Relatório flutuante: o webContents dele (só lê) e as ações dele/do botão do painel. */
+  relatorio?: () => WebContents | undefined
+  relatorioAcao?: (p: PedidoRelatorio, doRelatorio: boolean) => EstadoRelatorio
 }
+
+/** O que o relatório flutuante pode chamar: só leitura, mais as ações dele. */
+const CANAIS_RELATORIO = new Set<string>([IPC.dados, IPC.jogos, IPC.estadosAtuais, IPC.estadosStreamAtuais, IPC.ligadoDesde, IPC.recentes, IPC.resumo, IPC.relatorio])
+const ACOES_RELATORIO = new Set(['alternar', 'focar', 'mini', 'fechar', 'estado'])
 
 const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
 
@@ -76,15 +88,30 @@ function ehRet(v: unknown): boolean {
 export function registrarHandlers(d: DepsHandlers): void {
   const doPainel = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => e.sender === d.painel()
 
+  const doRelatorio = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => !!d.relatorio && e.sender === d.relatorio()
   const handle = <A extends unknown[], R>(canal: string, fn: (...a: A) => R) => {
     ipcMain.handle(canal, (e, ...a) => {
-      if (!doPainel(e)) throw new Error(`Canal ${canal} recusado: remetente não é o painel`)
+      if (!doPainel(e) && !(CANAIS_RELATORIO.has(canal) && doRelatorio(e))) throw new Error(`Canal ${canal} recusado: remetente não é o painel`)
       return fn(...(a as A))
     })
   }
 
   handle(IPC.dados, () => dadosParaPainel(d.store.dados, d.vault))
+  ipcMain.handle(IPC.relatorio, (e, p: PedidoRelatorio) => {
+    const rel = doRelatorio(e)
+    if (!doPainel(e) && !rel) throw new Error('Canal recusado: remetente não é o painel')
+    if (!p || !ACOES_RELATORIO.has(p.acao) || (p.perfilId !== undefined && typeof p.perfilId !== 'string')) throw new Error('Pedido inválido')
+    if (!d.relatorioAcao) throw new Error('Relatório indisponível')
+    return d.relatorioAcao(p, rel)
+  })
   handle(IPC.jogos, () => d.catalogo)
+  // "Outros" no editor: o link colado vira um jogo (ou é o mesmo de um que já existe). Devolve o jogo.
+  handle(IPC.adicionarJogo, ({ url }: { url: unknown }) => {
+    const r = typeof url === 'string' && url.length <= 2000 ? jogoDeLink(url, d.catalogo) : null
+    if (!r) throw new Error('Link inválido: cole o endereço do jogo (https://...)')
+    if (r.novo) { if (!d.registrarJogo) throw new Error('Não dá para adicionar jogos agora'); d.registrarJogo(r.jogo) }
+    return r.jogo
+  })
   handle(IPC.estadosAtuais, () => d.watchdog.estados())
   handle(IPC.ligadoDesde, () => d.watchdog.ligadoDesde())
   handle(IPC.estadosStreamAtuais, () => d.estadosStream?.() ?? {})
@@ -160,7 +187,8 @@ export function registrarHandlers(d: DepsHandlers): void {
     if (!c || !MODOS.has(c.modo)) throw new Error('Configuração inválida')
     // Os indicadores dos segredos só mudam por notifSegredo: o painel não os controla.
     const atual = d.store.dados.config.notificacoes
-    d.store.salvarConfig({ ...c, fpsMaximo: fpsMaximoValido(c.fpsMaximo), aceleracaoGpu: c.aceleracaoGpu === true, notificacoes: {
+    d.store.salvarConfig({ ...c, fpsMaximo: fpsMaximoValido(c.fpsMaximo), aceleracaoGpu: c.aceleracaoGpu === true,
+      economiaMaxima: c.economiaMaxima !== false, recargaMinutos: recargaValida(c.recargaMinutos), impedirRepouso: c.impedirRepouso === true, notificacoes: {
       ...c.notificacoes, discordConfigurado: atual.discordConfigurado, telegramConfigurado: atual.telegramConfigurado
     } })
   })
@@ -174,7 +202,8 @@ export function registrarHandlers(d: DepsHandlers): void {
   ipcMain.on(IPC.areaViews, (e, a: AreaViews) => {
     if (!doPainel(e) || !a || !MODOS.has(a.modo) || !ehRet(a.area)) return
     const celulas = a.celulas && Object.values(a.celulas).every(ehRet) ? a.celulas : undefined
-    d.governor.aplicar(a.modo, a.area, { hoverId: a.hoverId, focoId: a.focoId, celulas })
+    const ids = Array.isArray(a.ids) && a.ids.every((x) => typeof x === 'string') ? a.ids : undefined
+    d.governor.aplicar(a.modo, a.area, { hoverId: a.hoverId, focoId: a.focoId, celulas, ids })
   })
 
   handle(IPC.acaoPerfil, ({ perfilId, acao, arg }: PedidoAcaoPerfil) => {
@@ -270,6 +299,7 @@ export function registrarHandlers(d: DepsHandlers): void {
     try {
       const atual = d.store.dados
       const novo = importar(readFileSync(arq, 'utf8'), atual)
+      for (const g of novo.jogosExtras.slice(atual.jogosExtras.length)) d.registrarJogo?.(g)
       const jogos = new Set(d.catalogo.map((g) => g.id))
       const instaladas = new Set(atual.extensoes.map((x) => x.id))
       const perfisNovos = novo.perfis.slice(atual.perfis.length)
@@ -296,6 +326,7 @@ export function registrarHandlers(d: DepsHandlers): void {
     d.modulos!.set(id, itens)
   })
 
+  handle(IPC.idlehubLogado, ({ perfilId }: { perfilId: string }) => d.idlehubLogado?.(perfilDosModulos(perfilId)) ?? false)
   handle(IPC.entrarIdlehub, ({ perfilId }: { perfilId: string }) => {
     if (!d.entrarIdlehub) throw new Error('Voto no IdleHub indisponível')
     d.entrarIdlehub(perfilDosModulos(perfilId))
