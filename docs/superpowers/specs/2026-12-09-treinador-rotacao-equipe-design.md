@@ -79,7 +79,9 @@ do Exp. Share é exatamente o de hoje (os testes atuais continuam valendo).
    resto recebe o topo da ordem; vaga sem candidato fica com quem está nela (vazia continua vazia).
 4. **Exp. Share** (só com `postosXp`): os desejados nas vagas de treino vêm **primeiro** na prioridade (na ordem da
    fila), porque na equipe o item vale 10%; depois os candidatos de hoje. Quem vai sair da equipe para o Depot não é
-   candidato (o filtro de hoje não aceita Depot e o item seria tirado logo depois de qualquer jeito).
+   candidato (o filtro de hoje não aceita Depot e o item seria tirado logo depois de qualquer jeito). Quem ainda vai
+   entrar numa vaga de treino só recebe o item depois da ida ao Centro (o passo de equipar espera, como espera quem
+   está num posto).
 5. **Saída extra:** `equipe: [{ slot, atual, desejado }]` e `trocasEquipe` = quantas vagas têm `desejado !== atual`.
 
 ## A ida ao Centro (máquina de estados no script)
@@ -106,8 +108,9 @@ recusa → espera 5 s, 10 s, 20 s… até 5 min):
 2. `trocar`: para cada vaga de treino com troca, da última para a primeira: tira o ocupante (`team.move` com
    `slot: null`; confirma que ele saiu da vaga), depois põe o desejado (`team.move` com a vaga; confirma `pk.slot`). O
    plano é refeito a cada estado; quando nenhuma vaga tem troca, passa para `voltar`.
-3. `voltar` (só com `nossa`): `hunt.select` com o `huntSlug` guardado; confirma `eu.huntSlug === huntSlug` e
-   `!eu.noCentro`. Fim da ida: `viagem = null`, `ultimaIdaEm = agora`.
+3. `voltar` (só com `nossa`): `hunt.select` com o `huntSlug` guardado; confirma `!eu.noCentro` e `eu.huntSlug`
+   preenchido (qualquer hunt: se o jogador escolheu outra nesse meio tempo, ela vale). Fim da ida: `viagem = null`,
+   `ultimaIdaEm = agora`.
 
 Enquanto há ida em andamento, os passos dos postos e do Exp. Share esperam.
 
