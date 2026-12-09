@@ -1,7 +1,7 @@
 {
   "name": "bogo-idle-hub",
   "productName": "Bogo-Idle-Hub",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Várias contas de jogos idle numa janela só, com farm de pontos da Twitch e da Kick e troca automática de recompensas.",
   "license": "GPL-3.0-or-later",
   "author": "joaovitorbogo",
