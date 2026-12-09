@@ -15,7 +15,8 @@ export interface Game {
   urlVinculo?: { twitch?: string; kick?: string }
   login?: { email: string; senha: string; botao: string } // seletores CSS
   /** Sessão de hunt que o jogo guarda no localStorage (estatísticas do relatório; ver shared/sessao-jogo.ts). */
-  sessao?: { prefixo: string; seletorNick?: string; plataformas?: boolean }
+  /** `seletorNivel`: elemento da página com o nível da conta (o Resumo mostra o nível e quantos subiram na sessão). */
+  sessao?: { prefixo: string; seletorNick?: string; seletorNivel?: string; plataformas?: boolean }
 }
 
 export interface AbaExtra { titulo: string; url: string }

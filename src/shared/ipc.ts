@@ -63,12 +63,13 @@ export interface ReportExtensao { tipo: 'info' | 'conquista' | 'alerta'; texto: 
 
 /** Sessão de hunt (preload do jogo → main): o prefixo vem por sendSync; o perfil vem do webContents remetente. */
 export const CANAL_SESSAO = {
-  config: 'idleHub:sessao:config', // sendSync(url) → { prefixo, seletorNick? } | null
-  dados: 'idleHub:sessao:dados'    // send { nick?, entradas: {chave, valor}[] }
+  config: 'idleHub:sessao:config', // sendSync(url) → { prefixo, seletorNick?, seletorNivel? } | null
+  dados: 'idleHub:sessao:dados'    // send { nick?, nivel?, entradas: {chave, valor}[] }
 } as const
-export interface DadosSessaoView { nick?: string; entradas: { chave: string; valor: string | null }[] }
+/** `nivel`: o texto do elemento do nível da conta (o main tira o número). */
+export interface DadosSessaoView { nick?: string; nivel?: string; entradas: { chave: string; valor: string | null }[] }
 /** Resposta do CANAL_SESSAO.config. `plataformas`: o jogo manda buffs/parceiros da Twitch e da Kick (shared/buffs.ts). */
-export interface ConfigSessaoView { prefixo: string; seletorNick?: string; plataformas?: boolean }
+export interface ConfigSessaoView { prefixo: string; seletorNick?: string; seletorNivel?: string; plataformas?: boolean }
 /** Preload do jogo → main: o recorte de eu.twitch/eu.kick em JSON (texto até 100 KB). */
 export const CANAL_PLATAFORMAS = 'idleHub:plataformas'
 

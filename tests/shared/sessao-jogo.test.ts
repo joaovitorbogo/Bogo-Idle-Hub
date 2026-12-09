@@ -1,6 +1,6 @@
 // tests/shared/sessao-jogo.test.ts
 import { describe, it, expect } from 'vitest'
-import { compactarSessao, configRelatorioValida, RELATORIO_PADRAO, METRICAS_SESSAO, OPCOES_METRICAS, sanearSessao, escolherSessao, ritmos, somarRitmos, metricasVisiveis, type Amostra } from '../../src/shared/sessao-jogo'
+import { compactarSessao, configRelatorioValida, RELATORIO_PADRAO, METRICAS_SESSAO, OPCOES_METRICAS, sanearSessao, escolherSessao, ritmos, somarRitmos, metricasVisiveis, nivelDoTexto, type Amostra } from '../../src/shared/sessao-jogo'
 
 const H = 3_600_000
 const sessao = (o: Record<string, number>) => sanearSessao({ ms: H, ...o })!
@@ -157,5 +157,21 @@ describe('compactarSessao (preload, antes do limite de 50 KB do main)', () => {
   it('PokeIdle e texto que não é JSON passam sem mudança', () => {
     expect(compactarSessao('{"ms":1,"gold":2}')).toBe('{"ms":1,"gold":2}')
     expect(compactarSessao('{')).toBe('{')
+  })
+})
+
+describe('nivelDoTexto', () => {
+  it('lê o último número do texto do nível (PokeIdle "45", One Piece "Nv 45" ou "nick · Nv 45")', () => {
+    expect(nivelDoTexto('45')).toBe(45)
+    expect(nivelDoTexto(' Nv 12 ')).toBe(12)
+    expect(nivelDoTexto('Luffy99 · Nv 7')).toBe(7)
+  })
+  it('sem número, zero, enorme ou que não é texto: null', () => {
+    expect(nivelDoTexto('—')).toBeNull()
+    expect(nivelDoTexto('Nv 0')).toBeNull()
+    expect(nivelDoTexto('123456')).toBeNull()
+    expect(nivelDoTexto(undefined)).toBeNull()
+    expect(nivelDoTexto(45)).toBeNull()
+    expect(nivelDoTexto('x'.repeat(100) + ' 5')).toBeNull()
   })
 })

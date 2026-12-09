@@ -73,3 +73,42 @@ describe('EstatisticasJogo', () => {
     expect(plat).toHaveBeenCalledTimes(4)
   })
 })
+
+describe('EstatisticasJogo: nível da conta', () => {
+  it('mostra o nível atual e quantos subiram desde o começo da sessão', () => {
+    let agora = 0
+    const e = new EstatisticasJogo(() => agora)
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', M, 1)], 'bogo', 'Nv 40')
+    agora = 2 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 3 * M, 2)], 'bogo', 'Nv 43')
+    expect(e.resumo().p1.nivel).toBe(43)
+    expect(e.resumo().p1.niveisSessao).toBe(3)
+  })
+  it('sessão zerada no jogo ou outro personagem: conta de novo a partir do nível atual', () => {
+    let agora = 0
+    const e = new EstatisticasJogo(() => agora)
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 10 * M, 50)], 'bogo', '40')
+    agora = 2 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 12 * M, 60)], 'bogo', '42')
+    agora = 4 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', M, 1)], 'bogo', '42') // o jogador zerou a sessão
+    expect(e.resumo().p1.niveisSessao).toBe(0)
+    agora = 6 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 3 * M, 5)], 'bogo', '44')
+    expect(e.resumo().p1.niveisSessao).toBe(2)
+    agora = 8 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('alt', 3 * M, 5)], 'alt', '9')
+    expect(e.resumo().p1).toMatchObject({ nivel: 9, niveisSessao: 0 })
+  })
+  it('sem o nível na página (ou ilegível) guarda o último lido; nunca leu: sem nível', () => {
+    let agora = 0
+    const e = new EstatisticasJogo(() => agora)
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', M, 1)], 'bogo')
+    expect(e.resumo().p1.nivel).toBeUndefined()
+    expect(e.resumo().p1.niveisSessao).toBeUndefined()
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 2 * M, 1)], 'bogo', '30')
+    agora = M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 3 * M, 1)], 'bogo', '—')
+    expect(e.resumo().p1).toMatchObject({ nivel: 30, niveisSessao: 0 })
+  })
+})

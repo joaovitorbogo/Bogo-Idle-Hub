@@ -61,8 +61,8 @@ if (sessao) {
         entradas.push({ chave, valor: valor === null ? null : compactarSessao(valor) })
       }
       if (entradas.length) {
-        const nick = sessao.seletorNick ? document.querySelector(sessao.seletorNick)?.textContent?.trim() || undefined : undefined
-        ipcRenderer.send(CANAL_SESSAO.dados, { nick, entradas } satisfies DadosSessaoView)
+        const texto = (sel?: string) => (sel ? document.querySelector(sel)?.textContent?.trim().slice(0, 64) || undefined : undefined)
+        ipcRenderer.send(CANAL_SESSAO.dados, { nick: texto(sessao.seletorNick), nivel: texto(sessao.seletorNivel), entradas } satisfies DadosSessaoView)
       }
     } catch { /* sem localStorage nesta página */ }
     setTimeout(ler, 20_000)

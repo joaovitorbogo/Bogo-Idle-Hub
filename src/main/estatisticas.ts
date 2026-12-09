@@ -2,13 +2,14 @@
 // no localStorage a cada 20 s; aqui ficam as amostras da última hora (1 por minuto) para o ritmo recente.
 // Só na memória: a sessão em si continua guardada pelo jogo.
 import { EventEmitter } from 'node:events'
-import { escolherSessao, ritmos, type Amostra, type FormatoSessao, type ResumoSessao } from '../shared/sessao-jogo'
+import { escolherSessao, nivelDoTexto, reiniciou, ritmos, type Amostra, type FormatoSessao, type ResumoSessao } from '../shared/sessao-jogo'
 import type { DadosPlataformas } from '../shared/buffs'
 
 const PASSO = 60_000
 const GUARDAR = 70 * 60_000
 
-interface Conta { nick: string; amostras: Amostra[]; formato: FormatoSessao }
+/** `nivel`: o último nível lido; `nivelBase`: o do começo da sessão (o menor visto desde então). */
+interface Conta { nick: string; amostras: Amostra[]; formato: FormatoSessao; nivel?: number; nivelBase?: number }
 
 /** Eventos: 'mudou' (sessão de hunt) e 'plataformas' (buffs e parceiros da Twitch/Kick). */
 export class EstatisticasJogo extends EventEmitter {
@@ -17,12 +18,25 @@ export class EstatisticasJogo extends EventEmitter {
 
   constructor(private readonly agora: () => number = Date.now) { super() }
 
-  /** Entradas cruas do localStorage da conta (chave/valor), o prefixo do jogo e o nick lido da página. */
-  registrar(perfilId: string, prefixo: string, entradas: { chave: string; valor: string | null }[], nick?: string): void {
+  /**
+   * Entradas cruas do localStorage da conta (chave/valor), o prefixo do jogo, o nick e o texto do nível lidos da
+   * página.
+   */
+  registrar(perfilId: string, prefixo: string, entradas: { chave: string; valor: string | null }[], nick?: string, nivelTexto?: string): void {
     const achou = escolherSessao(entradas, prefixo, nick)
     if (!achou) return
     const ts = this.agora()
-    const c = this.contas.get(perfilId) ?? { nick: achou.nick, amostras: [], formato: achou.formato }
+    const c: Conta = this.contas.get(perfilId) ?? { nick: achou.nick, amostras: [], formato: achou.formato }
+    const nivel = nivelDoTexto(nivelTexto) ?? undefined
+    const anterior = c.amostras.at(-1)
+    if (c.nick !== achou.nick || (anterior && reiniciou(anterior.s, achou.sessao))) {
+      // Outro personagem ou sessão zerada no jogo: os níveis da sessão contam de novo a partir de agora.
+      c.nivel = nivel
+      c.nivelBase = nivel
+    } else if (nivel !== undefined) {
+      c.nivel = nivel
+      if (c.nivelBase === undefined || nivel < c.nivelBase) c.nivelBase = nivel
+    }
     c.nick = achou.nick
     c.formato = achou.formato
     const ultima = c.amostras.at(-1)
@@ -69,6 +83,7 @@ export class EstatisticasJogo extends EventEmitter {
       const ultima = c.amostras.at(-1)
       if (!ultima) continue
       r[id] = { nick: c.nick, ms: ultima.s.ms, atualizadoEm: ultima.ts, ritmos: ritmos(c.amostras, agora), formato: c.formato }
+      if (c.nivel !== undefined) { r[id].nivel = c.nivel; r[id].niveisSessao = c.nivel - (c.nivelBase ?? c.nivel) }
     }
     return r
   }

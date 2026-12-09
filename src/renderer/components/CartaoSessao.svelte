@@ -22,6 +22,12 @@
 {#if !resumo}
   <p class="vazio">{$t('rel.sem_sessao')}</p>
 {:else}
+  {#if resumo.nivel !== undefined}
+    <div class="nivel">
+      <b>{$t('rel.nivel', { n: resumo.nivel })}</b>
+      <span class="subiu" class:zero={!resumo.niveisSessao} title={$t('rel.niveis_dica')}>{$t('rel.niveis_sessao', { n: resumo.niveisSessao ?? 0 })}</span>
+    </div>
+  {/if}
   {#if chips.length}
     <div class="chips">
       {#each chips as k (k)}
@@ -57,6 +63,10 @@
 
 <style>
   .vazio { margin: 2px 0; color: var(--texto2); font-size: 12px; }
+  .nivel { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; margin-bottom: 5px; }
+  .nivel b { font-variant-numeric: tabular-nums; }
+  .subiu { color: var(--ok); font-variant-numeric: tabular-nums; }
+  .subiu.zero { color: var(--texto2); }
   .chips { display: flex; flex-wrap: wrap; gap: 5px; }
   .chip { display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 8px; border-radius: 7px; background: var(--campo); border: 1px solid var(--borda); font-size: 12px; color: var(--texto2); white-space: nowrap; }
   .chip b { color: var(--texto); font-variant-numeric: tabular-nums; }

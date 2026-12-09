@@ -40,8 +40,25 @@ export interface Amostra { ts: number; s: SessaoJogo }
 export interface Ritmo { total: number; mediaH: number | null; recenteH: number | null }
 export type Ritmos = Record<string, Ritmo>
 
-/** O que o main manda ao painel por conta. */
-export interface ResumoSessao { nick: string; ms: number; atualizadoEm: number; ritmos: Ritmos; formato?: FormatoSessao }
+/**
+ * O que o main manda ao painel por conta. `nivel`: o nível da conta lido na página; `niveisSessao`: quantos subiram
+ * desde o começo da sessão (ou desde que o Hub viu a conta pela primeira vez nela).
+ */
+export interface ResumoSessao {
+  nick: string; ms: number; atualizadoEm: number; ritmos: Ritmos; formato?: FormatoSessao
+  nivel?: number; niveisSessao?: number
+}
+
+/**
+ * O nível da conta no texto do elemento da página: o último número ("45" no PokeIdle, "Nv 45" ou "nick · Nv 45" no
+ * One Piece). Texto longo, sem número ou fora de 1..9999: null.
+ */
+export function nivelDoTexto(t: unknown): number | null {
+  if (typeof t !== 'string' || t.length > 64) return null
+  const m = /(\d+)\s*$/.exec(t.trim())
+  const n = m ? Number(m[1]) : 0
+  return n >= 1 && n <= 9999 ? n : null
+}
 
 /** Opções do relatório: `'drops'` = todos os drops com valor > 0. */
 export type RitmoRelatorio = 'media' | 'recente' | 'ambos'
@@ -136,7 +153,7 @@ export function escolherSessao(entradas: { chave: string; valor: string | null }
 }
 
 /** Alguma métrica (ou a duração) diminuiu: o jogador zerou a sessão no jogo. */
-function reiniciou(antes: SessaoJogo, depois: SessaoJogo): boolean {
+export function reiniciou(antes: SessaoJogo, depois: SessaoJogo): boolean {
   if (depois.ms < antes.ms) return true
   return CHAVES.some((k) => depois[k] < antes[k])
 }

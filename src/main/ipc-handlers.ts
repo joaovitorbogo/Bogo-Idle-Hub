@@ -323,7 +323,7 @@ export function registrarHandlers(d: DepsHandlers): void {
   }
   ipcMain.on(CANAL_SESSAO.config, (e) => {
     const s = jogoDaView(e.sender)?.jogo.sessao
-    e.returnValue = s ? { prefixo: s.prefixo, seletorNick: s.seletorNick, plataformas: s.plataformas === true } satisfies ConfigSessaoView : null
+    e.returnValue = s ? { prefixo: s.prefixo, seletorNick: s.seletorNick, seletorNivel: s.seletorNivel, plataformas: s.plataformas === true } satisfies ConfigSessaoView : null
   })
   ipcMain.on(CANAL_PLATAFORMAS, (_e, s: unknown) => {
     const alvo = jogoDaView(_e.sender)
@@ -341,7 +341,8 @@ export function registrarHandlers(d: DepsHandlers): void {
     const entradas = v.entradas.slice(0, 20).filter((x) => x && typeof x.chave === 'string' && x.chave.length <= 200 &&
       typeof x.valor === 'string' && x.valor.length <= 50_000).map((x) => ({ chave: x.chave, valor: x.valor }))
     const nick = typeof v.nick === 'string' && v.nick.length <= 64 ? v.nick : undefined
-    d.estatisticas.registrar(alvo.perfilId, prefixo, entradas, nick)
+    const nivel = typeof v.nivel === 'string' && v.nivel.length <= 64 ? v.nivel : undefined
+    d.estatisticas.registrar(alvo.perfilId, prefixo, entradas, nick, nivel)
   })
   handle(IPC.estatisticas, () => d.estatisticas?.resumo() ?? {})
 

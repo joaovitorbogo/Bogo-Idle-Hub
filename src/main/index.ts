@@ -268,8 +268,8 @@ function iniciar(): App {
       const m = 40 - i
       const sessao = (ms: number, k: number) => JSON.stringify({ ms: ms + m * 60_000, xpTreinador: k * (3_442_013 + m * 340_000), xpPokemon: k * (1_200_000 + m * 120_000),
         gold: k * (146_481 + m * 14_600), abates: k * (1_800 + m * 18), capturas: 12 + m, shiniesVistos: 7 + Math.floor(m / 8), shinies: Math.floor(m / 20), bossTokens: k * 27, fragChave: 1, tmPecaAoe: 9 })
-      if (a) estatisticas.registrar(a.id, 'sessao-hunt:', [{ chave: 'sessao-hunt:principal', valor: sessao(10 * 3_600_000, 1) }])
-      if (b) estatisticas.registrar(b.id, 'sessao-hunt:', [{ chave: 'sessao-hunt:altkick', valor: sessao(3 * 3_600_000, 0.4) }])
+      if (a) estatisticas.registrar(a.id, 'sessao-hunt:', [{ chave: 'sessao-hunt:principal', valor: sessao(10 * 3_600_000, 1) }], undefined, String(42 + Math.floor(m / 10)))
+      if (b) estatisticas.registrar(b.id, 'sessao-hunt:', [{ chave: 'sessao-hunt:altkick', valor: sessao(3 * 3_600_000, 0.4) }], undefined, String(17 + Math.floor(m / 20)))
     }
     relogioDemo = 0
     // Buffs e parceiros de exemplo (o que o jogo manda em eu.twitch).
