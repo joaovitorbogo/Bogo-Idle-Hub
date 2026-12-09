@@ -241,8 +241,10 @@
     for (const id of plano.xpShare.atuais) if (!devem.has(id)) out.push(remover(id))
     // Quem vai para um posto e ainda segura o item só recebe o Exp. Share de volta depois; equipar exige item na mochila.
     let livres = plano.xpShare.naBolsa
+    // o jogo recusa equipar em quem está num posto; volta no ciclo seguinte, depois que o posto for trocado
+    const emPosto = new Set(plano.postos.map((p) => p.atual).filter((id) => id != null))
     for (const id of plano.xpShare.desejados) {
-      if (seguram.has(id) || livres <= 0) continue
+      if (seguram.has(id) || emPosto.has(id) || livres <= 0) continue
       livres--
       out.push({
         chave: 'xp-equipar:' + id, xp: true,

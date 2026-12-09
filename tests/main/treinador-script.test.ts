@@ -275,6 +275,50 @@ describe('treinador.js: passos', () => {
     expect(interno.nomeDe(eu, 3)).toBe('#3')
     expect(interno.nomeDe(eu, 4)).toBe('#4')
   })
+
+  it('não equipa Exp. Share em quem ainda está num posto (o jogo recusa); volta no ciclo seguinte', () => {
+    const eu = conta({ casas: [['rara', [1]]], xp: 1, pokemons: [pk(1, 10), pk(2, 20)] })
+    const plano = {
+      postos: [{ casaId: 100, raridade: 'rara', nome: 'Rara', slot: 0, pct: 75, atual: 1, desejado: 2 }],
+      xpShare: { atuais: [], desejados: [1], total: 1, naBolsa: 1 },
+      abaixo: 2,
+      candidatos: 2
+    }
+    expect(msgs(interno.passos(eu, plano))).toEqual([{ t: 'xpshare.escolher', casaId: 100, slot: 0, pokemonId: 2 }])
+  })
+
+  it('o desejado está noutro posto: esvazia aquele outro posto primeiro', () => {
+    const eu = conta({ casas: [['rara', [1]], ['rara', [2]]], pokemons: [pk(1, 10), pk(2, 20)] })
+    const plano = {
+      postos: [
+        { casaId: 100, raridade: 'rara', nome: 'Rara', slot: 0, pct: 75, atual: 1, desejado: 2 },
+        { casaId: 101, raridade: 'rara', nome: 'Rara', slot: 0, pct: 75, atual: 2, desejado: 1 }
+      ],
+      xpShare: { atuais: [], desejados: [], total: 0, naBolsa: 0 },
+      abaixo: 2,
+      candidatos: 2
+    }
+    const l = interno.passos(eu, plano)
+    expect(l[0].msg).toEqual({ t: 'xpshare.escolher', casaId: 101, slot: 0, pokemonId: null })
+    expect(l[0].texto).toBe('#2 saiu do posto da Casa #101 (Rara, 75%)')
+  })
+
+  it('texto e confere do equipar e do remover', () => {
+    const eu = conta({ activeId: 1, xp: 1, pokemons: [pk(1, 10, { heldItemId: 70050 }), pk(2, 20)] })
+    const remover = interno.passos(eu, interno.planejar(eu, CFG(), semNota)).find((p: any) => p.msg.t === 'xpshareheld.remover')
+    expect(remover.texto).toBe('Exp. Share tirado de #1')
+    expect(remover.confere(eu)).toBe(false)
+    eu.pokemons[0].heldItemId = undefined
+    expect(remover.confere(eu)).toBe(true)
+
+    const eu2 = conta({ xp: 1, pokemons: [pk(2, 20)] })
+    const equipar = interno.passos(eu2, { postos: [], xpShare: { atuais: [], desejados: [2], total: 1, naBolsa: 1 }, abaixo: 0, candidatos: 1 })[0]
+    expect(equipar.msg).toEqual({ t: 'xpshareheld.equipar', pokemonId: 2 })
+    expect(equipar.texto).toBe('Exp. Share em #2')
+    expect(equipar.confere(eu2)).toBe(false)
+    eu2.pokemons[0].heldItemId = 70050
+    expect(equipar.confere(eu2)).toBe(true)
+  })
 })
 
 describe('treinador.js: proximoPasso', () => {
