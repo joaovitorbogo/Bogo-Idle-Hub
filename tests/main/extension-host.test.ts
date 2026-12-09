@@ -4,7 +4,7 @@ vi.mock('electron-chrome-extensions', () => ({}))
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { ExtensionHost, exigeEnergia, janelaDaAba, lerManifesto } from '../../src/main/extensions/extension-host'
 import { ProfileStore } from '../../src/main/store/profile-store'
 
@@ -73,8 +73,8 @@ describe('ExtensionHost', () => {
     const { host, store } = novoHost()
     const origem = criarExt({ name: 'Zipada' }, { 'popup.html': '<p>oi</p>' })
     const zip = join(mkdtempSync(join(tmpdir(), 'zip-')), 'zipada.zip')
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Compress-Archive -LiteralPath $env:ORIGEM -DestinationPath $env:ZIP'],
-      { env: { ...process.env, ORIGEM: origem, ZIP: zip } })
+    // O zip com a pasta dentro (como o "Enviar para > Pasta compactada" do Explorer), feito pelo tar do Windows.
+    execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-a', '-cf', zip, '-C', join(origem, '..'), basename(origem)])
     const info = await host.instalar(zip)
     expect(info.id).toMatch(/^zipada-[0-9a-f]{8}$/)
     expect(existsSync(join(info.pasta, 'popup.html'))).toBe(true)

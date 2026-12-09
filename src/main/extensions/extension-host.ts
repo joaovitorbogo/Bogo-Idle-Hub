@@ -96,15 +96,19 @@ function iconeDe(pasta: string, m: ManifestoBruto): string | undefined {
   return `data:${mime};base64,${readFileSync(arq).toString('base64')}`
 }
 
-/** Descompacta o .zip numa pasta temporária com o Expand-Archive do PowerShell (sem dependência nova). */
+/**
+ * Descompacta o .zip numa pasta temporária com o tar.exe do Windows (bsdtar, no Windows 10 1803+), sem dependência
+ * nova. Antes era o Expand-Archive do PowerShell, que no runner do GitHub extraía em silêncio para uma pasta vazia;
+ * o bsdtar lê zips do Explorer e do Compress-Archive (entradas com "\") e recusa caminhos com ".." ou absolutos.
+ */
 function descompactar(zip: string): Promise<string> {
   if (process.platform !== 'win32') return Promise.reject(new Error('Instalar de .zip só funciona no Windows; descompacte e escolha a pasta.'))
   const destino = mkdtempSync(join(tmpdir(), 'bogo-ext-'))
+  // O do System32, não um tar do PATH (o GNU tar do Git não lê .zip).
+  const tar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
   return new Promise((ok, falhou) => {
-    // Caminhos por variável de ambiente: nada do nome do arquivo vira código do PowerShell.
-    execFile('powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:BOGO_ZIP -DestinationPath $env:BOGO_DESTINO -Force'],
-      { env: { ...process.env, BOGO_ZIP: zip, BOGO_DESTINO: destino }, windowsHide: true, timeout: 120_000 },
+    // Argumentos separados (sem shell): nada do nome do arquivo vira comando.
+    execFile(tar, ['-xf', zip, '-C', destino], { windowsHide: true, timeout: 120_000 },
       (e) => {
         if (!e) return ok(destino)
         rmSync(destino, { recursive: true, force: true })
