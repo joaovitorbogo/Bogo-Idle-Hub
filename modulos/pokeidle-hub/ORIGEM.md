@@ -10,5 +10,7 @@ Cópia da extensão **PokeIdle Hub v1.0.4** (Chrome MV3), do mesmo autor do Bogo
   código do main e a seção "Módulos PokeIdle" do editor da conta).
 - `voto/idlehub.js` e `cockpit.*` ficam aqui para as Tasks 21 e 22; a Task 20 não os injeta.
 
+A pasta `comparador/` (Comparador PvE) é do Hub, não da extensão: veja o fim de `PATCHES.md`.
+
 As alterações feitas nos arquivos copiados estão em `PATCHES.md`. Ao trazer uma versão nova da extensão,
 copie de novo os mesmos arquivos e reaplique os patches.

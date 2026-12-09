@@ -7,7 +7,7 @@ const nenhum = () => Object.fromEntries(MODULOS_POKEIDLE.map((m) => [m.id, false
 describe('flagsEfetivas', () => {
   it('sem nada salvo usa o padrão de cada módulo', () => {
     expect(flagsEfetivas(undefined)).toEqual({
-      autoCaptura: false, ondeCacar: true, rotomSniper: false, potencial: true,
+      autoCaptura: false, ondeCacar: true, comparador: true, rotomSniper: false, potencial: true,
       rate: true, passe: false, voto: false, antiThrottle: true
     })
   })

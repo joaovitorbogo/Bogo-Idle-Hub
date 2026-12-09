@@ -1,0 +1,878 @@
+[
+ {
+  "origem": "formato do catálogo ao vivo, com os valores do PI_ESPECIES",
+  "pokeId": 9,
+  "name": "Blastoise",
+  "looktype": 55,
+  "type1": "WATER",
+  "baseHp": 79,
+  "baseAtk": 83,
+  "baseDef": 100,
+  "baseSpAtk": 85,
+  "baseSpDef": 105,
+  "baseSpeed": 78,
+  "attacks": [
+   {
+    "name": "Whirlpool",
+    "power": 30,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 13500,
+    "learnLevel": 1
+   },
+   {
+    "name": "Water Gun",
+    "power": 40,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Chilling Water",
+    "power": 55,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 19400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Flip Turn",
+    "power": 60,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 20600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Dive",
+    "power": 75,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 24100,
+    "learnLevel": 1
+   },
+   {
+    "name": "Waterfall",
+    "power": 80,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 25300,
+    "learnLevel": 1
+   },
+   {
+    "name": "Aqua Tail",
+    "power": 90,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 27600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Origin Pulse",
+    "power": 120,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Wave Crash",
+    "power": 120,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Tidal Surge",
+    "power": 150,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 33000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Water Spout",
+    "power": 150,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 33000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Cyclonic Tide",
+    "power": 600,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Hydro Cannon",
+    "power": 600,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   }
+  ]
+ },
+ {
+  "origem": "formato do catálogo ao vivo, com os valores do PI_ESPECIES",
+  "pokeId": 6,
+  "name": "Charizard",
+  "looktype": 67,
+  "type1": "FIRE",
+  "type2": "FLYING",
+  "baseHp": 78,
+  "baseAtk": 84,
+  "baseDef": 78,
+  "baseSpAtk": 109,
+  "baseSpDef": 85,
+  "baseSpeed": 100,
+  "attacks": [
+   {
+    "name": "Fire Spin",
+    "power": 30,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 13500,
+    "learnLevel": 1
+   },
+   {
+    "name": "Ember",
+    "power": 40,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Flame Burst",
+    "power": 55,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 19400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Incinerate",
+    "power": 60,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 20600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Air Slash",
+    "power": 75,
+    "type": "FLYING",
+    "category": "SPECIAL",
+    "cooldownMs": 24100,
+    "learnLevel": 1
+   },
+   {
+    "name": "Fire Pledge",
+    "power": 80,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 25300,
+    "learnLevel": 1
+   },
+   {
+    "name": "Flamethrower",
+    "power": 90,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 27600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Armor Cannon",
+    "power": 120,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Hurricane",
+    "power": 120,
+    "type": "FLYING",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Eruption",
+    "power": 150,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 33000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mind Blown",
+    "power": 150,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 33000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Ignition Point",
+    "power": 600,
+    "type": "FIRE",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Massive Hurricane",
+    "power": 600,
+    "type": "FLYING",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   }
+  ]
+ },
+ {
+  "origem": "formato do catálogo ao vivo, com os valores do PI_ESPECIES",
+  "pokeId": 150,
+  "name": "Mewtwo",
+  "looktype": 34,
+  "type1": "PSYCHIC",
+  "baseHp": 106,
+  "baseAtk": 110,
+  "baseDef": 90,
+  "baseSpAtk": 154,
+  "baseSpDef": 90,
+  "baseSpeed": 130,
+  "attacks": [
+   {
+    "name": "Stored Power",
+    "power": 25,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 12400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Twin Beam",
+    "power": 40,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Confusion",
+    "power": 50,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 18200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Psybeam",
+    "power": 65,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 21800,
+    "learnLevel": 1
+   },
+   {
+    "name": "Psychic Noise",
+    "power": 75,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 24100,
+    "learnLevel": 1
+   },
+   {
+    "name": "Eerie Spell",
+    "power": 80,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 25300,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mist Ball",
+    "power": 95,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 28800,
+    "learnLevel": 1
+   },
+   {
+    "name": "Photon Geyser",
+    "power": 100,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 30000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Future Sight",
+    "power": 120,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Synchronoise",
+    "power": 120,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mental Singularity",
+    "power": 600,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mind Pulse",
+    "power": 600,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Prismatic Laser",
+    "power": 600,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   }
+  ]
+ },
+ {
+  "origem": "formato do catálogo ao vivo, com os valores do PI_ESPECIES",
+  "pokeId": 2001,
+  "name": "Brave Blastoise",
+  "looktype": 55,
+  "type1": "WATER",
+  "baseHp": 79,
+  "baseAtk": 83,
+  "baseDef": 100,
+  "baseSpAtk": 85,
+  "baseSpDef": 105,
+  "baseSpeed": 78,
+  "attacks": [
+   {
+    "name": "Surging Strikes",
+    "power": 25,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 12400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Water Gun",
+    "power": 40,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Yawn",
+    "power": 55,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 19400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Jet Punch",
+    "power": 60,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 20600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Aqua Cutter",
+    "power": 70,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 22900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Scald",
+    "power": 80,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 25300,
+    "learnLevel": 1
+   },
+   {
+    "name": "Aqua Tail",
+    "power": 90,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 27600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Crabhammer",
+    "power": 100,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 30000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Origin Pulse",
+    "power": 110,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 30600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Hydro Pump",
+    "power": 120,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Wave Crash",
+    "power": 120,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Cyclonic Tide",
+    "power": 600,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Hydro Cannon",
+    "power": 600,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   }
+  ]
+ },
+ {
+  "origem": "formato do catálogo ao vivo, com os valores do PI_ESPECIES",
+  "pokeId": 3150,
+  "name": "Mega Mewtwo Y",
+  "looktype": 34,
+  "type1": "PSYCHIC",
+  "baseHp": 106,
+  "baseAtk": 150,
+  "baseDef": 70,
+  "baseSpAtk": 194,
+  "baseSpDef": 120,
+  "baseSpeed": 140,
+  "attacks": [
+   {
+    "name": "Stored Power",
+    "power": 25,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 12400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Twin Beam",
+    "power": 40,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Confusion",
+    "power": 50,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 18200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Psybeam",
+    "power": 65,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 21800,
+    "learnLevel": 1
+   },
+   {
+    "name": "Psychic Noise",
+    "power": 75,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 24100,
+    "learnLevel": 1
+   },
+   {
+    "name": "Eerie Spell",
+    "power": 80,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 25300,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mist Ball",
+    "power": 95,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 28800,
+    "learnLevel": 1
+   },
+   {
+    "name": "Photon Geyser",
+    "power": 100,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 30000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Future Sight",
+    "power": 120,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Synchronoise",
+    "power": 120,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Astral Burst",
+    "power": 600,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mental Singularity",
+    "power": 600,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Prismatic Laser",
+    "power": 600,
+    "type": "PSYCHIC",
+    "category": "SPECIAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   }
+  ]
+ },
+ {
+  "origem": "formato do catálogo ao vivo, com os valores do PI_ESPECIES",
+  "pokeId": 9150,
+  "name": "Mega Mewtwo X",
+  "looktype": 34,
+  "type1": "PSYCHIC",
+  "type2": "FIGHTING",
+  "baseHp": 106,
+  "baseAtk": 190,
+  "baseDef": 100,
+  "baseSpAtk": 154,
+  "baseSpDef": 100,
+  "baseSpeed": 130,
+  "attacks": [
+   {
+    "name": "Stored Power",
+    "power": 25,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 12400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Power-Up Punch",
+    "power": 40,
+    "type": "FIGHTING",
+    "category": "PHYSICAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Psycho Cut",
+    "power": 55,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 19400,
+    "learnLevel": 1
+   },
+   {
+    "name": "Psyshield Bash",
+    "power": 65,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 21800,
+    "learnLevel": 1
+   },
+   {
+    "name": "Brick Break",
+    "power": 75,
+    "type": "FIGHTING",
+    "category": "PHYSICAL",
+    "cooldownMs": 24100,
+    "learnLevel": 1
+   },
+   {
+    "name": "Eerie Spell",
+    "power": 80,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 25300,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mist Ball",
+    "power": 95,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 28800,
+    "learnLevel": 1
+   },
+   {
+    "name": "Dynamic Punch",
+    "power": 100,
+    "type": "FIGHTING",
+    "category": "PHYSICAL",
+    "cooldownMs": 30000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mind Crusher",
+    "power": 120,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Psyblade",
+    "power": 120,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 31200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mental Singularity",
+    "power": 600,
+    "type": "PSYCHIC",
+    "category": "PHYSICAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Meteor Assault",
+    "power": 600,
+    "type": "FIGHTING",
+    "category": "PHYSICAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   },
+   {
+    "name": "Meteor Fists",
+    "power": 600,
+    "type": "FIGHTING",
+    "category": "PHYSICAL",
+    "cooldownMs": 60000,
+    "learnLevel": 1
+   }
+  ]
+ },
+ {
+  "origem": "creatures.json do jogo (cru)",
+  "pokeId": 283,
+  "name": "Surskit",
+  "looktype": 60283,
+  "type1": "BUG",
+  "type2": "WATER",
+  "baseHp": 40,
+  "baseAtk": 30,
+  "baseDef": 32,
+  "baseSpAtk": 50,
+  "baseSpDef": 52,
+  "baseSpeed": 65,
+  "attacks": [
+   {
+    "name": "Water Gun",
+    "power": 40,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Bubble Beam",
+    "power": 65,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 21800,
+    "learnLevel": 1
+   },
+   {
+    "name": "Water Pulse",
+    "power": 60,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 20600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Struggle Bug",
+    "power": 50,
+    "type": "BUG",
+    "category": "SPECIAL",
+    "cooldownMs": 18200,
+    "learnLevel": 1
+   },
+   {
+    "name": "Pounce",
+    "power": 50,
+    "type": "BUG",
+    "category": "PHYSICAL",
+    "cooldownMs": 18200,
+    "learnLevel": 4
+   },
+   {
+    "name": "Chilling Water",
+    "power": 50,
+    "type": "WATER",
+    "category": "SPECIAL",
+    "cooldownMs": 18200,
+    "learnLevel": 16
+   },
+   {
+    "name": "Waterfall",
+    "power": 80,
+    "type": "WATER",
+    "category": "PHYSICAL",
+    "cooldownMs": 25300,
+    "learnLevel": 16
+   },
+   {
+    "name": "Leech Life",
+    "power": 80,
+    "type": "BUG",
+    "category": "PHYSICAL",
+    "cooldownMs": 25300,
+    "learnLevel": 16
+   }
+  ]
+ },
+ {
+  "origem": "creatures.json do jogo (cru)",
+  "pokeId": 345,
+  "name": "Lileep",
+  "looktype": 60345,
+  "type1": "ROCK",
+  "type2": "GRASS",
+  "baseHp": 66,
+  "baseAtk": 41,
+  "baseDef": 77,
+  "baseSpAtk": 61,
+  "baseSpDef": 87,
+  "baseSpeed": 23,
+  "attacks": [
+   {
+    "name": "Ancient Power",
+    "power": 60,
+    "type": "ROCK",
+    "category": "SPECIAL",
+    "cooldownMs": 20600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Mega Drain",
+    "power": 40,
+    "type": "GRASS",
+    "category": "SPECIAL",
+    "cooldownMs": 15900,
+    "learnLevel": 1
+   },
+   {
+    "name": "Giga Drain",
+    "power": 75,
+    "type": "GRASS",
+    "category": "SPECIAL",
+    "cooldownMs": 24100,
+    "learnLevel": 1
+   },
+   {
+    "name": "Energy Ball",
+    "power": 90,
+    "type": "GRASS",
+    "category": "SPECIAL",
+    "cooldownMs": 27600,
+    "learnLevel": 1
+   },
+   {
+    "name": "Bullet Seed",
+    "power": 25,
+    "type": "GRASS",
+    "category": "PHYSICAL",
+    "cooldownMs": 12400,
+    "learnLevel": 4
+   },
+   {
+    "name": "Solar Beam",
+    "power": 120,
+    "type": "GRASS",
+    "category": "SPECIAL",
+    "cooldownMs": 31200,
+    "learnLevel": 16
+   },
+   {
+    "name": "Rock Tomb",
+    "power": 60,
+    "type": "ROCK",
+    "category": "PHYSICAL",
+    "cooldownMs": 20600,
+    "learnLevel": 16
+   },
+   {
+    "name": "Rock Slide",
+    "power": 75,
+    "type": "ROCK",
+    "category": "PHYSICAL",
+    "cooldownMs": 24100,
+    "learnLevel": 16
+   }
+  ]
+ }
+]

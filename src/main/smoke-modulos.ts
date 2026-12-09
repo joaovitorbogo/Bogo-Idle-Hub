@@ -37,6 +37,11 @@ export const urlVotoSmoke = (): string => 'data:text/html;charset=utf-8,' + enco
 
 interface DepsSmokeModulos { store: ProfileStore; gvm: GameViewManager; modulos: ModulosHost; voto: ServicoVoto; storeModulos: StoreModulos; dirModulos: string }
 
+/** Para o passo do Comparador PvE: o Blastoise do catálogo do jogo e as duas fichas de exemplo do comparador.html. */
+const BLASTOISE_SMOKE = {"pokeId":9,"name":"Blastoise","looktype":55,"type1":"WATER","baseHp":79,"baseAtk":83,"baseDef":100,"baseSpAtk":85,"baseSpDef":105,"baseSpeed":78,"attacks":[{"name":"Whirlpool","power":30,"type":"WATER","category":"SPECIAL","cooldownMs":13500,"learnLevel":1},{"name":"Water Gun","power":40,"type":"WATER","category":"SPECIAL","cooldownMs":15900,"learnLevel":1},{"name":"Chilling Water","power":55,"type":"WATER","category":"SPECIAL","cooldownMs":19400,"learnLevel":1},{"name":"Flip Turn","power":60,"type":"WATER","category":"PHYSICAL","cooldownMs":20600,"learnLevel":1},{"name":"Dive","power":75,"type":"WATER","category":"PHYSICAL","cooldownMs":24100,"learnLevel":1},{"name":"Waterfall","power":80,"type":"WATER","category":"PHYSICAL","cooldownMs":25300,"learnLevel":1},{"name":"Aqua Tail","power":90,"type":"WATER","category":"PHYSICAL","cooldownMs":27600,"learnLevel":1},{"name":"Origin Pulse","power":120,"type":"WATER","category":"SPECIAL","cooldownMs":31200,"learnLevel":1},{"name":"Wave Crash","power":120,"type":"WATER","category":"PHYSICAL","cooldownMs":31200,"learnLevel":1},{"name":"Tidal Surge","power":150,"type":"WATER","category":"SPECIAL","cooldownMs":33000,"learnLevel":1},{"name":"Water Spout","power":150,"type":"WATER","category":"SPECIAL","cooldownMs":33000,"learnLevel":1},{"name":"Cyclonic Tide","power":600,"type":"WATER","category":"PHYSICAL","cooldownMs":60000,"learnLevel":1},{"name":"Hydro Cannon","power":600,"type":"WATER","category":"SPECIAL","cooldownMs":60000,"learnLevel":1}]}
+const FICHA_A_SMOKE = "# Blastoise — ficha do PokeIdle\n- Espécie: Blastoise (#9) — WATER\n- Shiny: não\n- Nível: 1,265\n- Potência: P2 (+5% em todos os stats)\n- Qualidade: 1.517\n\n| Stat | Base da espécie | IV (1–32) | Stat atual |\n|---|---|---|---|\n| HP | 79 | 30 | 2,743 |\n| ATK | 83 | 23 | 2,391 |\n| DEF | 100 | 29 | 2,929 |\n| SP.ATK | 85 | 23 | 2,429 |\n| SP.DEF | 105 | 28 | 2,985 |\n| SPD | 78 | 31 | 2,763 |"
+const FICHA_B_SMOKE = "# Blastoise — ficha do PokeIdle\n- Espécie: Blastoise (#9) — WATER\n- Shiny: não\n- Nível: 1,100\n- Potência: P3 (+10% em todos os stats)\n- Qualidade: 1.420\n\n| Stat | Base da espécie | IV (1–32) | Stat atual |\n|---|---|---|---|\n| HP | 79 | 28 | 2,330 |\n| ATK | 83 | 28 | 2,340 |\n| DEF | 100 | 25 | 2,520 |\n| SP.ATK | 85 | 25 | 2,360 |\n| SP.DEF | 105 | 27 | 2,710 |\n| SPD | 78 | 27 | 2,330 |"
+
 async function esperar<T>(f: () => T | undefined | false | Promise<T | undefined | false>, ms: number, falha: () => string): Promise<T> {
   const fim = Date.now() + ms
   for (;;) {
@@ -47,14 +52,15 @@ async function esperar<T>(f: () => T | undefined | false | Promise<T | undefined
   }
 }
 
-const js = <T>(wc: WebContents, codigo: string): Promise<T> => wc.executeJavaScript(codigo) as Promise<T>
+const js = <T>(wc: WebContents, codigo: string): Promise<T> =>
+  (wc.executeJavaScript(codigo) as Promise<T>).catch((e: Error) => { throw new Error(`${e.message} [em: ${codigo.slice(0, 70)}]`) })
 
 /** Devolve o resumo do que foi verificado; lança com o primeiro item que falhou. */
 export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   const falhas: string[] = []
   const base = a.store.novoPerfil(JOGO_POKEIDLE, 'Smoke Módulos')
   const perfil: Profile = { ...base, modulos: {
-    autoCaptura: true, ondeCacar: true, rotomSniper: false, potencial: true, rate: true, passe: false, voto: false, antiThrottle: true
+    autoCaptura: true, ondeCacar: true, comparador: true, rotomSniper: false, potencial: true, rate: true, passe: false, voto: false, antiThrottle: true
   } }
   a.store.salvarPerfil(perfil) // 'mudou' → sincronizar cria a view; os módulos gravam enabled=true (autoCaptura ligou)
   const view = a.gvm.view(perfil.id)
@@ -79,6 +85,54 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
     () => 'auto-capture/content.js não leu enabled=true do storage')
   const posicao = await esperar(() => js<string>(wc, `getComputedStyle(document.querySelector('label.pih-capt')).position`).then((p) => p === 'fixed' && p), 5000,
     () => 'o ui.css não foi inserido (a caixa solta não ficou fixed)')
+
+  // 2b. Comparador PvE: com um "Em campo" de mentira na página, o botão fica ANTES do Auto Hunt (que fica antes do card,
+  // com o Auto capturar no meio), a ordem não oscila entre os reposicionamentos (ui.js, content.js e o comparador),
+  // e o painel abre e fecha com Esc. A janela do smoke é oculta e não desenha quadros: o ui.js (que posiciona por
+  // requestAnimationFrame) não põe o Auto Hunt; um botão igual ao dele entra no lugar onde ele o poria.
+  // A página é data: (sem o jogo): o catálogo falha e o painel só mostra o aviso.
+  await js(wc, `(() => { const p = document.createElement('div'); p.id = 'p-ativo';
+    p.innerHTML = '<div id="ativo-card"><span class="ativo-nome">Pikachu</span></div>'; document.body.append(p) })()`)
+  const ordem = `[...document.getElementById('p-ativo').children].map((e) => e.classList.contains('pih-cmp-barra') ? 'comparador'
+    : e.classList.contains('pih-barra') ? 'autoHunt' : e.id === 'ativo-card' ? 'card' : e.matches('label.pih-capt') ? 'autoCapturar' : e.tagName).join(',')`
+  let vista = ''
+  const COM_AUTO_HUNT = 'comparador,autoHunt,autoCapturar,card'
+  const ver = (...alvos: string[]) => () => js<string>(wc, ordem).then((o) => { vista = o; return alvos.includes(o) && o })
+  const antes = await esperar(ver('comparador,card', COM_AUTO_HUNT), 5000, () => `o botão do Comparador PvE não ficou acima do card (${vista})`)
+  if (antes !== COM_AUTO_HUNT) {
+    await js(wc, `document.getElementById('ativo-card').before(Object.assign(document.createElement('button'), { className: 'pih-btn pih-barra', textContent: 'Auto Hunt' }))`)
+  }
+  const ordem1 = await esperar(ver(COM_AUTO_HUNT), 5000,
+    () => `o botão do Comparador PvE não ficou logo acima do Auto Hunt (${vista})`)
+  await js(wc, `window.__mutPAtivo = 0; new MutationObserver((l) => { window.__mutPAtivo += l.length })
+    .observe(document.getElementById('p-ativo'), { childList: true })`)
+  await new Promise((ok) => setTimeout(ok, 3200)) // passa duas voltas do intervalo de 1,5 s de cada um
+  const ordem2 = await js<string>(wc, ordem)
+  const mutacoes = await js<number>(wc, 'window.__mutPAtivo')
+  if (ordem2 !== ordem1 || mutacoes !== 0) throw new Error(`os botões acima do pokémon brigaram: ${ordem1} → ${ordem2}, ${mutacoes} mudanças`)
+  // O painel com um catálogo de uma espécie (o Blastoise do jogo) no lugar do carregarJogo e as duas fichas de exemplo
+  // do comparador.html coladas: os números são os do motor original (tests/main/comparador-motor.test.ts).
+  await js(wc, `window.__pokeidleHunt.carregarJogo = () => Promise.resolve({ especies: new Map([[9, ${JSON.stringify(BLASTOISE_SMOKE)}]]), versao: 'smoke' }); 0`)
+  await js(wc, `document.querySelector('.pih-cmp-barra').click()`)
+  await esperar(() => js<boolean>(wc, `!!document.querySelector('.pih-cmp-painel .pih-cmp-lado')`), 3000, () => 'o painel do Comparador PvE não abriu')
+  await js(wc, `(() => {
+    document.querySelector('.pih-cmp-painel [data-lado="a"] [data-modo="ficha"]').click();
+    const [a, b] = document.querySelectorAll('.pih-cmp-painel .pih-cmp-ficha');
+    a.value = ${JSON.stringify(FICHA_A_SMOKE)}; a.dispatchEvent(new Event('input'));
+    b.value = ${JSON.stringify(FICHA_B_SMOKE)}; b.dispatchEvent(new Event('input'));
+    document.querySelector('.pih-cmp-painel [data-acao="comparar"]').click() })()`)
+  const lerPoderes = `[...document.querySelectorAll('.pih-cmp-painel .pih-cmp-poder strong')].map((e) => e.textContent).join(' x ')
+    + ' ' + (document.querySelector('.pih-cmp-painel .pih-cmp-delta')?.firstChild?.textContent ?? '')`
+  const poderes = await esperar(() => js<string>(wc, lerPoderes).then((t) => t.includes(' x ') && t), 5000,
+    () => 'o Comparador PvE não mostrou o resultado das fichas de exemplo')
+  if (poderes !== '2.496.351 x 2.408.340 -3,5%') throw new Error(`o Comparador PvE calculou ${poderes} (o original dá 2.496.351 x 2.408.340 -3,5%)`)
+  await js(wc, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  if (await js<boolean>(wc, `!!document.querySelector('.pih-cmp-painel')`)) throw new Error('Esc não fechou o painel do Comparador PvE')
+  // Desfaz: sem o Auto Hunt o Auto capturar volta a flutuar no corpo (o passo 3 clica nele) e o "Em campo" sai.
+  await js(wc, `document.querySelectorAll('#p-ativo .pih-barra').forEach((b) => b.remove())`)
+  await esperar(() => js<boolean>(wc, `document.querySelector('label.pih-capt')?.parentElement === document.body`), 5000,
+    () => 'o Auto capturar não voltou para o corpo da página')
+  await js(wc, `document.getElementById('p-ativo').remove()`)
 
   // 3. Storage main → página (onChanged) e página → main (set).
   a.storeModulos.set(perfil.id, { enabled: false })
@@ -140,5 +194,6 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   if (a.modulos.acordado()) throw new Error('o powerSaveBlocker continuou ligado sem páginas com módulos')
 
   return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
-    'sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ao vivo ao desligar, powerSaveBlocker e limpeza'
+    'Comparador PvE acima do Auto Hunt sem oscilar e com o poder do original, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
+    'ao vivo ao desligar, powerSaveBlocker e limpeza'
 }

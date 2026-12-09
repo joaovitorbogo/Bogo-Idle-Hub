@@ -31,6 +31,22 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
     expect(cssDoPerfil(RAIZ, { autoCaptura: true }).map(rel)).toEqual(['auto-capture/src/ui.css'])
   })
 
+  it('comparador sozinho = hook e game.js (estado e catálogo ao vivo), motor e tela; ui.css + comparador.css', () => {
+    expect(lista({ comparador: true })).toEqual([
+      'auto-capture/src/hook.js@start', 'auto-capture/src/game.js@start',
+      'comparador/motor.js@start', 'comparador/comparador.js@start'
+    ])
+    // A moldura do painel e o botão dourado são do ui.css; o comparador.css vem depois e só acrescenta.
+    expect(cssDoPerfil(RAIZ, { comparador: true }).map(rel)).toEqual(['auto-capture/src/ui.css', 'comparador/comparador.css'])
+  })
+
+  it('comparador com o Onde caçar: depois do ui.js e do auto.js, sem repetir a base', () => {
+    expect(lista({ comparador: true, ondeCacar: true })).toEqual([
+      ...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start',
+      'comparador/motor.js@start', 'comparador/comparador.js@start'
+    ])
+  })
+
   it('antiThrottle sozinho = só segundo-plano.js; com a base ele fica logo depois do hook', () => {
     expect(lista({ antiThrottle: true })).toEqual(['auto-capture/src/segundo-plano.js@start'])
     expect(lista({ antiThrottle: true, ondeCacar: true }).slice(0, 3))
@@ -57,11 +73,12 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
       'auto-capture/src/hook.js@start', 'auto-capture/src/segundo-plano.js@start', 'auto-capture/src/captura-oculta.js@start',
       'auto-capture/src/game.js@start', 'auto-capture/src/ritmo.js@start', 'auto-capture/src/engine.js@start',
       'auto-capture/src/geo.js@start', 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start',
+      'comparador/motor.js@start', 'comparador/comparador.js@start',
       'content_script.js@start', 'items_db.js@start', 'injected.js@start',
       'auto-capture/content.js@idle', 'potencial/content.js@idle', 'rate/rate.js@idle', 'rate/mercado.js@idle',
       'voto/jogo.js@idle', 'voto/passe.js@idle'
     ])
-    expect(cssDoPerfil(RAIZ, tudo).map(rel)).toEqual(['auto-capture/src/ui.css', 'potencial/content.css', 'rate/rate.css'])
+    expect(cssDoPerfil(RAIZ, tudo).map(rel)).toEqual(['auto-capture/src/ui.css', 'comparador/comparador.css', 'potencial/content.css', 'rate/rate.css'])
   })
 
   it('todos os arquivos existem na cópia', () => {

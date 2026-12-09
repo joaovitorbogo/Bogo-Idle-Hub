@@ -49,3 +49,22 @@ Revisão: a sincronização é por campo. A página guarda o que o storage conhe
 `gravarCfg` não escreve no storage; depois, storage + alterações locais (as locais vencem nos campos alterados)
 e o que o storage não tem é migrado do cache. O valor que chega pelo `onChanged` é normalizado, e um eco igual
 ao `cfg` atual não redesenha nem reavalia.
+
+## Arquivos do Hub (não vêm da extensão): `comparador/`
+
+O **Comparador PvE** é do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por causa dele. Ao trazer
+uma versão nova da extensão, mantenha a pasta `comparador/` como está.
+
+- `comparador/motor.js` — porte fiel do motor do "Comparador de melhoria PvE" (`comparador.html`: `PokeIdlePvePower`,
+  `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. As espécies vêm do
+  catálogo que `PIH.carregarJogo()` (game.js) monta ao vivo, convertidas por `especieDoJogo`; os 630 KB do
+  `window.PI_ESPECIES` do HTML não vêm para o Hub. Duas diferenças, as duas regras do próprio jogo: TM elemental física
+  (`tmFisico`, só o pokémon do jogo informa) e, na página, lendário/mítico pelo `ehLendarioOuMitico` do
+  `shared/mistico.mjs` (a lista do original fica de reserva). O teste `tests/main/comparador-motor.test.ts` roda o
+  motor original (`tests/fixtures/comparador-original/`) e este com os mesmos dados e confere o mesmo poder.
+- `comparador/comparador.js` — o botão "Comparador PvE" logo acima do Auto Hunt no "Em campo" (`#p-ativo`) e o painel.
+  Regra de posição "estar antes de" (do Auto Hunt; sem ele, do card), a mesma forma da do ui.js, para os
+  reposicionamentos (ui.js, content.js e este) não brigarem; a classe não é `pih-barra` (o content.js procura o Auto
+  Hunt por ela). Sprites pelo `sprites.mjs` do jogo (a página tem CSP `img-src 'self' data:`, o PokeAPI não carrega).
+- `comparador/comparador.css` — só o que é do comparador; a moldura do painel é a do `auto-capture/src/ui.css`, que
+  passa a ser injetado também com o módulo `comparador` ligado.

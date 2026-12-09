@@ -1,0 +1,911 @@
+[
+ {
+  "id": 9,
+  "n": "Blastoise",
+  "t": [
+   "WATER"
+  ],
+  "b": [
+   79,
+   83,
+   100,
+   85,
+   105,
+   78
+  ],
+  "m": [
+   [
+    "Whirlpool",
+    "WATER",
+    1,
+    30,
+    13500,
+    1
+   ],
+   [
+    "Water Gun",
+    "WATER",
+    1,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Chilling Water",
+    "WATER",
+    1,
+    55,
+    19400,
+    1
+   ],
+   [
+    "Flip Turn",
+    "WATER",
+    0,
+    60,
+    20600,
+    1
+   ],
+   [
+    "Dive",
+    "WATER",
+    0,
+    75,
+    24100,
+    1
+   ],
+   [
+    "Waterfall",
+    "WATER",
+    0,
+    80,
+    25300,
+    1
+   ],
+   [
+    "Aqua Tail",
+    "WATER",
+    0,
+    90,
+    27600,
+    1
+   ],
+   [
+    "Origin Pulse",
+    "WATER",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Wave Crash",
+    "WATER",
+    0,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Tidal Surge",
+    "WATER",
+    1,
+    150,
+    33000,
+    1
+   ],
+   [
+    "Water Spout",
+    "WATER",
+    1,
+    150,
+    33000,
+    1
+   ],
+   [
+    "Cyclonic Tide",
+    "WATER",
+    0,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Hydro Cannon",
+    "WATER",
+    1,
+    600,
+    60000,
+    1
+   ]
+  ],
+  "evo": []
+ },
+ {
+  "id": 6,
+  "n": "Charizard",
+  "t": [
+   "FIRE",
+   "FLYING"
+  ],
+  "b": [
+   78,
+   84,
+   78,
+   109,
+   85,
+   100
+  ],
+  "m": [
+   [
+    "Fire Spin",
+    "FIRE",
+    1,
+    30,
+    13500,
+    1
+   ],
+   [
+    "Ember",
+    "FIRE",
+    1,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Flame Burst",
+    "FIRE",
+    1,
+    55,
+    19400,
+    1
+   ],
+   [
+    "Incinerate",
+    "FIRE",
+    1,
+    60,
+    20600,
+    1
+   ],
+   [
+    "Air Slash",
+    "FLYING",
+    1,
+    75,
+    24100,
+    1
+   ],
+   [
+    "Fire Pledge",
+    "FIRE",
+    1,
+    80,
+    25300,
+    1
+   ],
+   [
+    "Flamethrower",
+    "FIRE",
+    1,
+    90,
+    27600,
+    1
+   ],
+   [
+    "Armor Cannon",
+    "FIRE",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Hurricane",
+    "FLYING",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Eruption",
+    "FIRE",
+    1,
+    150,
+    33000,
+    1
+   ],
+   [
+    "Mind Blown",
+    "FIRE",
+    1,
+    150,
+    33000,
+    1
+   ],
+   [
+    "Ignition Point",
+    "FIRE",
+    1,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Massive Hurricane",
+    "FLYING",
+    1,
+    600,
+    60000,
+    1
+   ]
+  ],
+  "evo": []
+ },
+ {
+  "id": 150,
+  "n": "Mewtwo",
+  "t": [
+   "PSYCHIC"
+  ],
+  "b": [
+   106,
+   110,
+   90,
+   154,
+   90,
+   130
+  ],
+  "m": [
+   [
+    "Stored Power",
+    "PSYCHIC",
+    1,
+    25,
+    12400,
+    1
+   ],
+   [
+    "Twin Beam",
+    "PSYCHIC",
+    1,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Confusion",
+    "PSYCHIC",
+    1,
+    50,
+    18200,
+    1
+   ],
+   [
+    "Psybeam",
+    "PSYCHIC",
+    1,
+    65,
+    21800,
+    1
+   ],
+   [
+    "Psychic Noise",
+    "PSYCHIC",
+    1,
+    75,
+    24100,
+    1
+   ],
+   [
+    "Eerie Spell",
+    "PSYCHIC",
+    1,
+    80,
+    25300,
+    1
+   ],
+   [
+    "Mist Ball",
+    "PSYCHIC",
+    1,
+    95,
+    28800,
+    1
+   ],
+   [
+    "Photon Geyser",
+    "PSYCHIC",
+    1,
+    100,
+    30000,
+    1
+   ],
+   [
+    "Future Sight",
+    "PSYCHIC",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Synchronoise",
+    "PSYCHIC",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Mental Singularity",
+    "PSYCHIC",
+    1,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Mind Pulse",
+    "PSYCHIC",
+    1,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Prismatic Laser",
+    "PSYCHIC",
+    1,
+    600,
+    60000,
+    1
+   ]
+  ],
+  "evo": []
+ },
+ {
+  "id": 2001,
+  "n": "Brave Blastoise",
+  "t": [
+   "WATER"
+  ],
+  "b": [
+   79,
+   83,
+   100,
+   85,
+   105,
+   78
+  ],
+  "m": [
+   [
+    "Surging Strikes",
+    "WATER",
+    0,
+    25,
+    12400,
+    1
+   ],
+   [
+    "Water Gun",
+    "WATER",
+    1,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Yawn",
+    "WATER",
+    0,
+    55,
+    19400,
+    1
+   ],
+   [
+    "Jet Punch",
+    "WATER",
+    0,
+    60,
+    20600,
+    1
+   ],
+   [
+    "Aqua Cutter",
+    "WATER",
+    0,
+    70,
+    22900,
+    1
+   ],
+   [
+    "Scald",
+    "WATER",
+    1,
+    80,
+    25300,
+    1
+   ],
+   [
+    "Aqua Tail",
+    "WATER",
+    0,
+    90,
+    27600,
+    1
+   ],
+   [
+    "Crabhammer",
+    "WATER",
+    0,
+    100,
+    30000,
+    1
+   ],
+   [
+    "Origin Pulse",
+    "WATER",
+    1,
+    110,
+    30600,
+    1
+   ],
+   [
+    "Hydro Pump",
+    "WATER",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Wave Crash",
+    "WATER",
+    0,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Cyclonic Tide",
+    "WATER",
+    0,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Hydro Cannon",
+    "WATER",
+    1,
+    600,
+    60000,
+    1
+   ]
+  ],
+  "evo": [],
+  "spriteId": 9
+ },
+ {
+  "id": 3150,
+  "n": "Mega Mewtwo Y",
+  "t": [
+   "PSYCHIC"
+  ],
+  "b": [
+   106,
+   150,
+   70,
+   194,
+   120,
+   140
+  ],
+  "m": [
+   [
+    "Stored Power",
+    "PSYCHIC",
+    1,
+    25,
+    12400,
+    1
+   ],
+   [
+    "Twin Beam",
+    "PSYCHIC",
+    1,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Confusion",
+    "PSYCHIC",
+    1,
+    50,
+    18200,
+    1
+   ],
+   [
+    "Psybeam",
+    "PSYCHIC",
+    1,
+    65,
+    21800,
+    1
+   ],
+   [
+    "Psychic Noise",
+    "PSYCHIC",
+    1,
+    75,
+    24100,
+    1
+   ],
+   [
+    "Eerie Spell",
+    "PSYCHIC",
+    1,
+    80,
+    25300,
+    1
+   ],
+   [
+    "Mist Ball",
+    "PSYCHIC",
+    1,
+    95,
+    28800,
+    1
+   ],
+   [
+    "Photon Geyser",
+    "PSYCHIC",
+    1,
+    100,
+    30000,
+    1
+   ],
+   [
+    "Future Sight",
+    "PSYCHIC",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Synchronoise",
+    "PSYCHIC",
+    1,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Astral Burst",
+    "PSYCHIC",
+    1,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Mental Singularity",
+    "PSYCHIC",
+    1,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Prismatic Laser",
+    "PSYCHIC",
+    1,
+    600,
+    60000,
+    1
+   ]
+  ],
+  "evo": [],
+  "megaBase": 150,
+  "spriteId": 150
+ },
+ {
+  "id": 9150,
+  "n": "Mega Mewtwo X",
+  "t": [
+   "PSYCHIC",
+   "FIGHTING"
+  ],
+  "b": [
+   106,
+   190,
+   100,
+   154,
+   100,
+   130
+  ],
+  "m": [
+   [
+    "Stored Power",
+    "PSYCHIC",
+    0,
+    25,
+    12400,
+    1
+   ],
+   [
+    "Power-Up Punch",
+    "FIGHTING",
+    0,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Psycho Cut",
+    "PSYCHIC",
+    0,
+    55,
+    19400,
+    1
+   ],
+   [
+    "Psyshield Bash",
+    "PSYCHIC",
+    0,
+    65,
+    21800,
+    1
+   ],
+   [
+    "Brick Break",
+    "FIGHTING",
+    0,
+    75,
+    24100,
+    1
+   ],
+   [
+    "Eerie Spell",
+    "PSYCHIC",
+    0,
+    80,
+    25300,
+    1
+   ],
+   [
+    "Mist Ball",
+    "PSYCHIC",
+    0,
+    95,
+    28800,
+    1
+   ],
+   [
+    "Dynamic Punch",
+    "FIGHTING",
+    0,
+    100,
+    30000,
+    1
+   ],
+   [
+    "Mind Crusher",
+    "PSYCHIC",
+    0,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Psyblade",
+    "PSYCHIC",
+    0,
+    120,
+    31200,
+    1
+   ],
+   [
+    "Mental Singularity",
+    "PSYCHIC",
+    0,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Meteor Assault",
+    "FIGHTING",
+    0,
+    600,
+    60000,
+    1
+   ],
+   [
+    "Meteor Fists",
+    "FIGHTING",
+    0,
+    600,
+    60000,
+    1
+   ]
+  ],
+  "evo": [],
+  "megaBase": 150,
+  "spriteId": 150
+ },
+ {
+  "id": 283,
+  "n": "Surskit",
+  "t": [
+   "BUG",
+   "WATER"
+  ],
+  "b": [
+   40,
+   30,
+   32,
+   50,
+   52,
+   65
+  ],
+  "m": [
+   [
+    "Water Gun",
+    "WATER",
+    1,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Bubble Beam",
+    "WATER",
+    1,
+    65,
+    21800,
+    1
+   ],
+   [
+    "Water Pulse",
+    "WATER",
+    1,
+    60,
+    20600,
+    1
+   ],
+   [
+    "Struggle Bug",
+    "BUG",
+    1,
+    50,
+    18200,
+    1
+   ],
+   [
+    "Pounce",
+    "BUG",
+    0,
+    50,
+    18200,
+    4
+   ],
+   [
+    "Chilling Water",
+    "WATER",
+    1,
+    50,
+    18200,
+    16
+   ],
+   [
+    "Waterfall",
+    "WATER",
+    0,
+    80,
+    25300,
+    16
+   ],
+   [
+    "Leech Life",
+    "BUG",
+    0,
+    80,
+    25300,
+    16
+   ]
+  ],
+  "evo": [
+   284
+  ]
+ },
+ {
+  "id": 345,
+  "n": "Lileep",
+  "t": [
+   "ROCK",
+   "GRASS"
+  ],
+  "b": [
+   66,
+   41,
+   77,
+   61,
+   87,
+   23
+  ],
+  "m": [
+   [
+    "Ancient Power",
+    "ROCK",
+    1,
+    60,
+    20600,
+    1
+   ],
+   [
+    "Mega Drain",
+    "GRASS",
+    1,
+    40,
+    15900,
+    1
+   ],
+   [
+    "Giga Drain",
+    "GRASS",
+    1,
+    75,
+    24100,
+    1
+   ],
+   [
+    "Energy Ball",
+    "GRASS",
+    1,
+    90,
+    27600,
+    1
+   ],
+   [
+    "Bullet Seed",
+    "GRASS",
+    0,
+    25,
+    12400,
+    4
+   ],
+   [
+    "Solar Beam",
+    "GRASS",
+    1,
+    120,
+    31200,
+    16
+   ],
+   [
+    "Rock Tomb",
+    "ROCK",
+    0,
+    60,
+    20600,
+    16
+   ],
+   [
+    "Rock Slide",
+    "ROCK",
+    0,
+    75,
+    24100,
+    16
+   ]
+  ],
+  "evo": [
+   346
+  ]
+ }
+]
