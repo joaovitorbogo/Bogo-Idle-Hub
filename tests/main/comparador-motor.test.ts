@@ -213,20 +213,22 @@ describe('comparador: motor do Hub x motor do comparador.html', () => {
     ]
     const ids = (l: { pk: { id: number } }[]) => l.map((x) => x.pk.id)
 
-    it('poder estimado: maior primeiro, cada um no nível atual; sem dados para calcular vai para o fim', () => {
+    it('poder estimado sem nível da comparação: todos no maior nível da conta; sem dados para calcular vai para o fim', () => {
       const { M, cat } = motorHub()
-      const l = M.ordenarConta(pks, { criterio: 'poder', desc: true, especieDe: cat.especie })
-      expect(ids(l)).toEqual([2, 1, 3, 4])
-      const esperado = M.ladoNoNivel(M.pokemonDoJogo(pks[1]), 600, cat.especie(9)).powerWithMoveCooldown
-      expect(l[0].poder).toBe(esperado)
-      expect(l[3].poder).toBeNull()
+      const r = M.ordenarConta(pks, { criterio: 'poder', desc: true, especieDe: cat.especie })
+      expect(r.nivel).toBe(900) // o maior nível da conta (o Abra, mesmo sem poder calculável)
+      const no900 = (i: number, esp: number) => M.ladoNoNivel(M.pokemonDoJogo(pks[i]), 900, cat.especie(esp)).powerWithMoveCooldown
+      expect(r.map((x: { poder: number | null }) => x.poder)).toEqual([no900(1, 9), ...[no900(0, 6), no900(2, 283)].sort((a, b) => b - a), null])
+      expect(ids(r)[0]).toBe(2)
+      expect(ids(r)[3]).toBe(4)
       // Crescente: o sem poder continua no fim.
-      expect(ids(M.ordenarConta(pks, { criterio: 'poder', desc: false, especieDe: cat.especie }))).toEqual([3, 1, 2, 4])
+      expect(ids(M.ordenarConta(pks, { criterio: 'poder', desc: false, especieDe: cat.especie })).slice(-2)).toEqual([2, 4])
     })
 
     it('poder no nível da comparação: todos projetados no mesmo nível', () => {
       const { M, cat } = motorHub()
       const l = M.ordenarConta(pks, { criterio: 'poder', desc: true, especieDe: cat.especie, nivel: 1000 })
+      expect(l.nivel).toBe(1000)
       expect(l[0].poder).toBe(M.ladoNoNivel(M.pokemonDoJogo(pks[1]), 1000, cat.especie(9)).powerWithMoveCooldown)
       expect(ids(l)[0]).toBe(2)
     })

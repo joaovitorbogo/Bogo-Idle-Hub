@@ -317,20 +317,20 @@
   // ---- a lista "Da conta" ordenada ------------------------------------------------------------
   /**
    * Os pokémon da conta (de `estado.pokemons`) ordenados por `criterio`: 'poder' (poder PvE estimado com a recarga,
-   * o número que o comparador usa), 'nivel', 'nota' (qualidade), 'iv' (soma dos IVs) ou 'nome'. O poder é calculado
-   * no `nivel` dado (o da comparação) ou, sem ele, no nível atual de cada um; quem não dá para calcular (espécie fora
-   * do catálogo, dados incompletos) fica com poder null e vai para o fim nos dois sentidos. Empate: pelo nome.
-   * Devolve `[{ pk, poder }]` (poder só quando o critério é 'poder').
+   * o número que o comparador usa), 'nivel', 'nota' (qualidade), 'iv' (soma dos IVs) ou 'nome'. O poder é o de todos
+   * no MESMO nível, como na comparação: o `nivel` dado (o da comparação) ou, em branco, o maior nível da conta. Quem
+   * não dá para calcular (espécie fora do catálogo, dados incompletos) fica com poder null e vai para o fim nos dois
+   * sentidos. Empate: pelo nome. Devolve `[{ pk, poder }]` (poder só no critério 'poder') com `.nivel` = o nível usado.
    */
   function ordenarConta(pokemons, { criterio = 'poder', desc = true, especieDe, nivel, opcoes } = {}) {
     const nome = (pk) => String(pk.apelido || pk.nome || '');
     const ivTotal = (pk) => STATS.reduce((s, k) => s + (Number(pk.ivs?.[k]) || 0), 0);
+    const nivelUsado = Number(nivel) || (pokemons ?? []).reduce((m, pk) => Math.max(m, Math.floor(Number(pk.level)) || 0), 0) || 1;
     const poderDe = (pk) => {
       if (typeof especieDe !== 'function') return null;
       try {
         const raw = pokemonDoJogo(pk);
-        const n = Number(nivel) || raw.level;
-        const v = ladoNoNivel(raw, n, especieDe(raw.speciesId), opcoes).powerWithMoveCooldown;
+        const v = ladoNoNivel(raw, nivelUsado, especieDe(raw.speciesId), opcoes).powerWithMoveCooldown;
         return Number.isFinite(v) ? v : null;
       } catch { return null; }
     };
@@ -342,12 +342,14 @@
     }[criterio];
     const lista = (pokemons ?? []).map((pk) => ({ pk, poder: criterio === 'poder' ? poderDe(pk) : null }));
     const porNome = (a, b) => nome(a.pk).localeCompare(nome(b.pk), 'pt-BR');
-    return lista.sort((a, b) => {
+    lista.sort((a, b) => {
       if (!valor) return desc ? porNome(b, a) : porNome(a, b);
       const va = valor(a); const vb = valor(b);
       if (va == null || vb == null) return va == null && vb == null ? porNome(a, b) : va == null ? 1 : -1;
       return (desc ? vb - va : va - vb) || porNome(a, b);
     });
+    lista.nivel = nivelUsado;
+    return lista;
   }
 
   PIH.comparadorMotor = {

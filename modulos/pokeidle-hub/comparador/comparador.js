@@ -240,7 +240,7 @@
       : '<div class="pih-cmp-info pih-dim">Nenhum pokémon em campo. Coloque um em campo ou escolha outra opção.</div>';
   }
 
-  /** Nível da comparação digitado (válido), ou null: o poder da lista é então o de cada um no nível atual. */
+  /** Nível da comparação digitado (válido), ou null: a lista usa então o maior nível da conta (todos no mesmo nível). */
   const nivelComum = () => { const n = Number(nivelTxt.trim()); return nivelTxt.trim() && Number.isInteger(n) && n >= 1 && n <= 9999 ? n : null; };
 
   function blocoConta(s) {
@@ -257,7 +257,9 @@
       especieDe: catPronto?.cat.especie, nivel: nv, opcoes: { ehLendario: catPronto?.ehLendario },
     });
     const ops = lista.map(({ pk, poder }) => `<option value="${esc(pk.id)}" ${String(pk.id) === String(s.contaId) ? 'selected' : ''}>${esc(rotuloPk(pk))}${porPoder && !esperando ? ` · PvE ${poder == null ? '—' : fmt(poder)}` : ''}${pk.id === eu.activeId ? ' (em campo)' : ''}</option>`).join('');
-    const criterios = Object.entries(ORDENS).map(([c, rot]) => `<option value="${c}" ${c === ordem.criterio ? 'selected' : ''}>${c === 'poder' ? `${rot} (${nv ? `Nv ${fmt(nv)}` : 'nível atual'})` : rot}</option>`).join('');
+    // O poder é o de todos no nível da comparação; em branco, no maior nível da conta (o mesmo para todos).
+    const nvLista = nv ?? (pks.reduce((m, pk) => Math.max(m, Math.floor(Number(pk.level)) || 0), 0) || 1);
+    const criterios = Object.entries(ORDENS).map(([c, rot]) => `<option value="${c}" ${c === ordem.criterio ? 'selected' : ''}>${c === 'poder' ? `${rot} (Nv ${fmt(nvLista)}${nv ? '' : ', o maior'})` : rot}</option>`).join('');
     const sentido = ordem.desc ? '↓ maior primeiro' : '↑ menor primeiro';
     return `<div class="pih-cmp-conta">
       <div class="pih-cmp-ordem"><label>Ordenar por <select class="pih-cmp-select" data-ordem>${criterios}</select></label>
