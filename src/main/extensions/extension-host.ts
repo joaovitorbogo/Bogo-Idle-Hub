@@ -39,9 +39,21 @@ function idDe(nome: string, origem: string): string {
   return `${slug(nome)}-${createHash('sha256').update(resolve(origem)).digest('hex').slice(0, 8)}`
 }
 
+/** Até 12 itens (2 níveis) da pasta, para a mensagem de erro dizer o que veio no lugar do manifest.json. */
+function conteudo(pasta: string): string {
+  try {
+    const itens: string[] = []
+    for (const x of readdirSync(pasta, { withFileTypes: true })) {
+      itens.push(x.isDirectory() ? `${x.name}/` : x.name)
+      if (x.isDirectory()) for (const y of readdirSync(join(pasta, x.name))) itens.push(`${x.name}/${y}`)
+    }
+    return itens.length ? ` (dentro: ${itens.slice(0, 12).join(', ')}${itens.length > 12 ? ', …' : ''})` : ' (pasta vazia)'
+  } catch { return '' }
+}
+
 function lerJson(pasta: string): ManifestoBruto {
   const arq = join(pasta, 'manifest.json')
-  if (!existsSync(arq)) throw new Error(`Não há manifest.json em ${pasta}`)
+  if (!existsSync(arq)) throw new Error(`Não há manifest.json em ${pasta}${conteudo(pasta)}`)
   try {
     return JSON.parse(readFileSync(arq, 'utf8').replace(/^\uFEFF/, '')) as ManifestoBruto
   } catch (e) {
