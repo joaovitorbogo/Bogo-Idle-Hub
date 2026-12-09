@@ -7,6 +7,7 @@ import type { StreamAccount } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
 import { WebRequestHub } from '../web-request-hub'
 import { uaChrome } from '../ua'
+import { ehLoginGoogle, paginaSemGoogle, tokenKickValido } from './sem-google'
 
 export interface PedidoKick { method: string; url: string; headers: Record<string, string>; body?: string }
 export interface RespostaKick { ok: boolean; status: number; corpo: string; erro?: string }
@@ -138,8 +139,46 @@ export class KickBridge extends EventEmitter {
       // Fechou à mão depois de logar sem o cookie mudar (ex.: já estava logado): tenta ler mesmo assim.
       void ler().catch(() => {}).finally(() => this.emit('fechou', contaId))
     })
+    this.semGoogle(w)
     void w.loadURL(`${KICK}/login`).catch(() => {})
     return w as BrowserWindow
+  }
+
+  /**
+   * "Entrar com token do navegador": grava o session_token colado (o mesmo cookie que o login normal cria) na
+   * partition da conta e confere com /api/v1/user. Recusado → apaga o cookie. O token nunca aparece no erro.
+   */
+  async entrarComToken(contaId: string, bruto: unknown): Promise<string> {
+    const c = this.conta(contaId)
+    if (!c) throw new Error('Conta Kick não encontrada')
+    const valor = tokenKickValido(bruto)
+    if (!valor) throw new Error('Token inválido: copie o valor inteiro do cookie session_token de https://kick.com')
+    const ses = this.preparar(c.partition)
+    const umAno = Math.floor(Date.now() / 1000) + 365 * 24 * 3600
+    await ses.cookies.set({ url: KICK, name: 'session_token', value: valor, domain: 'kick.com', path: '/', secure: true, sameSite: 'lax', expirationDate: umAno })
+    const usuario = await this.lerUsuario(contaId).catch(() => undefined)
+    if (usuario) return usuario
+    await ses.cookies.remove(KICK, 'session_token').catch(() => {})
+    throw new Error('A Kick não aceitou esse token (expirado ou incompleto). Entre de novo no navegador e copie outra vez.')
+  }
+
+  /** Google na janela da Kick (navegação, redirecionamento ou popup) vira a página-guia (ver sem-google.ts). */
+  private semGoogle(w: JanelaKick): void {
+    const wc = (w as Partial<BrowserWindow>).webContents
+    if (!wc) return
+    const guia = () => { if (!w.isDestroyed()) void wc.loadURL(paginaSemGoogle()).catch(() => {}) }
+    const barrar = (e: { preventDefault: () => void }, url: string) => {
+      if (!ehLoginGoogle(url)) return
+      e.preventDefault()
+      guia()
+    }
+    wc.on('will-navigate', barrar)
+    wc.on('will-redirect', barrar)
+    wc.setWindowOpenHandler(({ url }) => {
+      if (!ehLoginGoogle(url)) return { action: 'allow' }
+      guia()
+      return { action: 'deny' }
+    })
   }
 
   /** Conta Kick removida: fecha a janela e apaga cookies/dados da partition (sem sessão órfã no disco). */

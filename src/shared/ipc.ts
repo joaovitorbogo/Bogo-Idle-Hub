@@ -25,6 +25,7 @@ export const IPC = {
   twitchLoginCancelar: 'hub:twitchLoginCancelar', // invoke {contaId}
   twitchCodigo: 'hub:twitchCodigo', // evento → PayloadTwitchCodigo | PayloadTwitchResultado
   kickLogin: 'hub:kickLogin',      // invoke {contaId}: abre kick.com/login na partition da conta (login e "Resolver")
+  kickToken: 'hub:kickToken',      // invoke {contaId, token} → usuário: grava o session_token colado do navegador (Kick sem Google)
   kickFechou: 'hub:kickFechou',    // evento → {contaId}: a janela de login da Kick fechou
   recompensas: 'hub:recompensas',  // invoke PedidoRecompensas → Recompensa[] (lista fresca do canal, via farm)
   diagnostico: 'hub:diagnostico',  // invoke PedidoDiagnostico → ResultadoDiagnostico (troca REAL ignorando as regras)

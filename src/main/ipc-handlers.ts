@@ -34,6 +34,8 @@ export interface DepsHandlers {
   twitchLoginCancelar?: (contaId: string) => void
   /** Abre a janela da partition da conta Kick em kick.com/login (login e "Resolver"). */
   kickLogin?: (contaId: string) => void
+  /** Kick sem Google: session_token colado do navegador (devolve o usuário; erro sem ecoar o token). */
+  kickToken?: (contaId: string, token: string) => Promise<string>
   /** Conta removida (a Kick apaga a sessão da partition). */
   contaRemovida?: (c: StreamAccount) => void
   /** Lista fresca de recompensas do canal (pede ao farm). */
@@ -137,6 +139,13 @@ export function registrarHandlers(d: DepsHandlers): void {
     const c = d.store.dados.contas.find((x) => x.id === contaId)
     if (!c || c.plataforma !== 'kick') throw new Error('Conta Kick não encontrada')
     d.kickLogin?.(contaId)
+  })
+  handle(IPC.kickToken, async ({ contaId, token }: { contaId: string; token: unknown }) => {
+    const c = d.store.dados.contas.find((x) => x.id === contaId)
+    if (!c || c.plataforma !== 'kick') throw new Error('Conta Kick não encontrada')
+    if (typeof token !== 'string' || token.length > 4000) throw new Error('Token inválido')
+    if (!d.kickToken) throw new Error('Kick indisponível')
+    return d.kickToken(contaId, token)
   })
 
   const contaStream = (contaId: unknown): StreamAccount => {

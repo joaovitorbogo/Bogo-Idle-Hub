@@ -133,6 +133,28 @@ describe('KickBridge.abrirLogin', () => {
     expect(fechou).toHaveBeenCalledWith('k1')
     expect(s.cookies.listenerCount('changed')).toBe(0)
   })
+  it('troca a página do Google (navegação ou popup) pelo guia de login sem Google', () => {
+    const s = sessaoFalsa()
+    const j = new JanelaFalsa() as any
+    let abrirPopup: (d: { url: string }) => { action: string } = () => ({ action: '?' })
+    j.webContents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler: (fn: any) => { abrirPopup = fn },
+      loadURL: (u: string) => { j.url = u; return Promise.resolve() }
+    })
+    const b = new KickBridge(storeFalso() as any, { sessao: () => s as any, janela: () => j })
+    b.abrirLogin('k1')
+    const ev = { preventDefault: vi.fn() }
+    j.webContents.emit('will-navigate', ev, 'https://accounts.google.com/o/oauth2/v2/auth?x=1')
+    expect(ev.preventDefault).toHaveBeenCalled()
+    expect(j.url.startsWith('data:text/html')).toBe(true)
+    const ev2 = { preventDefault: vi.fn() }
+    j.webContents.emit('will-navigate', ev2, 'https://kick.com/forgot-password')
+    expect(ev2.preventDefault).not.toHaveBeenCalled()
+    j.url = ''
+    expect(abrirPopup({ url: 'https://accounts.google.com/signin' }).action).toBe('deny')
+    expect(j.url.startsWith('data:text/html')).toBe(true)
+    expect(abrirPopup({ url: 'https://kick.com/x' }).action).toBe('allow')
+  })
   it('conta que não é Kick = erro', () => {
     const b = new KickBridge(storeFalso([{ ...contaKick, plataforma: 'twitch' }]) as any, { sessao: () => sessaoFalsa() as any })
     expect(() => b.abrirLogin('k1')).toThrow()
@@ -145,6 +167,41 @@ describe('KickBridge.abrirLogin', () => {
     await b.descartar(contaKick)
     expect(j.fechada).toBe(true)
     expect(s.clearStorageData).toHaveBeenCalled()
+  })
+})
+
+describe('KickBridge.entrarComToken', () => {
+  const TOKEN = '123456789|AbCdEfGhIjKlMnOpQrStUvWxYz'
+  function sessaoComCookies(resposta: (url: string, init: any) => any) {
+    const s = sessaoFalsa({ resposta }) as any
+    s.cookies.set = vi.fn(async (c: any) => { s.cookies.lista = s.cookies.lista.filter((x: any) => x.name !== c.name); s.cookies.lista.push({ ...c, domain: 'kick.com' }) })
+    s.cookies.remove = vi.fn(async (_url: string, nome: string) => { s.cookies.lista = s.cookies.lista.filter((x: any) => x.name !== nome) })
+    return s
+  }
+  it('grava o cookie codificado, lê o usuário e salva a conta', async () => {
+    const s = sessaoComCookies((url, init) => url === 'https://kick.com/api/v1/user'
+      ? (init.headers.Authorization === `Bearer ${TOKEN}` ? { status: 200, corpo: JSON.stringify({ id: 7, username: 'Joao' }) } : { status: 401, corpo: '' })
+      : undefined)
+    const store = storeFalso()
+    const b = new KickBridge(store as any, { sessao: () => s })
+    expect(await b.entrarComToken('k1', `  ${TOKEN}\n`)).toBe('Joao')
+    expect(s.cookies.set).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://kick.com', name: 'session_token', value: '123456789%7CAbCdEfGhIjKlMnOpQrStUvWxYz', secure: true }))
+    expect(store.salvarConta).toHaveBeenCalledWith(expect.objectContaining({ id: 'k1', usuario: 'Joao', userId: '7' }))
+  })
+  it('token recusado pela Kick: apaga o cookie e dá erro (sem ecoar o token)', async () => {
+    const s = sessaoComCookies(() => ({ status: 401, corpo: '' }))
+    const b = new KickBridge(storeFalso() as any, { sessao: () => s })
+    const erro = await b.entrarComToken('k1', TOKEN).catch((e: Error) => e.message)
+    expect(erro).toMatch(/Kick não aceitou/)
+    expect(erro).not.toContain('AbCdEf')
+    expect(s.cookies.remove).toHaveBeenCalledWith('https://kick.com', 'session_token')
+    expect(s.cookies.lista.find((c: any) => c.name === 'session_token')).toBeUndefined()
+  })
+  it('formato inválido nem toca nos cookies', async () => {
+    const s = sessaoComCookies(() => undefined)
+    const b = new KickBridge(storeFalso() as any, { sessao: () => s })
+    await expect(b.entrarComToken('k1', 'curto')).rejects.toThrow(/inválido/)
+    expect(s.cookies.set).not.toHaveBeenCalled()
   })
 })
 

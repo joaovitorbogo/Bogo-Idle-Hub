@@ -4,7 +4,7 @@
   import { dados, jogos } from '../lib/stores'
   import { onDestroy } from 'svelte'
   import { IPC, type EventoTwitchLogin } from '../../shared/ipc'
-  import { adicionarJogo, gravarLoginJogo, gravarModulos, kickLogin, lerModulos, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
+  import { adicionarJogo, gravarLoginJogo, gravarModulos, kickLogin, kickToken, lerModulos, ouvir, removerConta, removerPerfil, salvarConta, salvarPerfil, temLoginJogo, twitchLogin, twitchLoginCancelar } from '../lib/api'
   import { JOGO_OUTRO } from '../../shared/jogo-link'
   import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, jogosNaOrdem, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
   import { CHAVE_AUTO_HUNT, mesclarAutoHunt, type AutoHuntCfg } from '../../shared/auto-hunt'
@@ -98,6 +98,15 @@
     if (!rascunho.kickId) return
     erro = ''
     try { await kickLogin(rascunho.kickId); kickAberta = true; kickPediu = true } catch (e) { erro = (e as Error).message }
+  }
+  // Kick sem Google: session_token copiado do navegador de verdade (o main confere e só guarda no cookie da conta).
+  let tokenAberto = $state(false); let tokenKick = $state(''); let tokenOcupado = $state(false)
+  async function entrarComToken() {
+    if (!rascunho.kickId || !tokenKick.trim() || tokenOcupado) return
+    erro = ''; tokenOcupado = true
+    try { await kickToken(rascunho.kickId, tokenKick); tokenKick = ''; tokenAberto = false; kickPediu = true }
+    catch (e) { erro = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }
+    finally { tokenOcupado = false }
   }
   // O main grava o usuário da Kick na conta ao ler o login; aí o vínculo entra como na Twitch.
   $effect(() => { if (kickPediu && contaKick?.userId) { kickPediu = false; void vincularJa('kick', contaKick.id) } })
@@ -267,6 +276,20 @@
           </div>
           {#if kickAberta && !contaKick?.userId}<span class="mudo">{$t('kick.aguardando')}</span>{/if}
           {#if !contaKick?.userId}<p class="aviso">{$t('kick.sem_google')}</p>{/if}
+          <button type="button" class="link" onclick={() => { tokenAberto = !tokenAberto }}>{tokenAberto ? '▾' : '▸'} {$t('kick.token_titulo')}</button>
+          {#if tokenAberto}
+            <div class="token">
+              <ol class="mudo">
+                <li>{$t('kick.token_1')}</li><li>{$t('kick.token_2')}</li><li>{$t('kick.token_3')}</li>
+              </ol>
+              <div class="linha2">
+                <input type="password" autocomplete="off" spellcheck="false" placeholder="session_token" bind:value={tokenKick}
+                  onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void entrarComToken() } }} />
+                <button type="button" class="primario" disabled={tokenOcupado || !tokenKick.trim()} onclick={entrarComToken}>{tokenOcupado ? $t('kick.token_testando') : $t('kick.token_entrar')}</button>
+              </div>
+              <span class="mudo">{$t('kick.token_seguro')}</span>
+            </div>
+          {/if}
         {/if}
         {#if novo && (plat === 'twitch' ? (conectada || contaTwitch?.userId) : contaKick?.userId)}
           <span class="aviso">{$t('editor.salvar_para_vincular')}</span>
@@ -391,4 +414,8 @@
   .social { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 6px; background: var(--campo); border-left: 3px solid var(--info, #5aa9ff); font-size: 12px; color: var(--texto2); }
   .social strong { color: var(--texto); font-size: 12px; }
   .social ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+  .link { background: none !important; border: none !important; color: var(--acento) !important; padding: 2px 0 !important; text-align: left; }
+  .token { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px; }
+  .token ol { margin: 0; padding-left: 18px; font-size: 12px; }
+  .token input { flex: 1; min-width: 0; }
 </style>

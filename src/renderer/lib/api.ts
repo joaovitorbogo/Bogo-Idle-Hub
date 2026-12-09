@@ -25,6 +25,7 @@ export const ouvir = (canal: string, cb: (v: any) => void): (() => void) => hub(
 export const twitchLogin = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLogin, { contaId })
 export const twitchLoginCancelar = (contaId: string): Promise<void> => hub().invoke(IPC.twitchLoginCancelar, { contaId })
 export const kickLogin = (contaId: string): Promise<void> => hub().invoke(IPC.kickLogin, { contaId })
+export const kickToken = (contaId: string, token: string): Promise<string> => hub().invoke(IPC.kickToken, { contaId, token })
 export const listarRecompensas = (contaId: string, canal: string): Promise<Recompensa[]> => hub().invoke(IPC.recompensas, { contaId, canal })
 export const diagnosticar = (p: PedidoDiagnostico): Promise<ResultadoDiagnostico> => hub().invoke(IPC.diagnostico, p)
 export const aprenderTroca = (p: PedidoAprender): Promise<void> => hub().invoke(IPC.aprender, p)

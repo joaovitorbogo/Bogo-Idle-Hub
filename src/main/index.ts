@@ -412,6 +412,7 @@ function iniciar(): App {
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
     twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
     kickLogin: (contaId) => { kick.abrirLogin(contaId) },
+    kickToken: (contaId, token) => kick.entrarComToken(contaId, token),
     contaRemovida: (c) => limparConta(c, {
       apagarSegredo: (k) => { if (vault?.get(k) !== undefined) vault.apagar(k) },
       fecharAtivacao, cancelarLogin: (id) => farm.enviar({ t: 'twitch:login:cancelar', contaId: id }),
