@@ -8,7 +8,7 @@ describe('flagsEfetivas', () => {
   it('sem nada salvo usa o padrão de cada módulo', () => {
     expect(flagsEfetivas(undefined)).toEqual({
       autoCaptura: false, ondeCacar: true, comparador: true, rotomSniper: false, potencial: true,
-      rate: true, passe: false, voto: false, antiThrottle: true
+      rate: true, passe: false, voto: false, antiThrottle: true, treinador: false
     })
   })
   it('valor salvo que não é booleano usa o padrão', () => {

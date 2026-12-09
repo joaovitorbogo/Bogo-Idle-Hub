@@ -24,6 +24,8 @@ const SCRIPTS: { rel: string; quando: 'start' | 'idle'; se: (f: Flags) => boolea
   // Comparador PvE (do Hub, não da extensão): motor e tela, depois do hook e do game.js de que dependem.
   { rel: 'comparador/motor.js', quando: 'start', se: (f) => !!f.comparador },
   { rel: 'comparador/comparador.js', quando: 'start', se: (f) => !!f.comparador },
+  // Treinador de XP (do Hub): só precisa do hook (estado) e do game.js (espécies para a nota e os nomes).
+  { rel: 'treinador/treinador.js', quando: 'start', se: (f) => !!f.treinador },
   // 3. content_script.js (ponte do Rotom Sniper) — document_start; depois catálogo e motor
   { rel: 'content_script.js', quando: 'start', se: (f) => !!f.rotomSniper },
   { rel: 'items_db.js', quando: 'start', se: (f) => !!f.rotomSniper },
@@ -53,8 +55,8 @@ const CSS: { rel: string; se: (f: Flags) => boolean }[] = [
 
 /** Hook do WebSocket, catálogo do jogo, ritmo, motor e geo: a base do Auto capturar e do "Onde caçar?". */
 function base(f: Flags): boolean { return !!(f.autoCaptura || f.ondeCacar) }
-/** Hook do WebSocket (o estado do jogador) e catálogo do jogo: a base e também o Comparador PvE. */
-function nucleo(f: Flags): boolean { return base(f) || !!f.comparador }
+/** Hook do WebSocket (o estado do jogador) e catálogo do jogo: a base, o Comparador PvE e o Treinador de XP. */
+function nucleo(f: Flags): boolean { return base(f) || !!f.comparador || !!f.treinador }
 
 /** Scripts a injetar, os 'start' antes dos 'idle'. */
 export function scriptsDoPerfil(raiz: string, flags: Flags): ScriptModulo[] {

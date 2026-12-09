@@ -47,6 +47,20 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
     ])
   })
 
+  it('treinador sozinho = hook e game.js (estado e catálogo) e o treinador.js, sem CSS', () => {
+    expect(lista({ treinador: true })).toEqual([
+      'auto-capture/src/hook.js@start', 'auto-capture/src/game.js@start', 'treinador/treinador.js@start'
+    ])
+    expect(cssDoPerfil(RAIZ, { treinador: true })).toEqual([])
+  })
+
+  it('treinador com o Onde caçar e o Comparador: por último entre os start, sem repetir a base', () => {
+    expect(lista({ treinador: true, ondeCacar: true, comparador: true })).toEqual([
+      ...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start',
+      'comparador/motor.js@start', 'comparador/comparador.js@start', 'treinador/treinador.js@start'
+    ])
+  })
+
   it('antiThrottle sozinho = só segundo-plano.js; com a base ele fica logo depois do hook', () => {
     expect(lista({ antiThrottle: true })).toEqual(['auto-capture/src/segundo-plano.js@start'])
     expect(lista({ antiThrottle: true, ondeCacar: true }).slice(0, 3))
@@ -73,7 +87,7 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
       'auto-capture/src/hook.js@start', 'auto-capture/src/segundo-plano.js@start', 'auto-capture/src/captura-oculta.js@start',
       'auto-capture/src/game.js@start', 'auto-capture/src/ritmo.js@start', 'auto-capture/src/engine.js@start',
       'auto-capture/src/geo.js@start', 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start',
-      'comparador/motor.js@start', 'comparador/comparador.js@start',
+      'comparador/motor.js@start', 'comparador/comparador.js@start', 'treinador/treinador.js@start',
       'content_script.js@start', 'items_db.js@start', 'injected.js@start',
       'auto-capture/content.js@idle', 'potencial/content.js@idle', 'rate/rate.js@idle', 'rate/mercado.js@idle',
       'voto/jogo.js@idle', 'voto/passe.js@idle'

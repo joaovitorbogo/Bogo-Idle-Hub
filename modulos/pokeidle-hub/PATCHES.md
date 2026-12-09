@@ -86,10 +86,14 @@ com a troca de hunt ou a reposição ligada; `semJogoDesde` = desde quando a pá
 a conta quando o pulso para ou o jogo não volta em 10 min, e avisa se continuar depois de recarregar. A chave fica só
 na memória do Hub (não vai para o disco). Marcado com `PATCH Hub`.
 
-## Arquivos do Hub (não vêm da extensão): `comparador/`
+## Arquivos do Hub (não vêm da extensão): `comparador/` e `treinador/`
 
-O **Comparador PvE** é do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por causa dele. Ao trazer
-uma versão nova da extensão, mantenha a pasta `comparador/` como está.
+O **Comparador PvE** e o **Treinador de XP** são do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por
+causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `comparador/` e `treinador/` como estão.
+
+- `treinador/treinador.js` — esqueleto do Treinador de XP (Hub), em IIFE no `__pokeidleHunt.treinador`: lê a config
+  (`hub_treinador`) e o liga/desliga (`hub_treinador_ativo`) do storage dos módulos e expõe `_interno` para os testes.
+  A lógica de envio (postos das casas e Exp. Share) entra nas próximas partes do script.
 
 - `comparador/motor.js` — porte fiel do motor do "Comparador de melhoria PvE" (`comparador.html`: `PokeIdlePvePower`,
   `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. Do Hub, sem par no

@@ -2,12 +2,13 @@
 // Os ids e os campos são contrato (Profile.modulos e a seção "Módulos PokeIdle" do editor).
 import type { ExtensaoInfo, Profile } from './types'
 
-export type ModuloPokeIdle = 'autoCaptura' | 'ondeCacar' | 'comparador' | 'rotomSniper' | 'potencial' | 'rate' | 'passe' | 'voto' | 'antiThrottle'
+export type ModuloPokeIdle = 'autoCaptura' | 'ondeCacar' | 'comparador' | 'treinador' | 'rotomSniper' | 'potencial' | 'rate' | 'passe' | 'voto' | 'antiThrottle'
 
 export const MODULOS_POKEIDLE: { id: ModuloPokeIdle; titulo: string; descricao: string; padrao: boolean; chaveAoVivo?: string }[] = [
   { id: 'autoCaptura', titulo: 'Auto capturar', descricao: 'Clica nos pokémon da lista "Proximidade para Capturar" (e captura pelo WebSocket com a aba oculta).', padrao: false, chaveAoVivo: 'enabled' },
   { id: 'ondeCacar', titulo: 'Onde caçar? + Auto Hunt', descricao: 'Ranking de hunts por XP/h ou ouro/h, troca automática de hunt, Modo Pokédex e reposição de itens (configurados aqui no Hub: "Só Outland" e o que comprar).', padrao: true },
   { id: 'comparador', titulo: 'Comparador PvE', descricao: 'Botão acima do Auto Hunt: compara o poder PvE de dois pokémon no mesmo nível (o em campo, um da conta ou uma ficha colada).', padrao: true },
+  { id: 'treinador', titulo: 'Treinador de XP', descricao: 'Põe os pokémons nos postos das casas e no Exp. Share até o nível alvo, na ordem que você escolher; sem ninguém abaixo do alvo, as vagas ficam com o topo da ordem.', padrao: false, chaveAoVivo: 'hub_treinador_ativo' },
   { id: 'rotomSniper', titulo: 'Rotom Sniper', descricao: 'Compra automática no Mercado da Comunidade por regras; Cockpit com regras, radar, mercado e anúncios.', padrao: false, chaveAoVivo: 'rotom_sniper_enabled' },
   { id: 'potencial', titulo: 'Potencial da evolução final', descricao: 'Selo com a nota da evolução final nos cards da coleção/depot e mover em massa.', padrao: true, chaveAoVivo: 'hub_potencial' },
   { id: 'rate', titulo: '/rate e /rate Mercado', descricao: 'Análise de status, golpes e tipos na ficha; comparativo e preço estimado varrendo o mercado.', padrao: true },
