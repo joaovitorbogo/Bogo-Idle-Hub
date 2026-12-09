@@ -7,13 +7,30 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+      # A versão nasce como rascunho ANTES do electron-builder: ele usa mais de um publicador (o .blockmap vai por
+      # outro) e, sem versão nenhuma, cada um criava a sua (versão duplicada, a "Latest" sem o latest.yml).
+      # Um rascunho com a mesma tag é sempre reaproveitado por todos. Rodar de novo para a mesma tag reusa a que já existe.
+      - name: Cria a versão como rascunho
+        shell: bash
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Bogo-Idle-Hub ${GITHUB_REF_NAME#v}" --notes ""
       # Chama o electron-builder direto: o script "dist" traz --publish never e a flag não pode vir duas vezes.
       - run: npx electron-vite build && npx electron-builder --win --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Só publica (e vira a "Latest" que o atualizador lê) depois que o instalador e o latest.yml subiram.
+      - name: Publica a versão
+        shell: bash
+        run: |
+          arquivos=$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')
+          for a in "Bogo-Idle-Hub-Setup-${GITHUB_REF_NAME#v}.exe" "Bogo-Idle-Hub-Setup-${GITHUB_REF_NAME#v}.exe.blockmap" latest.yml; do
+            echo "$arquivos" | grep -qxF "$a" || { echo "Falta $a na versão $GITHUB_REF_NAME"; exit 1; }
+          done
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

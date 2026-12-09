@@ -13,5 +13,6 @@ win:
   target: [{ target: nsis, arch: [x64] }]
   icon: resources/icon.png
 nsis: { oneClick: false, allowToChangeInstallationDirectory: true, artifactName: "Bogo-Idle-Hub-Setup-${version}.exe" }
-# releaseType: release — publicada direto (rascunho não é visto pelo atualizador automático).
+# O workflow build.yml cria a versão como rascunho antes (todos os envios vão para ela) e publica no fim;
+# releaseType: release só vale se o electron-builder tiver de criar a versão sozinho.
 publish: { provider: github, owner: joaovitorbogo, repo: Bogo-Idle-Hub, releaseType: release }
