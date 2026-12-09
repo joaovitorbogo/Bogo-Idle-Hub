@@ -1,5 +1,6 @@
 // Funções tipadas finas sobre window.hub.
 import { IPC, type EstadoRelatorio, type PedidoRelatorio, type AcaoExtensao, type PedidoPopup, type AreaViews, type FiltroRecentes, type InfoMolde, type PedidoAcaoPerfil, type PedidoAprender, type PedidoDiagnostico, type ResultadoArquivo, type ResultadoDiagnostico, type ResultadoTeste } from '../../shared/ipc'
+import type { AcaoAtualizacao, EstadoAtualizacao } from '../../shared/atualizacao'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 
@@ -42,6 +43,7 @@ export const testarNotificacao = (): Promise<ResultadoTeste[]> => hub().invoke(I
 export const definirSegredoNotif = (canal: 'discord' | 'telegram', valor: string | null): Promise<void> => hub().invoke(IPC.notifSegredo, { canal, valor })
 export const lerModulos = (perfilId: string, chaves: null | string | string[] | Record<string, unknown>): Promise<Record<string, unknown>> => hub().invoke(IPC.modulosGet, { perfilId, chaves })
 export const gravarModulos = (perfilId: string, itens: Record<string, unknown>): Promise<void> => hub().invoke(IPC.modulosSet, { perfilId, itens })
+export const atualizacaoAcao = (acao: AcaoAtualizacao): Promise<EstadoAtualizacao> => hub().invoke(IPC.atualizacao, { acao })
 export const adicionarJogo = (url: string): Promise<Game> => hub().invoke(IPC.adicionarJogo, { url })
 export const idlehubLogado = (perfilId: string): Promise<boolean> => hub().invoke(IPC.idlehubLogado, { perfilId })
 export const entrarIdlehub = (perfilId: string): Promise<void> => hub().invoke(IPC.entrarIdlehub, { perfilId })

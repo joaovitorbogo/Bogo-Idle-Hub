@@ -39,6 +39,7 @@ import { fpsMaximoValido } from '../shared/fps'
 import { gpuLigadaNoArquivo } from './gpu'
 import { Manutencao } from './manutencao'
 import { JanelaRelatorio } from './relatorio'
+import { Atualizador, type UpdaterLike } from './atualizador'
 import { bloquearPasskeys } from './sem-passkey'
 import type { ResultadoTeste } from '../shared/ipc'
 
@@ -190,6 +191,12 @@ function iniciar(): App {
   else void painel.webContents.loadFile(join(aqui, '../renderer/index.html'))
 
   // Relatório flutuante (sempre por cima): recebe os mesmos eventos do painel; o painel sabe se está aberto.
+  // Atualização automática (GitHub Releases): só no app instalado e fora dos modos de teste.
+  const atualizador = new Atualizador({
+    ativo: app.isPackaged && !SEM_UPDATE, versao: app.getVersion(), carregar: carregarUpdater,
+    enviar: (e) => enviar(IPC.atualizacao, e), registrar: (e) => log.registrar(e)
+  })
+  atualizador.iniciar()
   const relatorio = new JanelaRelatorio(aqui, () => enviar(IPC.relatorio, { aberto: false, mini: relatorio.ehMini() }))
   const enviar = (canal: string, dados: unknown) => {
     if (!painel.webContents.isDestroyed()) painel.webContents.send(canal, dados)
@@ -387,6 +394,9 @@ function iniciar(): App {
   })
   registrarHandlers({ painel: () => painel.webContents, store,
     relatorio: () => relatorio.webContents(),
+    atualizacao: (acao) => acao === 'verificar' ? atualizador.verificar()
+      : acao === 'instalar' ? Promise.resolve((atualizador.instalar(), atualizador.estado()))
+      : Promise.resolve(atualizador.estado()),
     relatorioAcao: (p, doRelatorio) => {
       if (p.acao === 'alternar' && !doRelatorio) relatorio.alternar()
       else if (p.acao === 'mini' && doRelatorio) relatorio.alternarMini()
@@ -575,21 +585,12 @@ function capturarTela(a: App, arquivo: string): void {
   if (a.painel.webContents.isLoading()) a.painel.webContents.once('did-finish-load', salvar); else salvar()
 }
 
-/** Checa atualização 30 s depois do boot e a cada 6 h. Só no app instalado e fora dos modos de teste. */
-function iniciarAutoUpdate(): void {
-  if (!app.isPackaged || SEM_UPDATE) return
-  // electron-updater é CommonJS: import dinâmico (nunca estático, senão um erro de carga escapa dos tratadores).
-  const checar = () => {
-    void import('electron-updater')
-      .then((m) => {
-        const upd = (m as unknown as { autoUpdater?: typeof import('electron-updater').autoUpdater; default?: { autoUpdater: typeof import('electron-updater').autoUpdater } })
-        const au = upd.autoUpdater ?? upd.default?.autoUpdater
-        return au?.checkForUpdatesAndNotify()
-      })
-      .catch((e: Error) => console.warn('Falha ao checar atualização:', e.message))
-  }
-  setTimeout(checar, 30_000)
-  setInterval(checar, 6 * 60 * 60 * 1000)
+/** O autoUpdater do electron-updater (CommonJS: import dinâmico, para um erro de carga cair no tratador). */
+async function carregarUpdater(): Promise<UpdaterLike> {
+  const m = (await import('electron-updater')) as unknown as { autoUpdater?: UpdaterLike; default?: { autoUpdater: UpdaterLike } }
+  const au = m.autoUpdater ?? m.default?.autoUpdater
+  if (!au) throw new Error('electron-updater sem autoUpdater')
+  return au
 }
 
 interface Medida { ramMB: number[]; cpu: number[] }
@@ -708,7 +709,6 @@ if (!app.requestSingleInstanceLock()) {
     if (SMOKE_MODULOS) limiteSmoke = setTimeout(() => { console.error('MODULOS FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_MODULOS_TIMEOUT_MS)
     if (SMOKE_COCKPIT) limiteSmoke = setTimeout(() => { console.error('COCKPIT FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_COCKPIT_TIMEOUT_MS)
     const a = iniciar()
-    iniciarAutoUpdate()
     if (SMOKE) void smoke(a)
     else if (SMOKE_EXT) {
       void smokeExt(a, join(dirDados(), 'smoke-ext'))

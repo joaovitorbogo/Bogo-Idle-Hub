@@ -17,6 +17,7 @@ export const IPC = {
   ligadoDesde: 'hub:ligadoDesde',  // invoke → Record<perfilId, number> (ms epoch em que o perfil foi ligado); o main também envia neste canal quando muda
   evento: 'hub:evento',            // evento → EventoHub
   recentes: 'hub:recentes', resumo: 'hub:resumo',
+  atualizacao: 'hub:atualizacao', // invoke {acao: estado|verificar|instalar} → EstadoAtualizacao; main → painel: o estado novo
   relatorio: 'hub:relatorio',      // invoke PedidoRelatorio → { aberto, mini } (painel: alternar; relatório: focar/mini/fechar/estado)
   focar: 'hub:focar',              // evento → perfilId: o relatório pediu para mostrar esta conta no painel
   perf: 'hub:perf',                // evento → { total: {ramMB, cpu}, porPerfil: Record<perfilId,{ramMB,cpu}> }

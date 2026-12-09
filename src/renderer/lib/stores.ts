@@ -1,4 +1,5 @@
 import { derived, get, writable } from 'svelte/store'
+import type { EstadoAtualizacao } from '../../shared/atualizacao'
 import { abaValida, abasDeJogo, perfisDaAba } from '../../shared/abas'
 import { IPC, type AmostraPerf } from '../../shared/ipc'
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, Game, HubData, ModoVisual } from '../../shared/types'
@@ -10,6 +11,8 @@ export type EstadosStream = Record<string, { estado: EstadoStream; canais: Canal
 
 export const dados = writable<HubData | null>(null)
 export const jogos = writable<Game[]>([])
+/** Atualização automática (undefined até o main responder). */
+export const atualizacao = writable<EstadoAtualizacao | undefined>()
 export const estados = writable<Record<string, EstadoConta>>({})
 export const estadosStream = writable<EstadosStream>({})
 export const eventos = writable<EventoHub[]>([]) // mais novo primeiro, no máximo 200
@@ -71,7 +74,8 @@ export async function iniciarStores(): Promise<() => void> {
       eventos.update((l) => [e, ...l].slice(0, MAX_EVENTOS))
       atualizarResumo()
     }),
-    api.ouvir(IPC.perf, (a: AmostraPerf) => perf.set(a))
+    api.ouvir(IPC.perf, (a: AmostraPerf) => perf.set(a)),
+    api.ouvir(IPC.atualizacao, (e: EstadoAtualizacao) => atualizacao.set(e))
   ]
   const timer = setInterval(atualizarResumo, 30_000)
   const parar = () => { cancelar.forEach((f) => f()); clearInterval(timer) }
@@ -89,6 +93,8 @@ export async function iniciarStores(): Promise<() => void> {
     modo.set(d.config.modo)
     focoId.set(d.config.focoPerfilId)
     atualizarResumo()
+    // Fora do main (relatório antigo, testes) o estado da atualização simplesmente não aparece.
+    void api.atualizacaoAcao('estado').then((e) => atualizacao.set(e)).catch(() => {})
   } catch (e) {
     parar()
     throw e

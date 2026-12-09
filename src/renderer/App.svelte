@@ -2,9 +2,9 @@
   import { onMount, untrack } from 'svelte'
   import type { ModoVisual } from '../shared/types'
   import type { Ret } from '../shared/ipc'
-  import { focar, modo, focoId, destaqueId, editor, historicoAberto, configAberta, iniciarStores, mudarModo, abas, abaAtual, abaJogo, perfisVisiveis } from './lib/stores'
+  import { focar, modo, focoId, destaqueId, editor, historicoAberto, configAberta, iniciarStores, mudarModo, abas, abaAtual, abaJogo, perfisVisiveis, atualizacao } from './lib/stores'
   import MonitorRam from './components/MonitorRam.svelte'
-  import { enviarAreaViews, ouvir, relatorioAcao } from './lib/api'
+  import { atualizacaoAcao, enviarAreaViews, ouvir, relatorioAcao } from './lib/api'
   import { IPC, type EstadoRelatorio } from '../shared/ipc'
   import Relatorio from './components/Relatorio.svelte'
   import { t } from './lib/i18n'
@@ -88,6 +88,9 @@
           {/each}
         </nav>
         <span class="esp"></span>
+        {#if $atualizacao?.fase === 'pronta'}
+          <button class="atualizar" title={$t('atu.botao_dica')} onclick={() => void atualizacaoAcao('instalar').catch((e) => console.error(e))}>⬆ {$t('atu.botao', { v: $atualizacao.nova ?? '' })}</button>
+        {/if}
         <MonitorRam bind:aberto={monitorAberto} />
         <button class:ligado={relatorioAberto} onclick={alternarRelatorio} title={$t('rel.botao_dica')}>{$t('rel.botao')}</button>
         <button onclick={() => historicoAberto.set(true)}>{$t('topo.historico')}</button>
@@ -153,6 +156,7 @@
   nav button.ativo { background: var(--acento) !important; color: #fff !important; }
   .esp { flex: 1; }
   header button.ligado { border-color: var(--acento); color: var(--acento); }
+  header button.atualizar { border-color: var(--ok); color: var(--ok); }
   .abas { flex: none; display: flex; gap: 2px; padding: 0 12px; background: var(--painel); border-bottom: 1px solid var(--borda); overflow-x: auto; }
   .abas button { border: none !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; background: none !important; color: var(--texto2) !important; padding: 8px 14px 6px !important; white-space: nowrap; }
   .abas button:hover { color: var(--texto) !important; }

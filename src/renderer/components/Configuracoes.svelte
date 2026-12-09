@@ -10,6 +10,7 @@
   import Diagnostico from './Diagnostico.svelte'
   import Extensoes from './Extensoes.svelte'
   import Notificacoes from './Notificacoes.svelte'
+  import Atualizacao from './Atualizacao.svelte'
 
   let { onfechar }: { onfechar: () => void } = $props()
 
@@ -113,6 +114,10 @@
         <button onclick={() => mover('importar')}>{$t('cfg.importar')}</button>
       </div>
       {#if msgDados}<p class="msg" class:erro={erroDados}>{msgDados}</p>{/if}
+    </fieldset>
+    <fieldset>
+      <legend>{$t('atu.titulo')}</legend>
+      <Atualizacao />
     </fieldset>
     <footer><button class="primario" onclick={onfechar}>{$t('cfg.fechar')}</button></footer>
   </div>

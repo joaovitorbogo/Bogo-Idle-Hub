@@ -11,6 +11,7 @@ import type { EventLog } from './store/event-log'
 import type { Vault } from './store/vault'
 import { dadosParaPainel, definirSegredoNotificacao } from './notify/segredos'
 import { exportar, importar } from './store/export'
+import type { AcaoAtualizacao, EstadoAtualizacao } from '../shared/atualizacao'
 import { jogoDeLink } from '../shared/jogo-link'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
@@ -65,6 +66,8 @@ export interface DepsHandlers {
   /** Relatório flutuante: o webContents dele (só lê) e as ações dele/do botão do painel. */
   relatorio?: () => WebContents | undefined
   relatorioAcao?: (p: PedidoRelatorio, doRelatorio: boolean) => EstadoRelatorio
+  /** Atualização automática: estado, verificar agora ou reiniciar e instalar a versão baixada. */
+  atualizacao?: (acao: AcaoAtualizacao) => Promise<EstadoAtualizacao>
 }
 
 /** O que o relatório flutuante pode chamar: só leitura, mais as ações dele. */
@@ -105,6 +108,11 @@ export function registrarHandlers(d: DepsHandlers): void {
     return d.relatorioAcao(p, rel)
   })
   handle(IPC.jogos, () => d.catalogo)
+  handle(IPC.atualizacao, ({ acao }: { acao: unknown }) => {
+    if (acao !== 'estado' && acao !== 'verificar' && acao !== 'instalar') throw new Error('Ação de atualização inválida')
+    if (!d.atualizacao) throw new Error('Atualização indisponível')
+    return d.atualizacao(acao)
+  })
   // "Outros" no editor: o link colado vira um jogo (ou é o mesmo de um que já existe). Devolve o jogo.
   handle(IPC.adicionarJogo, ({ url }: { url: unknown }) => {
     const r = typeof url === 'string' && url.length <= 2000 ? jogoDeLink(url, d.catalogo) : null

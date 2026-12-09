@@ -4,6 +4,20 @@ export type Idioma = 'pt-BR' | 'en'
 type Dic = Record<string, string>
 
 const ptBR: Dic = {
+  'atu.titulo': "Atualizações",
+  'atu.versao': "Versão instalada: {v}",
+  'atu.desligada': "A atualização automática só funciona no app instalado.",
+  'atu.parada': "A primeira verificação acontece logo depois de abrir o Hub.",
+  'atu.verificando': "Procurando atualização…",
+  'atu.sem_novidade': "Você está na versão mais recente (verificado em {quando}).",
+  'atu.baixando': "Baixando a versão {v}… {p}%",
+  'atu.pronta': "Versão {v} baixada: reinicie para instalar.",
+  'atu.erro': "Não deu para verificar agora: {erro}",
+  'atu.verificar': "Verificar agora",
+  'atu.instalar': "Reiniciar e atualizar",
+  'atu.dica': "O Hub procura versões novas ao abrir e a cada 6 h, baixa sozinho e instala ao reiniciar (ou ao sair pela bandeja).",
+  'atu.botao': "Atualizar para {v}",
+  'atu.botao_dica': "Fecha o Hub, instala a versão nova e abre de novo",
   'editor.jogo_outro': "Outros (colar o link)",
   'editor.link_jogo': "Link do jogo",
   'editor.link_dica': "Jogo sem automação: o Hub abre o jogo nesta conta, mantém a sessão e farma Twitch/Kick. Módulos e login automático são só dos jogos sugeridos.",
@@ -204,6 +218,20 @@ const ptBR: Dic = {
 }
 
 const en: Dic = {
+  'atu.titulo': "Updates",
+  'atu.versao': "Installed version: {v}",
+  'atu.desligada': "Automatic updates only work in the installed app.",
+  'atu.parada': "The first check runs shortly after the Hub opens.",
+  'atu.verificando': "Checking for updates…",
+  'atu.sem_novidade': "You are on the latest version (checked {quando}).",
+  'atu.baixando': "Downloading version {v}… {p}%",
+  'atu.pronta': "Version {v} downloaded: restart to install.",
+  'atu.erro': "Could not check right now: {erro}",
+  'atu.verificar': "Check now",
+  'atu.instalar': "Restart and update",
+  'atu.dica': "The Hub checks for new versions on start and every 6 h, downloads on its own and installs on restart (or when quitting from the tray).",
+  'atu.botao': "Update to {v}",
+  'atu.botao_dica': "Closes the Hub, installs the new version and opens it again",
   'editor.jogo_outro': "Other (paste the link)",
   'editor.link_jogo': "Game link",
   'editor.link_dica': "Game without automation: the Hub opens it on this account, keeps the session and farms Twitch/Kick. Modules and auto login are only for the suggested games.",
