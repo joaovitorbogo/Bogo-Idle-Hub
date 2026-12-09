@@ -8,10 +8,12 @@
   import { JOGO_OUTRO } from '../../shared/jogo-link'
   import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, jogosNaOrdem, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
   import { CHAVE_AUTO_HUNT, mesclarAutoHunt, type AutoHuntCfg } from '../../shared/auto-hunt'
+  import { CHAVE_OP_AUTO, JOGO_ONEPIECE, type OpAutoCfg } from '../../shared/onepiece'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import StatusModulos from './StatusModulos.svelte'
   import AutoHunt from './AutoHunt.svelte'
+  import AutoOnePiece from './AutoOnePiece.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
   import Secao from './Secao.svelte'
   import CanaisConta from './CanaisConta.svelte'
@@ -158,6 +160,7 @@
       if (final.gameId === JOGO_POKEIDLE && ms !== intervaloLido) await gravarModulos(final.id, { intervalMs: ms })
       // Perfil novo: o Auto Hunt configurado no rascunho só vai para o storage agora, junto com o perfil.
       if (novo && final.gameId === JOGO_POKEIDLE && autoHuntPendente) await gravarModulos(final.id, { [CHAVE_AUTO_HUNT]: autoHuntPendente })
+      if (novo && final.gameId === JOGO_ONEPIECE && opPendente) await gravarModulos(final.id, { [CHAVE_OP_AUTO]: opPendente })
       salvo = true; onfechar()
     } catch (e) { erro = (e as Error).message }
   }
@@ -167,6 +170,9 @@
   }
   // Módulos PokeIdle: liga/desliga por conta (Profile.modulos) e o intervalo do auto capturar (storage dos módulos).
   const ehPokeIdle = $derived(rascunho.gameId === JOGO_POKEIDLE)
+  const ehOnePiece = $derived(rascunho.gameId === JOGO_ONEPIECE)
+  // Perfil novo do One Piece: a automação configurada no rascunho só vai para o storage ao salvar.
+  let opPendente: OpAutoCfg | null = null
   const flags = $derived(flagsEfetivas(rascunho.modulos))
   const extPokeIdle = $derived(temExtensaoPokeIdle(rascunho, $dados?.extensoes ?? []))
   const INTERVALO_PADRAO = 800
@@ -196,6 +202,10 @@
       const plano = planoReplicacao(d, origem, () => crypto.randomUUID())
       for (const c of plano.contas) await salvarConta(c)
       for (const p of plano.perfis) await salvarPerfil(p)
+      if (origem.gameId === JOGO_ONEPIECE && plano.perfisMesmoJogo.length) {
+        const r = await lerModulos(origem.id, [CHAVE_OP_AUTO])
+        if (r[CHAVE_OP_AUTO] !== undefined) for (const id of plano.perfisMesmoJogo) await gravarModulos(id, { [CHAVE_OP_AUTO]: r[CHAVE_OP_AUTO] })
+      }
       if (origem.gameId === JOGO_POKEIDLE && plano.perfisMesmoJogo.length) {
         const r = await lerModulos(origem.id, [CHAVE_AUTO_HUNT])
         const ms = Math.max(150, Number(intervalo) || INTERVALO_PADRAO)
@@ -311,6 +321,12 @@
       {:else}<span class="mudo">{$t('editor.sem_extensoes')}</span>{/each}
       {#if !novo && ($dados?.extensoes.length ?? 0) > 0}<span class="mudo">{$t('editor.ext_recarrega')}</span>{/if}
     </Secao>
+
+    {#if ehOnePiece}
+      <Secao titulo={$t('op.titulo')} chave="onepiece">
+        {#if existente}<AutoOnePiece perfilId={existente.id} />{:else}<AutoOnePiece perfilId={rascunho.id} onrascunho={(c) => { opPendente = c }} />{/if}
+      </Secao>
+    {/if}
 
     {#if ehPokeIdle}
       <Secao titulo={$t('modulos.titulo')} chave="modulos" resumo={resumoModulos}>

@@ -81,3 +81,49 @@ describe('ModulosHost.sincronizar', () => {
     expect(gvm.recarregar).toHaveBeenCalledWith(a.id)
   })
 })
+
+describe('ModulosHost: automação do One Piece Idle', () => {
+  let store: ProfileStore
+  let gvm: GvmFalso
+  let host: ModulosHost
+  let op: Profile
+  let poke: Profile
+  let modulos: StoreModulos
+
+  const carregar = (perfilId: string, url: string) => {
+    const e = { sender: gvm.views.get(perfilId)!.webContents, returnValue: undefined as unknown }
+    ipc.on.get(CANAL_MODULOS.scripts)!(e, url)
+    return e.returnValue as { scripts: { codigo: string; quando: string }[] } | null
+  }
+
+  beforeEach(() => {
+    ipc.on.clear(); ipc.handle.clear()
+    const dir = mkdtempSync(join(tmpdir(), 'mh-op-'))
+    store = new ProfileStore(join(dir, 'profiles.json')); store.carregar()
+    op = store.novoPerfil('oneidlepiece', 'OP'); poke = store.novoPerfil('pokeidle', 'P')
+    store.salvarPerfil(op); store.salvarPerfil(poke)
+    gvm = new GvmFalso()
+    gvm.views.set(op.id, { webContents: wcFalso() })
+    gvm.views.set(poke.id, { webContents: wcFalso() })
+    modulos = new StoreModulos(join(dir, 'modulos'))
+    host = new ModulosHost({ store, gvm: gvm as any, modulos, raiz: resolve('modulos/pokeidle-hub') })
+  })
+
+  it('conta do One Piece no site do jogo recebe o auto.js no document_start', () => {
+    const r = carregar(op.id, 'https://oneidlepiece.com/jogar')
+    expect(r?.scripts).toHaveLength(1)
+    expect(r!.scripts[0].quando).toBe('start')
+    expect(r!.scripts[0].codigo).toContain('__bogoOP')
+    expect(r!.scripts[0].codigo).toContain('bogo-modulos://onepiece/auto.js')
+  })
+  it('fora do site do jogo, ou conta de outro jogo no site do One Piece: nada', () => {
+    expect(carregar(op.id, 'https://accounts.google.com/')).toBeNull()
+    expect(carregar(poke.id, 'https://oneidlepiece.com/jogar')).toBeNull()
+  })
+  it('a página do One Piece usa o storage da própria conta (config ao vivo e estado publicado)', async () => {
+    carregar(op.id, 'https://oneidlepiece.com/jogar')
+    const e = { sender: gvm.views.get(op.id)!.webContents }
+    await ipc.handle.get(CANAL_MODULOS.storageSet)!(e, { hub_op_estado: { berries: 10 } })
+    expect(modulos.get(op.id, 'hub_op_estado')).toEqual({ hub_op_estado: { berries: 10 } })
+  })
+})

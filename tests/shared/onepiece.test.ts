@@ -1,0 +1,40 @@
+import { describe, it, expect } from 'vitest'
+import { estadoOpDe, lojaOpDe, normalizarOpAuto, URL_ONEPIECE } from '../../src/shared/onepiece'
+
+describe('normalizarOpAuto', () => {
+  it('sem nada: tudo desligado, base no menor nível, sem margem nem reserva', () => {
+    expect(normalizarOpAuto(undefined)).toEqual({ comprar: false, zarpar: false, economia: false, base: 'menor', margem: 0, reserva: 0, regras: {} })
+  })
+  it('valida booleanos, base, números inteiros >= 0 e alvo nunca menor que o mínimo', () => {
+    const c = normalizarOpAuto({ comprar: 1, zarpar: true, economia: 'sim', base: 'maior', margem: 2.6, reserva: -5,
+      regras: { Onigiri: { min: 20, alvo: 10 }, Carne: { min: '5', alvo: 50 }, lixo: 3 } })
+    expect(c).toEqual({ comprar: true, zarpar: true, economia: true, base: 'maior', margem: 3, reserva: 0,
+      regras: { Onigiri: { min: 20, alvo: 20 }, Carne: { min: 5, alvo: 50 } } })
+  })
+  it('margem fica entre -10 e 10 e base desconhecida volta para "menor"', () => {
+    expect(normalizarOpAuto({ margem: 99, base: 'x' })).toMatchObject({ margem: 10, base: 'menor' })
+    expect(normalizarOpAuto({ margem: -40 }).margem).toBe(-10)
+  })
+})
+
+describe('lojaOpDe e estadoOpDe (o que a página publica)', () => {
+  it('loja: só itens com nome, preço > 0 e grupo; ícone só se for texto curto', () => {
+    expect(lojaOpDe([{ nome: 'Onigiri', preco: 30, grupo: 'Comida', ic: '🍙' }, { nome: '', preco: 1, grupo: 'x' }, { nome: 'A', preco: 0, grupo: 'x' },
+      { nome: 'Frasco Real', preco: 750, grupo: 'Frascos', ic: 'x'.repeat(50) }, 'lixo'])).toEqual([
+      { nome: 'Onigiri', preco: 30, grupo: 'Comida', ic: '🍙' }, { nome: 'Frasco Real', preco: 750, grupo: 'Frascos' }])
+    expect(lojaOpDe(null)).toEqual([])
+  })
+  it('estado: números finitos, textos curtos; o resto cai fora', () => {
+    expect(estadoOpDe({ berries: 1200, nivel: 33, itens: { Onigiri: 40, Carne: -1, X: 'a' }, local: 'caca', ilha: 'Orange Town', sugerida: 'Syrup Village', msg: 'ok', em: 5, lixo: 1 }))
+      .toEqual({ berries: 1200, nivel: 33, itens: { Onigiri: 40 }, local: 'caca', ilha: 'Orange Town', sugerida: 'Syrup Village', msg: 'ok', em: 5 })
+    expect(estadoOpDe('x')).toEqual({ itens: {} })
+  })
+})
+
+describe('URL_ONEPIECE', () => {
+  it('só o site do jogo, em https', () => {
+    expect(URL_ONEPIECE.test('https://oneidlepiece.com/jogar')).toBe(true)
+    expect(URL_ONEPIECE.test('http://oneidlepiece.com/jogar')).toBe(false)
+    expect(URL_ONEPIECE.test('https://oneidlepiece.com.evil.io/')).toBe(false)
+  })
+})

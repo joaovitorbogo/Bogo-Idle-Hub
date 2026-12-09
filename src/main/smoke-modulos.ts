@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { WebContents } from 'electron'
 import type { Game, Profile } from '../shared/types'
 import { JOGO_POKEIDLE } from '../shared/modulos'
+import { CHAVE_OP_AUTO, CHAVE_OP_LOJA, JOGO_ONEPIECE } from '../shared/onepiece'
 import type { ProfileStore } from './store/profile-store'
 import type { GameViewManager } from './views/game-view-manager'
 import type { ModulosHost } from './modulos/modulos-host'
@@ -21,11 +22,25 @@ const PAGINA = '<!doctype html><html><head><meta charset="utf-8">' +
   `<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-bogo'">` +
   `<script nonce="bogo">${SONDA}</script><title>smoke-modulos</title></head><body><p>ok</p></body></html>`
 
-/** O jogo PokeIdle do catálogo passa a abrir a página local (só no userData temporário do smoke). */
+/**
+ * One Piece Idle: a sonda anota se o auto.js já trocou o WebSocket antes da página; o corpo imita a caçada
+ * (body.na-caca) com o botão do Modo Economia, que marca os cliques.
+ */
+const SONDA_OP = `window.__smoke = { op: typeof globalThis.__bogoOP, ws: WebSocket.name, estado: document.readyState };`
+const PAGINA_OP = '<!doctype html><html><head><meta charset="utf-8">' +
+  `<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-bogo'">` +
+  `<script nonce="bogo">${SONDA_OP}</script><title>smoke-onepiece</title></head><body class="na-caca">` +
+  '<button id="eco-ligar">eco</button><div id="modal" class="hidden"></div>' +
+  `<script nonce="bogo">window.__eco = 0; document.getElementById('eco-ligar').addEventListener('click', function () { window.__eco++; document.body.classList.add('modo-eco') })</script>` +
+  '</body></html>'
+
+/** Os jogos PokeIdle e One Piece do catálogo passam a abrir páginas locais (só no userData temporário do smoke). */
 export function prepararSmokeModulos(catalogo: Game[]): void {
-  const i = catalogo.findIndex((g) => g.id === JOGO_POKEIDLE)
-  if (i < 0) throw new Error('o jogo pokeidle não está no catálogo')
-  catalogo[i] = { ...catalogo[i], url: 'data:text/html;charset=utf-8,' + encodeURIComponent(PAGINA), heartbeat: undefined }
+  for (const [id, pagina] of [[JOGO_POKEIDLE, PAGINA], [JOGO_ONEPIECE, PAGINA_OP]] as const) {
+    const i = catalogo.findIndex((g) => g.id === id)
+    if (i < 0) throw new Error(`o jogo ${id} não está no catálogo`)
+    catalogo[i] = { ...catalogo[i], url: 'data:text/html;charset=utf-8,' + encodeURIComponent(pagina), heartbeat: undefined }
+  }
 }
 
 /** Página que imita o formulário de voto do idlehub.io (token já preenchido): o voto conclui sozinho. */
@@ -205,6 +220,22 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   if (a.voto.janelaAberta(perfil.id)) throw new Error('o voto reabriu antes de 1 h')
   if (a.voto.mostradas !== 0) throw new Error('a janela de voto apareceu no smoke')
 
+  // 6c. One Piece Idle: auto.js antes da página (WebSocket observado), loja publicada e config ao vivo
+  // (ligar o Modo Economia clica no botão do jogo durante a "caçada").
+  const op = a.store.novoPerfil(JOGO_ONEPIECE, 'Smoke One Piece')
+  a.store.salvarPerfil(op)
+  const vop = a.gvm.view(op.id)
+  if (!vop) throw new Error('a view do perfil One Piece não foi criada')
+  const wop = vop.webContents
+  await esperar(async () => !wop.isLoading() && (await js<string>(wop, 'document.readyState')) === 'complete', 15_000, () => 'a página do One Piece não carregou')
+  const sop = await js<Record<string, unknown>>(wop, 'window.__smoke')
+  if (sop?.op !== 'object' || sop.ws !== 'WsHub' || sop.estado !== 'loading') throw new Error(`auto.js do One Piece não rodou antes da página: ${JSON.stringify(sop)}`)
+  await esperar(() => Array.isArray(a.storeModulos.get(op.id, CHAVE_OP_LOJA)[CHAVE_OP_LOJA]), 10_000, () => 'o One Piece não publicou a loja')
+  if ((await js<number>(wop, 'window.__eco')) !== 0) throw new Error('o Modo Economia foi ligado com a automação desligada')
+  a.storeModulos.set(op.id, { [CHAVE_OP_AUTO]: { economia: true } })
+  await esperar(() => js<boolean>(wop, 'window.__eco === 1'), 10_000, () => 'ligar a economia ao vivo não clicou no Modo Economia do jogo')
+  a.store.removerPerfil(op.id)
+
   // 7. Remover o perfil: view fechada, storage apagado, PC liberado.
   a.store.removerPerfil(perfil.id)
   if (a.gvm.view(perfil.id)) throw new Error('a view do perfil removido continua aberta')
@@ -213,5 +244,5 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
 
   return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
     'Comparador PvE acima do Auto Hunt sem oscilar, com o poder do original e a lista da conta ordenada, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
-    'ao vivo ao desligar, powerSaveBlocker e limpeza'
+    'ao vivo ao desligar, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo), powerSaveBlocker e limpeza'
 }

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { ipcMain, powerSaveBlocker, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents, type WebContentsView } from 'electron'
 import { CANAL_MODULOS, type RespostaDaView, type RespostaScriptsModulos } from '../../shared/ipc'
 import { flagsDoPerfil, nenhumModulo, planoDeMudanca, type FlagsModulos } from '../../shared/modulos'
+import { JOGO_ONEPIECE, URL_ONEPIECE } from '../../shared/onepiece'
 import type { Profile } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
 import type { GameViewManager } from '../views/game-view-manager'
@@ -17,8 +18,9 @@ const NAO_IMPLEMENTADO = { ok: false, erro: 'não implementado' }
 /**
  * O que a página atual do perfil recebeu (para o CSS no dom-ready, a energia e decidir recarregar).
  * aceita = a URL é do jogo (https://pokeidle.io/*); fora dele a página nunca é recarregada por causa dos módulos.
+ * op = recebeu a automação do One Piece Idle (modulos/onepiece/auto.js), que lê a config ao vivo do storage.
  */
-interface Pagina { wc: WebContents; flags: FlagsModulos; css: string[]; aceita: boolean }
+interface Pagina { wc: WebContents; flags: FlagsModulos; css: string[]; aceita: boolean; op: boolean }
 type Acao = (perfilId: string, msg: Record<string, unknown>) => unknown
 
 export interface DepsModulos {
@@ -29,6 +31,10 @@ export interface DepsModulos {
   raiz: string
   /** Páginas que recebem os módulos (o smoke usa data:). */
   urlAceita?: (url: string) => boolean
+  /** Pasta da automação do One Piece Idle (padrão: modulos/onepiece, ao lado da raiz). */
+  raizOnePiece?: string
+  /** Páginas do One Piece que recebem a automação (o smoke usa data:). */
+  urlAceitaOnePiece?: (url: string) => boolean
 }
 
 /**
@@ -47,9 +53,13 @@ export class ModulosHost {
   private seq = 0
   private bloqueio: number | undefined
   private readonly urlAceita: (url: string) => boolean
+  private readonly urlAceitaOP: (url: string) => boolean
+  private readonly raizOP: string
 
   constructor(private readonly d: DepsModulos) {
     this.urlAceita = d.urlAceita ?? ((u) => URL_POKEIDLE.test(u))
+    this.urlAceitaOP = d.urlAceitaOnePiece ?? ((u) => URL_ONEPIECE.test(u))
+    this.raizOP = d.raizOnePiece ?? join(dirname(d.raiz), 'onepiece')
     for (const p of d.store.dados.perfis) this.antes.set(p.id, this.flags(p))
     // Ação da Task 21 (Cockpit): por ora responde que não está pronta. O voto (Task 22) se registra por registrarAcao.
     for (const a of ['OPEN_COCKPIT']) {
@@ -164,7 +174,7 @@ export class ModulosHost {
   private perfilDoRemetente(e: IpcMainEvent | IpcMainInvokeEvent): string {
     const daJanela = this.janelas.get(e.sender)
     if (daJanela) return daJanela
-    for (const [perfilId, p] of this.paginas) if (p.wc === e.sender && algumLigado(p.flags)) return perfilId
+    for (const [perfilId, p] of this.paginas) if (p.wc === e.sender && temModulos(p)) return perfilId
     throw new Error('Remetente sem módulos PokeIdle')
   }
 
@@ -173,12 +183,24 @@ export class ModulosHost {
     if (!perfil) return null
     // Página nova: os pedidos de enviarParaView da anterior não vão ser respondidos.
     this.liberarPendentes(wc)
+    if (perfil.gameId === JOGO_ONEPIECE) return this.scriptsOnePiece(perfil.id, wc, url)
     const aceita = this.urlAceita(url)
     const flags = aceita ? this.flags(perfil) : nenhumModulo()
     const scripts = scriptsDoPerfil(this.d.raiz, flags).map((s) => ({ codigo: this.ler(s.arquivo, true), quando: s.quando }))
-    this.paginas.set(perfil.id, { wc, flags, css: cssDoPerfil(this.d.raiz, flags), aceita })
+    this.paginas.set(perfil.id, { wc, flags, css: cssDoPerfil(this.d.raiz, flags), aceita, op: false })
     this.atualizarEnergia()
     return scripts.length > 0 ? { scripts } : null
+  }
+
+  /**
+   * One Piece Idle: um script só (auto.js), sempre injetado no site do jogo. Ele não faz nada enquanto a config da
+   * conta (hub_op_auto) estiver toda desligada e acompanha as mudanças sem recarregar a página.
+   */
+  private scriptsOnePiece(perfilId: string, wc: WebContents, url: string): RespostaScriptsModulos | null {
+    const op = this.urlAceitaOP(url)
+    this.paginas.set(perfilId, { wc, flags: nenhumModulo(), css: [], aceita: false, op })
+    this.atualizarEnergia()
+    return op ? { scripts: [{ codigo: this.ler(join(this.raizOP, 'auto.js'), true, this.raizOP, 'onepiece/'), quando: 'start' }] } : null
   }
 
   private inserirCss(perfilId: string, wc: WebContents): void {
@@ -201,11 +223,11 @@ export class ModulosHost {
   }
 
   /** Lido uma vez e guardado; os scripts ganham sourceURL (aparecem pelo nome no DevTools da conta). */
-  private ler(arquivo: string, script: boolean): string {
+  private ler(arquivo: string, script: boolean, raiz = this.d.raiz, prefixo = ''): string {
     let c = this.codigos.get(arquivo)
     if (c === undefined) {
       c = readFileSync(arquivo, 'utf8').replace(/^\uFEFF/, '')
-      if (script) c += `\n//# sourceURL=bogo-modulos://${relative(this.d.raiz, arquivo).replace(/\\/g, '/')}`
+      if (script) c += `\n//# sourceURL=bogo-modulos://${prefixo}${relative(raiz, arquivo).replace(/\\/g, '/')}`
       this.codigos.set(arquivo, c)
     }
     return c
@@ -213,7 +235,7 @@ export class ModulosHost {
 
   /** O background da extensão segurava o PC acordado com ≥ 1 aba do jogo; aqui, com ≥ 1 página PokeIdle com módulos. */
   private atualizarEnergia(): void {
-    const precisa = [...this.paginas.values()].some((p) => !p.wc.isDestroyed() && algumLigado(p.flags))
+    const precisa = [...this.paginas.values()].some((p) => !p.wc.isDestroyed() && temModulos(p))
     if (precisa && this.bloqueio === undefined) this.bloqueio = powerSaveBlocker.start('prevent-app-suspension')
     else if (!precisa && this.bloqueio !== undefined) {
       powerSaveBlocker.stop(this.bloqueio)
@@ -223,3 +245,5 @@ export class ModulosHost {
 }
 
 function algumLigado(f: FlagsModulos): boolean { return Object.values(f).some(Boolean) }
+/** A página recebeu algum script do Hub (módulos PokeIdle ou a automação do One Piece). */
+function temModulos(p: Pagina): boolean { return p.op || algumLigado(p.flags) }
