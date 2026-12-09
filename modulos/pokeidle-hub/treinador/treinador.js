@@ -659,11 +659,15 @@
   }
 
   /**
-   * Volta para a hunt guardada; confirmado com a conta fora do Centro (qualquer hunt). Só `noCentro === false` conta como
-   * fora: um estado sem o campo não encerra a ida (a conta poderia ficar no Centro sem aviso).
+   * A conta saiu do Centro? `noCentro: false`, ou o campo ausente com uma hunt no estado (o estado chega em delta e o
+   * jogo pode omitir o campo). Sem o campo e sem hunt, não dá para saber: a ida continua (a conta poderia estar no
+   * Centro sem aviso).
    */
+  const foraDoCentro = (e) => e.noCentro !== true && (e.noCentro === false || !!e.huntSlug)
+
+  /** Volta para a hunt guardada; confirmado com a conta fora do Centro (qualquer hunt). */
   function voltar(t) {
-    if (eu.noCentro === false) { fimViagem(t); publicar(ultimoPlano, '', 0); return }
+    if (foraDoCentro(eu)) { fimViagem(t); publicar(ultimoPlano, '', 0); return }
     const slug = viagem.huntSlug
     if (!slug) {
       fimViagem(t)
@@ -674,7 +678,7 @@
     const p = {
       chave: 'hunt:volta', xp: false,
       msg: { t: 'hunt.select', slug },
-      confere: (e) => e.noCentro === false,
+      confere: foraDoCentro,
       texto: 'de volta à hunt ' + slug
     }
     const f = falhas.get(p.chave)

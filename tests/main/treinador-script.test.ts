@@ -1134,6 +1134,15 @@ describe('treinador.js: correções da revisão final da rotação', () => {
     expect((r.storage.hub_treinador_viagem as any).viagem).toMatchObject({ fase: 'voltar' })
   })
 
+  it('volta com o estado sem o campo noCentro mas numa hunt: a ida termina sem hunt.select', async () => {
+    const eu = contaHunt({ huntSlug: 'rota-1' })
+    delete eu.noCentro
+    const viagem = { fase: 'voltar', huntSlug: 'rota-1', desde: 1, faseDesde: 1, nossa: true }
+    const r = await ligado(eu, { storage: { hub_treinador_viagem: { viagem, ultimaIdaEm: 0 } } })
+    expect(r.enviados).toEqual([])
+    expect((r.storage.hub_treinador_viagem as any).viagem).toBeNull()
+  })
+
   // D2. centro.ir aplicado depois de a ida ser abandonada.
   it('ida abandonada com o centro.ir já enviado: a conta aparece no Centro e o Hub a leva de volta para a hunt', async () => {
     const eu = contaHunt()
