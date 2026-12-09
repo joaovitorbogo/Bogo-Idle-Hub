@@ -99,7 +99,7 @@
     {#if estado && estado.postosTotal + estado.xpShareTotal + estado.equipeTotal === 0}
       <span class="mudo">{estado.proximo ? $t('treinador.parado', { texto: estado.proximo }) : $t('treinador.sem_vagas')}</span>
     {:else if estado}
-      {#if estado.postosTotal + estado.xpShareTotal > 0}
+      {#if cfg.postosXp && estado.postosTotal + estado.xpShareTotal > 0}
         <span class="sub">{$t('treinador.estado', { postos: estado.postos, postosTotal: estado.postosTotal, xp: estado.xpShare, xpTotal: estado.xpShareTotal, fila: estado.fila })}</span>
       {/if}
       {#if estado.equipeTotal > 0}

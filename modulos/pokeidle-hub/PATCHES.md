@@ -115,4 +115,6 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   (rotação da equipe, spec `docs/superpowers/specs/2026-12-09-treinador-rotacao-equipe-design.md`), troca também as últimas vagas da equipe
   (`team.move`): vai ao Centro (`centro.ir`), troca um membro por vez e volta para a mesma hunt (`hunt.select`, fora do
   limite por hora); a ida em andamento fica em `hub_treinador_viagem` para sobreviver a recarregar a página.
+  A trava de saída da hunt (`saidaLivre`, o campo pelos pacotes `campo.init`/`campo` e o `desvio` do relógio do
+  servidor) é copiada do `auto-capture/src/auto.js`, sem mudar o arquivo da extensão.
   Ao trazer uma versão nova da extensão, mantenha a pasta `treinador/` como está.

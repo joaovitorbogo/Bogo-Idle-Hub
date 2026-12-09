@@ -61,6 +61,12 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Rotação da equipe ao recarregar a conta no meio da ida (já no Centro): ela termina as trocas e volta para a hunt.
 - [ ] Rotação da equipe + Postos e Exp. Share: quem treina na equipe recebe o Exp. Share primeiro (depois de entrar na
   equipe) e ninguém das vagas de treino vai para um posto.
+- [ ] Rotação da equipe numa hunt ativa: anotar quanto tempo a ida ao Centro leva para sair depois que um membro chega
+  no nível alvo (deve sair entre ondas ou 3 s depois do último dano).
+- [ ] Rotação da equipe com a equipe incompleta (3 pokémons) e vagas de treino vazias: o próximo da fila entra na vaga
+  vazia.
+- [ ] Troca que o jogo recusa (ex.: pokémon anunciado no Mercado): um alerta só, a conta volta para a hunt e não fica
+  indo ao Centro a cada intervalo.
 
 ## One Piece Idle
 

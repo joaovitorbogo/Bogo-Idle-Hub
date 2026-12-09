@@ -103,8 +103,10 @@ para a hunt depois.
 
 **Passos** (um comando por vez, os freios de hoje: 3 s entre comandos, 60 por hora, confirmação no estado em até 15 s,
 recusa → espera 5 s, 10 s, 20 s… até 5 min):
-1. `ir`: só com `eu.centroLivreEm <= eu.servidorAgora` (sem os dois campos, manda e confere); `centro.ir`; confirma
-   `eu.noCentro`. Passa para `trocar`.
+1. `ir`: só com a saída da hunt livre, a mesma regra do Auto Hunt (`saidaLivre` do auto.js): campo sem selvagem vivo
+   (pacotes `campo`), `combateOndaSeq < ondaSeq` (entre ondas) ou o relógio do servidor (`servidorAgora` + o tempo local
+   desde então) passando de `centroLivreEm` + 500 ms, com um alarme para esse vencimento; sem `centroLivreEm`, manda e
+   confere. `centro.ir`; confirma `eu.noCentro`. Passa para `trocar`.
 2. `trocar`: para cada vaga de treino com troca, da última para a primeira: tira o ocupante (`team.move` com
    `slot: null`; confirma que ele saiu da vaga), depois põe o desejado (`team.move` com a vaga; confirma `pk.slot`). O
    plano é refeito a cada estado; quando nenhuma vaga tem troca, passa para `voltar`.
@@ -117,6 +119,7 @@ Enquanto há ida em andamento, os passos dos postos e do Exp. Share esperam.
 **A conta nunca fica presa no Centro:**
 - `trocar` com mais de 2 min (`desde`) ou um passo de troca recusado 3 vezes → desiste das trocas que faltam, passa
   para `voltar` e manda um alerta ("Treinador: não consegui trocar a equipe; voltando para a hunt").
+  O pokémon dessa troca fica 6 h fora da rotação (vaga congelada, ou deixa de ser candidato) e o alerta não se repete.
 - O `hunt.select` da volta **não conta** no limite por hora (só respeita os 3 s); recusado, repete com a espera
   crescente e manda um alerta uma vez ("Treinador: não consegui voltar para a hunt X; a conta está no Centro").
 - Página recarregada no meio: a ida lida do storage continua da fase gravada (no `ir`, se a conta já está no Centro,

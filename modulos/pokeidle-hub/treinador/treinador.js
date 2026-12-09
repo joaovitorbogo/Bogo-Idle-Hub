@@ -47,6 +47,12 @@
   const PRAZO_TROCAR_MS = 120000
   const PRAZO_IR_MS = 600000
   const MAX_FALHAS = 3
+  /** Margem sobre a trava de saída da hunt, contra atraso de rede (a mesma do Auto Hunt). */
+  const FOLGA_TRAVA_MS = 500
+  /** Pokémon de uma troca que o jogo recusou: fora da rotação por 6 h (senão a conta iria ao Centro a cada intervalo). */
+  const RECUSA_MS = 6 * 3600000
+  /** Ida abandonada com o `centro.ir` já enviado: se a conta aparecer no Centro neste prazo, o Hub a leva de volta. */
+  const ABANDONO_MS = 60000
   const agora = () => Date.now()
 
   // ---------- config ----------
@@ -144,29 +150,46 @@
     return ordenar(out, c, nota)
   }
 
-  /** As últimas N vagas da equipe (slot 5-N..4), com o ocupante; a de quem luta fica congelada. */
+  /** id do pokémon → até quando fica fora da rotação (o jogo recusou tirá-lo da vaga ou pô-lo nela). */
+  const recusados = new Map()
+  /** Está em `recusados` agora? Os vencidos saem do Map. */
+  function recusado(id, t) {
+    const ate = recusados.get(id)
+    if (ate == null) return false
+    if (t < ate) return true
+    recusados.delete(id)
+    return false
+  }
+
+  /**
+   * As últimas N vagas da equipe (slot 5-N..4), com o ocupante; ficam congeladas a de quem luta e a de quem o jogo não
+   * deixou tirar (`recusados`).
+   */
   function vagasEquipe(eu, c) {
     const ativoId = idDe(eu.activeId)
+    const t = agora()
     const out = []
     for (let slot = MAX_EQUIPE - c.equipeVagas; slot < MAX_EQUIPE; slot++) {
       const pk = (eu.pokemons || []).find((p) => p && p.slot != null && Number(p.slot) === slot)
       const atual = pk ? idDe(pk.id) : null
-      out.push({ slot, atual, congelada: atual != null && atual === ativoId })
+      out.push({ slot, atual, congelada: atual != null && (atual === ativoId || recusado(atual, t)) })
     }
     return out
   }
 
   /**
    * Quem pode ocupar uma vaga de treino: os da origem escolhida fora da equipe e os membros em treino (que contam pela
-   * origem para onde voltariam: travado = Coleção ★, senão Depot), menos o de batalha e os `excluir`, com shiny e nota.
+   * origem para onde voltariam: travado = Coleção ★, senão Depot), menos o de batalha, os `excluir` e os `recusados`,
+   * com shiny e nota.
    */
   function candidatosEquipe(eu, c, nota, emTreino, excluir) {
     const travados = travadosDe(eu)
     const ativoId = idDe(eu.activeId)
+    const t = agora()
     const out = []
     for (const pk of eu.pokemons || []) {
       const id = pk ? idDe(pk.id) : null
-      if (id == null || id === ativoId || excluir.has(id)) continue
+      if (id == null || id === ativoId || excluir.has(id) || recusado(id, t)) continue
       if (pk.slot != null && !emTreino.has(id)) continue
       const origem = travados.has(id) ? 'colecao' : 'depot'
       if (c.equipeOrigem !== 'ambos' && origem !== c.equipeOrigem) continue
@@ -400,6 +423,7 @@
           texto: nomeDe(eu, id) + ' saiu da equipe (' + destino + ')'
         }
       }
+      if (v.desejado == null) continue
       const id = v.desejado
       return {
         chave: 'equipe-por:' + v.slot + ':' + id, xp: false,
@@ -444,6 +468,56 @@
   let centroTratado = false
   /** O último plano (para publicar o estado durante a volta, que não refaz a fila). */
   let ultimoPlano = null
+  /** O `centro.ir` desta ida já foi enviado (para saber se uma ida abandonada ainda pode chegar ao Centro). */
+  let irEnviado = false
+  /** Ida nossa abandonada com o `centro.ir` enviado: { huntSlug, ate }. */
+  let abandono = null
+
+  // A trava de saída da hunt e o campo: copiados do Auto Hunt (auto-capture/src/auto.js, código da extensão vendorizada).
+  // As travas vêm no relógio do servidor. Cada estado que chega com um `servidorAgora` novo acerta a diferença para o
+  // relógio daqui.
+  let desvio = 0
+  let ultimoServidorAgora = null
+  const agoraServidor = () => agora() + desvio
+  /** Alarme para quando a trava de 3 s vence (nessa hora não chega estado nenhum). */
+  let alarmeArmado = false
+  // O campo da hunt: quais selvagens estão vivos, pelos pacotes `campo.init` e `campo` (as chaves curtas são as do jogo,
+  // como em geo.js: `s` slot, `x` morto, `fora` slots que saíram). `viuSelvagem`: só depois de ver selvagem nesta hunt o
+  // campo vazio quer dizer "entre ondas"; no Modo Economia do jogo o servidor não manda selvagem nenhum, e o campo vazio
+  // não diz nada.
+  const vivos = new Map() // slot → vivo?
+  let viuSelvagem = false
+  const naoSelvagem = (m) => m.bn || m.ti !== undefined || m.cura || m.tm || m.depot || m.tr
+  function aplicarCampo(m) {
+    for (const x of (m && m.mobs) || []) {
+      if (naoSelvagem(x)) continue
+      viuSelvagem = true
+      if (x.x) vivos.set(x.s, false)
+      else if (x.x === false || !vivos.has(x.s)) vivos.set(x.s, true)
+    }
+    for (const slot of (m && m.fora) || []) vivos.delete(slot)
+  }
+  const campoSemVivo = () => viuSelvagem && ![...vivos.values()].some(Boolean)
+  /**
+   * A saída da hunt está liberada agora? A mesma regra do jogo (`huntSaidaLivreAgora` no cliente dele, `saidaLivre` no
+   * auto.js): livre na hora entre ondas (nenhum selvagem vivo) e logo depois do respawn, antes do primeiro golpe da onda
+   * nova; fora disso, só 3 s depois do último dano trocado. Sem `centroLivreEm` no estado, é livre (manda e confere).
+   */
+  function saidaLivre() {
+    if (campoSemVivo()) return true
+    if ((Number(eu.combateOndaSeq) || 0) < (Number(eu.ondaSeq) || 0)) return true
+    return agoraServidor() >= (Number(eu.centroLivreEm) || 0) + FOLGA_TRAVA_MS
+  }
+  /** Ninguém avisa quando os 3 s vencem: faltando menos de 10 s, um alarme roda o ciclo nessa hora. */
+  function armarAlarmeTrava() {
+    const falta = (Number(eu.centroLivreEm) || 0) + FOLGA_TRAVA_MS - agoraServidor()
+    if (falta <= 0 || falta >= 10000 || alarmeArmado) return
+    alarmeArmado = true
+    setTimeout(() => {
+      alarmeArmado = false
+      try { ciclo() } catch (e) { console.warn('[Bogo-Idle-Hub] Treinador:', e) }
+    }, falta + 50)
+  }
 
   function gravarViagem() {
     try { chrome.storage.local.set({ [CHAVE_VIAGEM]: { viagem, ultimaIdaEm } }) } catch { /* storage indisponível */ }
@@ -458,6 +532,7 @@
   }
   function iniciarViagem(t, fase, huntSlug, nossa) {
     viagem = { fase, huntSlug, desde: t, faseDesde: t, nossa }
+    irEnviado = false
     gravarViagem()
   }
   function mudarFase(fase, t) {
@@ -466,12 +541,29 @@
   }
   function fimViagem(t) {
     if (viagem && !viagem.nossa) centroTratado = true
+    // Ida nossa encerrada antes de chegar ao Centro com o `centro.ir` já enviado: o servidor ainda pode aplicá-lo.
+    abandono = viagem && viagem.nossa && viagem.fase === 'ir' && irEnviado && viagem.huntSlug
+      ? { huntSlug: viagem.huntSlug, ate: t + ABANDONO_MS }
+      : null
+    irEnviado = false
     viagem = null
     ultimaIdaEm = t
     voltaAvisada = false
     // A próxima ida começa sem as esperas de falha desta.
     for (const k of [...falhas.keys()]) if (/^(equipe-|centro:|hunt:)/.test(k)) falhas.delete(k)
     gravarViagem()
+  }
+
+  /**
+   * O jogo não aceitou a troca deste passo da equipe: o pokémon fica fora da rotação por `RECUSA_MS` (ocupante = vaga
+   * congelada; candidato = deixa de ser candidato). Devolve true se ele já estava em `recusados` (o alerta não se repete).
+   */
+  function recusar(p, t) {
+    const id = p && p.msg ? idDe(p.msg.pokemonId) : null
+    if (id == null) return false
+    const ja = recusado(id, t)
+    recusados.set(id, t + RECUSA_MS)
+    return ja
   }
 
   function relatar(tipo, texto) {
@@ -566,9 +658,12 @@
     return { proximo: 'esperando o jogo confirmar', em: 0 }
   }
 
-  /** Volta para a hunt guardada; confirmado com a conta fora do Centro e numa hunt (qualquer uma). */
+  /**
+   * Volta para a hunt guardada; confirmado com a conta fora do Centro (qualquer hunt). Só `noCentro === false` conta como
+   * fora: um estado sem o campo não encerra a ida (a conta poderia ficar no Centro sem aviso).
+   */
   function voltar(t) {
-    if (!eu.noCentro) { fimViagem(t); publicar(ultimoPlano, '', 0); return }
+    if (eu.noCentro === false) { fimViagem(t); publicar(ultimoPlano, '', 0); return }
     const slug = viagem.huntSlug
     if (!slug) {
       fimViagem(t)
@@ -579,7 +674,7 @@
     const p = {
       chave: 'hunt:volta', xp: false,
       msg: { t: 'hunt.select', slug },
-      confere: (e) => !e.noCentro,
+      confere: (e) => e.noCentro === false,
       texto: 'de volta à hunt ' + slug
     }
     const f = falhas.get(p.chave)
@@ -604,8 +699,13 @@
       const trocasVencidas = viagem.fase === 'trocar' && t - viagem.faseDesde > PRAZO_TROCAR_MS
       const idaVencida = viagem.fase === 'ir' && !eu.noCentro && t - viagem.desde > PRAZO_IR_MS
       if (!desligada && !trocasVencidas && !idaVencida) return false
+      const pendEquipe = pendente && /^equipe-/.test(pendente.passo.chave) ? pendente.passo : null
       if (conferirPendente(t) === 'esperando') { publicar(ultimoPlano, 'esperando o jogo confirmar', 0); return true }
-      if (!desligada && trocasVencidas) relatar('alerta', viagem.nossa ? 'não consegui trocar a equipe; voltando para a hunt' : 'não consegui trocar a equipe')
+      if (!desligada && trocasVencidas) {
+        // O pokémon da troca que não andou (a pendente, ou a próxima do último plano) sai da rotação por 6 h.
+        const p = pendEquipe || (ultimoPlano ? passoEquipe(eu, ultimoPlano) : null)
+        if (!recusar(p, t)) relatar('alerta', viagem.nossa ? 'não consegui trocar a equipe; voltando para a hunt' : 'não consegui trocar a equipe')
+      }
       if (!desligada && idaVencida) relatar('alerta', 'a hunt não liberou a ida ao Centro em 10 min; a troca da equipe fica para a próxima')
       if (!(viagem.nossa && eu.noCentro)) { fimViagem(t); return false }
       mudarFase('voltar', t)
@@ -639,13 +739,15 @@
       if (!eu.noCentro) {
         // O jogador foi para outro lugar (Safari, casa, arena...): não tira ele de lá.
         if (!naHuntComum(eu)) { fimViagem(t); return false }
-        // A mesma trava do jogo para sair da hunt (3 s sem dano trocado); sem os campos, manda e confere.
-        if (Number(eu.centroLivreEm) > Number(eu.servidorAgora)) {
+        // A mesma trava do jogo para sair da hunt (entre ondas ou 3 s sem dano trocado); sem os campos, manda e confere.
+        if (!saidaLivre()) {
+          armarAlarmeTrava()
           publicar(plano, 'esperando a hunt liberar a saída para o Centro', 0)
           return true
         }
         const ir = { chave: 'centro:ir', xp: false, msg: { t: 'centro.ir' }, confere: (e) => !!e.noCentro, texto: 'no Centro Pokémon' }
         const r = enviarPasso(ir, t, false)
+        if (pendente && pendente.passo === ir) irEnviado = true
         publicar(plano, r.proximo, r.em)
         return true
       }
@@ -659,7 +761,8 @@
         publicar(plano, r.proximo, r.em)
         return true
       }
-      if (desistir) relatar('alerta', viagem.nossa ? 'não consegui trocar a equipe; voltando para a hunt' : 'não consegui trocar a equipe')
+      // Desistiu: o pokémon desse passo sai da rotação por 6 h; o alerta sai só na primeira vez.
+      if (desistir && !recusar(p, t)) relatar('alerta', viagem.nossa ? 'não consegui trocar a equipe; voltando para a hunt' : 'não consegui trocar a equipe')
       if (!viagem.nossa) { fimViagem(t); publicar(plano, '', 0); return true }
       mudarFase('voltar', t)
     }
@@ -708,14 +811,18 @@
       if (antes != null && antes < cfg.nivelAlvo && n >= cfg.nivelAlvo && naVaga.has(id)) relatar('info', nomeDe(conta, id) + ' chegou ao nível ' + n)
     }
   }
-  /** Alerta uma vez quando a fila esvazia (de alguém abaixo do alvo para ninguém). */
+  /**
+   * Alerta uma vez quando a fila esvazia (de alguém abaixo do alvo para ninguém), contando também quem treina nas vagas
+   * da equipe; as vagas de postos e Exp. Share só contam com essa opção ligada.
+   */
   let abaixoAntes = null
   function avisarFila(plano) {
-    const vagas = plano.postos.length + plano.xpShare.total
-    if (abaixoAntes > 0 && plano.abaixo === 0 && plano.candidatos > 0 && vagas > 0) {
+    const abaixo = plano.abaixo + plano.equipe.abaixo
+    const vagas = (cfg.postosXp ? plano.postos.length + plano.xpShare.total : 0) + plano.equipe.vagas.length
+    if (abaixoAntes > 0 && abaixo === 0 && plano.candidatos > 0 && vagas > 0) {
       relatar('alerta', 'todos os filtrados chegaram ao nível ' + cfg.nivelAlvo + '; as vagas ficam com o topo da ordem')
     }
-    abaixoAntes = plano.abaixo
+    abaixoAntes = abaixo
   }
 
   // Estado para o editor: só quando muda, no máximo a cada 5 s (a última mudança sai no fim da espera).
@@ -758,6 +865,12 @@
     if (!pronto || !eu) return
     ultimoCiclo = t
     if (!eu.noCentro) centroTratado = false
+    // O `centro.ir` de uma ida abandonada chegou atrasado: a conta apareceu no Centro e volta para a hunt guardada
+    // (mesmo com o módulo desligado).
+    if (abandono && !viagem) {
+      if (t >= abandono.ate) abandono = null
+      else if (eu.noCentro === true) { iniciarViagem(t, 'voltar', abandono.huntSlug, true); abandono = null }
+    }
     // A ida ao Centro vem antes de tudo: a volta para a hunt sai mesmo com o módulo desligado ou o estado duvidoso.
     if (viagem && vigiarViagem(t)) return
     if (!Array.isArray(eu.pokemons)) return
@@ -796,7 +909,26 @@
 
   PIH.on('estado', (e) => {
     eu = e
+    if (e && e.servidorAgora && e.servidorAgora !== ultimoServidorAgora) {
+      ultimoServidorAgora = e.servidorAgora
+      desvio = Number(e.servidorAgora) - agora()
+    }
     if (agora() - ultimoCiclo >= CICLO_MIN_MS) ciclo()
+  })
+  /** Os pacotes `campo` chegam várias vezes por segundo: é por eles que a ida pega a janela entre ondas. */
+  function aoCampo() {
+    if (!viagem || viagem.fase !== 'ir' || !eu || !saidaLivre()) return
+    if (agora() - ultimoCiclo >= CICLO_MIN_MS) ciclo()
+  }
+  PIH.on('campo.init', (m) => {
+    vivos.clear()
+    viuSelvagem = false
+    aplicarCampo(m)
+    aoCampo()
+  })
+  PIH.on('campo', (m) => {
+    aplicarCampo(m)
+    aoCampo()
   })
   function laco() {
     try { ciclo() } catch (e) { console.warn('[Bogo-Idle-Hub] Treinador:', e) }
@@ -831,7 +963,7 @@
       cfg: () => cfg,
       ativo: () => ativo,
       pronto: () => pronto,
-      usarNota, pendente: () => pendente, envios: () => envios.slice(), viagem: () => viagem,
+      usarNota, pendente: () => pendente, envios: () => envios.slice(), viagem: () => viagem, recusados: () => new Map(recusados),
       idDe, candidatos, vagasEquipe, candidatosEquipe, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, naHuntComum, passoEquipe, atualDoPosto, nomeDe,
     }
   }
