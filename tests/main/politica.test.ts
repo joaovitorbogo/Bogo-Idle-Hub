@@ -21,6 +21,9 @@ describe('politica', () => {
     const r = politica('grade', ['a', 'b', 'c'], { hoverId: 'c' })
     expect(r.map((v) => [v.perfilId, v.visivel, v.fps, v.mudo])).toEqual([['a', true, 5, true], ['b', true, 5, true], ['c', true, 30, false]])
   })
+  it('colunas segue a regra da grade (todas visíveis, a destacada com som)', () => {
+    expect(politica('colunas', ['a', 'b'], { hoverId: 'b' })).toEqual(politica('grade', ['a', 'b'], { hoverId: 'b' }))
+  })
   it('grade sem hoverId usa a primeira como hover', () => {
     const r = politica('grade', ['a', 'b'], {})
     expect(r.map((v) => [v.perfilId, v.fps, v.mudo])).toEqual([['a', 30, false], ['b', 5, true]])

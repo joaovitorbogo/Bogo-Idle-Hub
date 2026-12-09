@@ -17,6 +17,8 @@ export interface DepsVoto {
   /** Registra uma ação de chrome.runtime.sendMessage vinda da página do jogo (ModulosHost.registrarAcao). */
   registrarAcao: (action: string, fn: (perfilId: string, msg: Record<string, unknown>) => unknown) => void
   log: { registrar(e: Omit<EventoHub, 'ts'>): unknown }
+  /** O voto desta conta deu certo (marca o objetivo automático "Votar no idlehub.io"). */
+  votou?: (perfilId: string) => void
   /** Pasta modulos/pokeidle-hub. */
   raiz: string
   /** Arquivo do preload idlehub.cjs. */
@@ -176,7 +178,7 @@ export class ServicoVoto {
         const texto = String(m.texto ?? '').slice(0, TEXTO_MAX)
         const r = this.maquina.fim(perfilId, ok, texto)
         this.gravar(perfilId)
-        if (ok) this.d.log.registrar({ tipo: 'info', texto: 'Voto enviado no IdleHub', perfilId })
+        if (ok) { this.d.log.registrar({ tipo: 'info', texto: 'Voto enviado no IdleHub', perfilId }); this.d.votou?.(perfilId) }
         const j = this.janelas.get(perfilId)
         if (j) clearTimeout(j.timer) // o resultado chegou: o limite de 3 min não vale mais
         if (r.fechar) this.descartar(perfilId)

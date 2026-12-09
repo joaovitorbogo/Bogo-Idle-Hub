@@ -1,6 +1,7 @@
 import { FPS_PADRAO } from './fps'
 import type { ModuloPokeIdle } from './modulos'
 import { RELATORIO_PADRAO, type ConfigRelatorio } from './sessao-jogo'
+import type { ObjetivosJogo } from './objetivos'
 
 export type Plataforma = 'twitch' | 'kick'
 
@@ -95,7 +96,7 @@ export interface Recompensa {
 
 export interface CanalStatus { slug: string; aoVivo: boolean; assistindo: boolean; saldo?: number }
 
-export type ModoVisual = 'grade' | 'foco' | 'painel'
+export type ModoVisual = 'grade' | 'colunas' | 'foco' | 'painel'
 
 export interface RegrasNotificacao {
   windows: boolean
@@ -128,6 +129,8 @@ export interface Configuracoes {
   notificacoes: RegrasNotificacao
   /** O que o relatório mostra das estatísticas do jogo (ver shared/sessao-jogo.ts). */
   relatorio: ConfigRelatorio
+  /** Objetivos (diárias/semanais) por jogo; jogo sem entrada usa objetivosPadrao (shared/objetivos.ts). */
+  objetivos: Record<string, ObjetivosJogo>
 }
 
 export interface ExtensaoInfo { id: string; nome: string; versao: string; pasta: string }
@@ -163,6 +166,7 @@ export const CONFIG_PADRAO: Configuracoes = {
   recargaMinutos: 0,
   impedirRepouso: false,
   relatorio: RELATORIO_PADRAO,
+  objetivos: {},
   notificacoes: {
     windows: true,
     som: false,

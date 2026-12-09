@@ -18,6 +18,7 @@ import { Watchdog } from './watchdog/watchdog'
 import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
 import { EstatisticasJogo } from './estatisticas'
+import { marcarAuto, objetivosPadrao } from '../shared/objetivos'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
 import { PaginaTwitch } from './redeem/pagina-twitch'
@@ -237,7 +238,15 @@ function iniciar(): App {
   const voto = new ServicoVoto({ store, modulos: storeModulos, registrarAcao: (a, f) => modulos.registrarAcao(a, f), log,
     raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/idlehub.cjs'),
     suprimirJanelas: SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || DEMO || !!ARG_SCREENSHOT || BENCH,
-    urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined })
+    urlDe: SMOKE_MODULOS ? urlVotoSmoke : undefined,
+    // Voto deu certo: marca a tarefa automática "Votar no idlehub.io" nos objetivos do jogo da conta.
+    votou: (perfilId) => {
+      const gameId = store.dados.perfis.find((p) => p.id === perfilId)?.gameId
+      if (!gameId) return
+      const c = store.dados.config
+      const atual = c.objetivos?.[gameId] ?? objetivosPadrao(gameId)
+      store.salvarConfig({ ...c, objetivos: { ...c.objetivos, [gameId]: marcarAuto(atual, 'voto', Date.now()) } })
+    } })
   const watchdog = new Watchdog(gvm, store, log, vault, enviar)
   // Estatísticas da sessão de hunt (relatório): só as contas ligadas; o painel recebe no máximo a cada 2 s.
   let relogioDemo = 0
@@ -581,7 +590,7 @@ function semearDemo(store: ProfileStore, log: EventLog, catalogo: Game[]): void 
   store.salvarConta(conta)
   store.salvarPerfil({ ...a, twitchId: conta.id })
   store.salvarPerfil(b)
-  if (ARG_MODO === 'grade' || ARG_MODO === 'foco' || ARG_MODO === 'painel') {
+  if (ARG_MODO === 'grade' || ARG_MODO === 'colunas' || ARG_MODO === 'foco' || ARG_MODO === 'painel') {
     store.salvarConfig({ ...store.dados.config, modo: ARG_MODO, focoPerfilId: a.id })
   }
   log.registrar({ tipo: 'conectada', texto: 'Conectada', perfilId: a.id })
@@ -603,21 +612,36 @@ function capturarTela(a: App, arquivo: string): void {
     }, SCREENSHOT_ESPERA_MS)
     return
   }
+  // A captura de janela oculta às vezes falha (UnknownVizError) num quadro: tenta de novo até 4 vezes.
+  const capturar = (wc: Electron.WebContents, tentativa = 1): Promise<Electron.NativeImage> =>
+    wc.capturePage().catch((e: Error) => {
+      if (tentativa >= 4) throw e
+      return new Promise((ok) => setTimeout(ok, 1500)).then(() => capturar(wc, tentativa + 1))
+    })
   const salvar = () => setTimeout(() => {
-    a.painel.webContents.capturePage().then(async (img) => {
+    capturar(a.painel.webContents).then(async (img) => {
       writeFileSync(arquivo, img.toPNG())
       // O capturePage do painel não inclui as views nativas dos jogos: salva cada uma à parte, com os bounds.
       for (const id of a.gvm.ids()) {
         const v = a.gvm.view(id)
         if (!v || v.webContents.isDestroyed()) continue
         console.log(`VIEW ${id} bounds ${JSON.stringify(v.getBounds())} visivel ${a.janela.contentView.children.includes(v)}`)
-        const vi = await v.webContents.capturePage()
+        const vi = await capturar(v.webContents).catch(() => null)
+        if (!vi) continue
         writeFileSync(arquivo.replace(/\.png$/i, '') + `-view-${id.slice(0, 6)}.png`, vi.toPNG())
       }
       console.log(`SCREENSHOT OK (${arquivo})`)
       sairJa(0)
     }).catch((e: Error) => { console.error(`SCREENSHOT FALHOU: ${e.message}`); sairJa(1) })
   }, SCREENSHOT_ESPERA_MS)
+  // --tela=<página do painel> (inicio, jogo, atividade, extensoes, configuracoes): abre essa página antes da captura.
+  if (ARG_TELA && /^[a-z]+$/.test(ARG_TELA)) {
+    const wc = a.painel.webContents
+    const abrir = () => { void wc.executeJavaScript(`localStorage.setItem('hub.pagina', ${JSON.stringify(JSON.stringify(ARG_TELA))}); location.reload()`).catch(() => {}) }
+    if (wc.isLoading()) wc.once('did-finish-load', () => { abrir(); wc.once('did-finish-load', salvar) })
+    else { abrir(); wc.once('did-finish-load', salvar) }
+    return
+  }
   if (a.painel.webContents.isLoading()) a.painel.webContents.once('did-finish-load', salvar); else salvar()
 }
 

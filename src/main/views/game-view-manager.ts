@@ -6,7 +6,7 @@ import type { Game, Profile } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
 import type { EventLog } from '../store/event-log'
 import type { AlvoView } from '../perf/politica'
-import type { Ret } from './layout'
+import type { Ret } from '../../shared/layout'
 import { destinoDoPopup } from './popups'
 import { uaChrome } from '../ua'
 

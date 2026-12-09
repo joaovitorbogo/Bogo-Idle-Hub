@@ -3,7 +3,7 @@ import { app, type WebContents, type WebContentsView } from 'electron'
 import type { ModoVisual } from '../../shared/types'
 import type { AmostraPerf, Uso } from '../../shared/ipc'
 import { politica } from './politica'
-import { layoutGrade, type Ret } from '../views/layout'
+import { layoutColunas, layoutGrade, type Ret } from '../../shared/layout'
 import { RelogioOcultas } from './congelamento'
 import { partesDaMemoria } from './partes'
 import type { GameViewManager } from '../views/game-view-manager'
@@ -57,9 +57,10 @@ export class PerfGovernor extends EventEmitter {
     this.congeladasAtuais = [...congeladas].sort().join()
     const alvos = politica(modo, ids, { ...base, congeladas })
     const rets: Record<string, Ret> = {}
-    if (modo === 'grade') {
+    if (modo === 'grade' || modo === 'colunas') {
+      // O painel manda as células já sem a faixa do cabeçalho de cada conta; sem elas, o layout do modo.
       const naAba = opts.ids ? ids.filter((id) => opts.ids!.includes(id)) : ids
-      const grade = layoutGrade(area, naAba.length, GAP_GRADE)
+      const grade = (modo === 'grade' ? layoutGrade : layoutColunas)(area, naAba.length, GAP_GRADE)
       naAba.forEach((id, i) => { rets[id] = opts.celulas?.[id] ?? grade[i] })
     } else if (modo === 'foco') {
       for (const a of alvos) if (a.visivel) rets[a.perfilId] = area

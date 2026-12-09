@@ -10,7 +10,7 @@ import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import type { ExtensaoInfo, Profile } from '../../shared/types'
 import type { AcaoExtensao } from '../../shared/ipc'
 import type { ProfileStore } from '../store/profile-store'
-import type { Ret } from '../views/layout'
+import type { Ret } from '../../shared/layout'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
 /** O main é empacotado em out/main/index.js; o shim de chrome.power fica em out/preload/power-shim.cjs. */

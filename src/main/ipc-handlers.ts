@@ -14,6 +14,7 @@ import { exportar, importar } from './store/export'
 import type { AcaoAtualizacao, EstadoAtualizacao } from '../shared/atualizacao'
 import { jogoDeLink } from '../shared/jogo-link'
 import { configRelatorioValida } from '../shared/sessao-jogo'
+import { objetivosValidos } from '../shared/objetivos'
 import type { EstatisticasJogo } from './estatisticas'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
@@ -85,7 +86,7 @@ const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
 /** Canal da Twitch/Kick: letras, números, _ . - (vai para URLs). */
 const CANAL_OK = /^[A-Za-z0-9_.-]{1,40}$/
 
-const MODOS = new Set(['grade', 'foco', 'painel'])
+const MODOS = new Set(['grade', 'colunas', 'foco', 'painel'])
 
 function ehTexto(v: unknown): v is string { return typeof v === 'string' && v !== '' }
 
@@ -212,7 +213,7 @@ export function registrarHandlers(d: DepsHandlers): void {
     const atual = d.store.dados.config.notificacoes
     d.store.salvarConfig({ ...c, fpsMaximo: fpsMaximoValido(c.fpsMaximo), aceleracaoGpu: c.aceleracaoGpu === true,
       economiaMaxima: c.economiaMaxima !== false, recargaMinutos: recargaValida(c.recargaMinutos), impedirRepouso: c.impedirRepouso === true,
-      relatorio: configRelatorioValida(c.relatorio), notificacoes: {
+      relatorio: configRelatorioValida(c.relatorio), objetivos: objetivosValidos(c.objetivos), notificacoes: {
       ...c.notificacoes, discordConfigurado: atual.discordConfigurado, telegramConfigurado: atual.telegramConfigurado
     } })
   })
