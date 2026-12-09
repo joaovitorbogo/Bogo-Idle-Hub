@@ -65,17 +65,51 @@
           <option value="so">{$t('treinador.shiny_so')}</option>
           <option value="sem">{$t('treinador.shiny_sem')}</option>
         </select></label>
-      <label>{$t('treinador.local')}
-        <select value={cfg.local} onchange={(e) => salvar({ local: e.currentTarget.value as TreinadorCfg['local'] })}>
-          <option value="ambos">{$t('treinador.local_ambos')}</option>
-          <option value="equipe">{$t('treinador.local_equipe')}</option>
-          <option value="colecao">{$t('treinador.local_colecao')}</option>
-        </select></label>
     </div>
-    {#if estado && estado.postosTotal + estado.xpShareTotal === 0}
+
+    <label class="check"><input type="checkbox" checked={cfg.postosXp} onchange={(e) => salvar({ postosXp: e.currentTarget.checked })} /> {$t('treinador.postos_xp')}</label>
+    {#if cfg.postosXp}
+      <div class="linha bloco">
+        <label>{$t('treinador.local')}
+          <select value={cfg.local} onchange={(e) => salvar({ local: e.currentTarget.value as TreinadorCfg['local'] })}>
+            <option value="ambos">{$t('treinador.local_ambos')}</option>
+            <option value="equipe">{$t('treinador.local_equipe')}</option>
+            <option value="colecao">{$t('treinador.local_colecao')}</option>
+          </select></label>
+      </div>
+    {/if}
+
+    <label class="check"><input type="checkbox" checked={cfg.equipe} onchange={(e) => salvar({ equipe: e.currentTarget.checked })} /> {$t('treinador.equipe')}</label>
+    {#if cfg.equipe}
+      <span class="mudo bloco">{$t('treinador.equipe_dica')}</span>
+      <div class="linha bloco">
+        <label>{$t('treinador.equipe_vagas')}
+          <input type="number" min="1" max="4" step="1" value={cfg.equipeVagas} onchange={(e) => salvar({ equipeVagas: Number(e.currentTarget.value) })} /></label>
+        <label>{$t('treinador.equipe_origem')}
+          <select value={cfg.equipeOrigem} onchange={(e) => salvar({ equipeOrigem: e.currentTarget.value as TreinadorCfg['equipeOrigem'] })}>
+            <option value="ambos">{$t('treinador.origem_ambos')}</option>
+            <option value="depot">{$t('treinador.origem_depot')}</option>
+            <option value="colecao">{$t('treinador.origem_colecao')}</option>
+          </select></label>
+        <label>{$t('treinador.equipe_intervalo')}
+          <input type="number" min="5" max="240" step="1" value={cfg.equipeIntervaloMin} onchange={(e) => salvar({ equipeIntervaloMin: Number(e.currentTarget.value) })} /></label>
+      </div>
+    {/if}
+
+    {#if estado && estado.postosTotal + estado.xpShareTotal + estado.equipeTotal === 0}
       <span class="mudo">{estado.proximo ? $t('treinador.parado', { texto: estado.proximo }) : $t('treinador.sem_vagas')}</span>
     {:else if estado}
-      <span class="sub">{$t('treinador.estado', { postos: estado.postos, postosTotal: estado.postosTotal, xp: estado.xpShare, xpTotal: estado.xpShareTotal, fila: estado.fila })}</span>
+      {#if estado.postosTotal + estado.xpShareTotal > 0}
+        <span class="sub">{$t('treinador.estado', { postos: estado.postos, postosTotal: estado.postosTotal, xp: estado.xpShare, xpTotal: estado.xpShareTotal, fila: estado.fila })}</span>
+      {/if}
+      {#if estado.equipeTotal > 0}
+        <span class="sub">{$t('treinador.equipe_estado', { n: estado.equipe, total: estado.equipeTotal })}</span>
+        {#if estado.proximaIdaEm > 0}
+          <span class="mudo">{estado.proximaIdaEm > estado.em
+            ? $t('treinador.proxima_ida', { hora: hora(estado.proximaIdaEm) })
+            : $t('treinador.proxima_ida_ja')}</span>
+        {/if}
+      {/if}
       {#if estado.proximo}
         <span class="mudo">{estado.proximoEm > estado.em
           ? $t('treinador.proximo_em', { texto: estado.proximo, hora: hora(estado.proximoEm) })
@@ -97,4 +131,6 @@
   .linha input[type='number'] { width: 7em; }
   .sub { font-weight: 600; color: var(--texto); }
   .mudo { color: var(--texto2); font-size: 12px; }
+  .check { display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--texto); }
+  .bloco { margin-left: 22px; }
 </style>
