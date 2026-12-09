@@ -796,7 +796,7 @@ describe('treinador.js: ida ao Centro', () => {
     const eu = contaHunt({ centroLivreEm: 2_000_000_000, servidorAgora: 1 })
     const r = await ligado(eu)
     expect(r.enviados).toEqual([])
-    expect(r.storage.hub_treinador_estado.proximo).toBe('esperando a hunt liberar a saída para o Centro')
+    expect((r.storage.hub_treinador_estado as any).proximo).toBe('esperando a hunt liberar a saída para o Centro')
     r.relogio.t += 601_000
     r.tr.ciclo()
     expect(r.relatos).toContainEqual({ tipo: 'alerta', texto: 'Treinador: a hunt não liberou a ida ao Centro em 10 min; a troca da equipe fica para a próxima' })
@@ -893,5 +893,88 @@ describe('treinador.js: ida ao Centro', () => {
     expect(r.enviados).toEqual([{ t: 'centro.ir' }])
     passo(r, eu, noCentro)
     expect(r.enviados[1]).toEqual({ t: 'team.move', pokemonId: 4, slot: null })
+  })
+})
+
+describe('treinador.js: ida ao Centro, correções da revisão', () => {
+  async function ligado(eu: any, o: Opcoes & { cfg?: Pk } = {}) {
+    const r = carregar({ ...o, storage: { hub_treinador: CFG({ equipe: true, equipeVagas: 1, ...o.cfg }), hub_treinador_ativo: true, ...(o.storage ?? {}) } })
+    await tick()
+    r.enviados.length = 0
+    r.handlers.estado(eu)
+    return r
+  }
+  const contaHunt = (extra: Pk = {}): any => ({
+    ...conta({ activeId: 1, travados: [], pokemons: [pk(1, 300, { slot: 0 }), pk(4, 100, { slot: 4 }), pk(5, 5)] }),
+    huntSlug: 'rota-1', noCentro: false, ...extra
+  })
+  const passo = (r: any, eu: any, mudar?: (e: any) => void) => { if (mudar) mudar(eu); r.relogio.t += 3000; r.handlers.estado(eu) }
+  const noCentro = (e: any) => { e.noCentro = true; e.huntSlug = null }
+  const ALERTA_TROCA = { tipo: 'alerta', texto: 'Treinador: não consegui trocar a equipe; voltando para a hunt' }
+
+  it('chega ao Centro com o estado duvidoso: em 2 min volta para a hunt', async () => {
+    const eu = contaHunt()
+    const r = await ligado(eu)
+    passo(r, eu, (e) => { noCentro(e); e.pokemons[2].slot = 4 }) // dois pokémons na vaga 4
+    r.relogio.t += 121_000
+    r.tr.ciclo()
+    expect(r.relatos).toContainEqual(ALERTA_TROCA)
+    expect(r.enviados[r.enviados.length - 1]).toEqual({ t: 'hunt.select', slug: 'rota-1' })
+  })
+
+  it('chega ao Centro sem a casa no estado: em 2 min volta para a hunt', async () => {
+    const eu = contaHunt()
+    const r = await ligado(eu)
+    passo(r, eu, (e) => { noCentro(e); delete e.casa })
+    r.relogio.t += 121_000
+    r.tr.ciclo()
+    expect(r.enviados[r.enviados.length - 1]).toEqual({ t: 'hunt.select', slug: 'rota-1' })
+  })
+
+  it('Centro à mão com o jogo recusando tudo: no máximo 3 trocas e 1 alerta por visita', async () => {
+    const eu = contaHunt({ noCentro: true, huntSlug: null })
+    const r = await ligado(eu)
+    for (let i = 0; i < 225; i++) { r.relogio.t += 16_000; r.tr.ciclo() }
+    expect(r.enviados.filter((m: any) => m.t === 'team.move').length).toBeLessThanOrEqual(3)
+    expect(r.enviados.some((m: any) => m.t === 'hunt.select')).toBe(false)
+    expect(r.relatos.filter((x: any) => x.texto === 'Treinador: não consegui trocar a equipe')).toHaveLength(1)
+    expect(r.relatos).not.toContainEqual(ALERTA_TROCA)
+    const antes = r.enviados.length
+    passo(r, eu, (e) => { e.noCentro = false; e.huntSlug = 'rota-1' })
+    passo(r, eu, noCentro)
+    expect(r.enviados.length).toBeGreaterThan(antes)
+  })
+
+  it('a ida esperando a trava: o jogador entra no Safari e nenhum centro.ir sai', async () => {
+    const eu = contaHunt({ centroLivreEm: 2_000_000_000, servidorAgora: 1 })
+    const r = await ligado(eu)
+    expect((r.storage.hub_treinador_viagem as any).viagem.fase).toBe('ir')
+    eu.safari = { dentro: true }
+    eu.centroLivreEm = 0
+    r.relogio.t += 4000
+    r.tr.ciclo()
+    r.relogio.t += 4000
+    r.tr.ciclo()
+    expect(r.enviados).toEqual([])
+    expect((r.storage.hub_treinador_viagem as any).viagem).toBeNull()
+  })
+
+  it('volta com a conta já fora do Centro e fora de uma hunt: não manda hunt.select', async () => {
+    const eu = contaHunt({ huntSlug: null, safari: { dentro: true } })
+    const viagem = { fase: 'voltar', huntSlug: 'rota-1', desde: 1, faseDesde: 1, nossa: true }
+    const r = await ligado(eu, { storage: { hub_treinador_viagem: { viagem, ultimaIdaEm: 0 } } })
+    expect(r.enviados).toEqual([])
+    expect((r.storage.hub_treinador_viagem as any).viagem).toBeNull()
+  })
+
+  it('durante a ida e a volta, nenhum xpshare.escolher sai', async () => {
+    const eu: any = { ...conta({ activeId: 1, casas: [['rara', [null]]], travados: [7], pokemons: [
+      pk(1, 300, { slot: 0 }), pk(4, 100, { slot: 4 }), pk(5, 5), pk(7, 10)] }), huntSlug: 'rota-1', noCentro: false }
+    const r = await ligado(eu)
+    passo(r, eu, noCentro)
+    passo(r, eu, (e) => { e.pokemons[1].slot = null })
+    passo(r, eu, (e) => { e.pokemons[2].slot = 4 })
+    expect(r.enviados[r.enviados.length - 1]).toEqual({ t: 'hunt.select', slug: 'rota-1' })
+    expect(r.enviados.some((m: any) => m.t === 'xpshare.escolher')).toBe(false)
   })
 })

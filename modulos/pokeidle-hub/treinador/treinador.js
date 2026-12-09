@@ -1,8 +1,9 @@
 // Treinador de XP do PokeIdle — código do Hub (não vem da PokeIdle Hub v1.0.4; ver PATCHES.md, "Arquivos do Hub").
 // Usa os postos das casas e o item Exp. Share para subir os pokémons da conta até o nível alvo, na ordem escolhida no
 // Hub (`hub_treinador`, src/shared/treinador.ts). Sem ninguém dos filtrados abaixo do alvo, as vagas ficam com o topo
-// da ordem. Com a rotação da
-// equipe ligada, troca também as últimas vagas da equipe no Centro Pokémon e volta para a hunt (hub_treinador_viagem). Liga e desliga ao vivo por `hub_treinador_ativo`. Publica `hub_treinador_estado` para o editor.
+// da ordem. Com a rotação da equipe ligada, troca também as últimas vagas da equipe no Centro Pokémon e volta para a
+// hunt (`hub_treinador_viagem`). Liga e desliga ao vivo por `hub_treinador_ativo`. Publica `hub_treinador_estado`
+// para o editor.
 // Roda no mundo da página no document_start, depois do hook.js (estado da conta) e do game.js (catálogo de espécies).
 // Conta oculta não tem quadros: tudo por setTimeout e pelo `estado` do WebSocket.
 (function () {
@@ -439,6 +440,8 @@
   let viagem = null
   let ultimaIdaEm = 0
   let voltaAvisada = false
+  /** Uma tentativa de troca por visita ao Centro à mão: some quando a conta sai do Centro. */
+  let centroTratado = false
   /** O último plano (para publicar o estado durante a volta, que não refaz a fila). */
   let ultimoPlano = null
 
@@ -462,6 +465,7 @@
     gravarViagem()
   }
   function fimViagem(t) {
+    if (viagem && !viagem.nossa) centroTratado = true
     viagem = null
     ultimaIdaEm = t
     voltaAvisada = false
@@ -564,17 +568,18 @@
 
   /** Volta para a hunt guardada; confirmado com a conta fora do Centro e numa hunt (qualquer uma). */
   function voltar(t) {
-    if (!eu.noCentro && eu.huntSlug) { fimViagem(t); publicar(ultimoPlano, '', 0); return }
+    if (!eu.noCentro) { fimViagem(t); publicar(ultimoPlano, '', 0); return }
     const slug = viagem.huntSlug
     if (!slug) {
       fimViagem(t)
       relatar('alerta', 'não sei para qual hunt voltar; a conta ficou no Centro')
+      publicar(ultimoPlano, '', 0)
       return
     }
     const p = {
       chave: 'hunt:volta', xp: false,
       msg: { t: 'hunt.select', slug },
-      confere: (e) => !e.noCentro && !!e.huntSlug,
+      confere: (e) => !e.noCentro,
       texto: 'de volta à hunt ' + slug
     }
     const f = falhas.get(p.chave)
@@ -592,14 +597,16 @@
    * decide onde a conta está, então é esperado antes. Devolve true quando o ciclo acaba aqui.
    */
   function vigiarViagem(t) {
+    // Já no Centro: o prazo das trocas vale mesmo que o ciclo pare antes (estado duvidoso, sem casa, sem nota).
+    if (viagem.fase === 'ir' && eu.noCentro) mudarFase('trocar', t)
     if (viagem.fase !== 'voltar') {
       const desligada = !ativo || !cfg.equipe
       const trocasVencidas = viagem.fase === 'trocar' && t - viagem.faseDesde > PRAZO_TROCAR_MS
       const idaVencida = viagem.fase === 'ir' && !eu.noCentro && t - viagem.desde > PRAZO_IR_MS
       if (!desligada && !trocasVencidas && !idaVencida) return false
-      if (conferirPendente(t) === 'esperando') return true
-      if (!desligada && trocasVencidas) relatar('alerta', 'não consegui trocar a equipe; voltando para a hunt')
-      if (!desligada && idaVencida && !eu.noCentro) relatar('alerta', 'a hunt não liberou a ida ao Centro em 10 min; a troca da equipe fica para a próxima')
+      if (conferirPendente(t) === 'esperando') { publicar(ultimoPlano, 'esperando o jogo confirmar', 0); return true }
+      if (!desligada && trocasVencidas) relatar('alerta', viagem.nossa ? 'não consegui trocar a equipe; voltando para a hunt' : 'não consegui trocar a equipe')
+      if (!desligada && idaVencida) relatar('alerta', 'a hunt não liberou a ida ao Centro em 10 min; a troca da equipe fica para a próxima')
       if (!(viagem.nossa && eu.noCentro)) { fimViagem(t); return false }
       mudarFase('voltar', t)
     } else if (conferirPendente(t) === 'esperando') {
@@ -614,8 +621,12 @@
   function cicloViagem(t, plano) {
     if (!viagem) {
       if (!plano.equipe.trocas) return false
-      if (eu.noCentro) iniciarViagem(t, 'trocar', null, false)
-      else {
+      if (eu.noCentro) {
+        if (centroTratado) return false
+        envios = envios.filter((e) => t - e < 3600000)
+        if (envios.length + 2 * plano.equipe.trocas > MAX_POR_HORA) return false
+        iniciarViagem(t, 'trocar', null, false)
+      } else {
         if (t < ultimaIdaEm + cfg.equipeIntervaloMin * 60000) return false
         if (!naHuntComum(eu)) return false
         envios = envios.filter((e) => t - e < 3600000)
@@ -626,6 +637,8 @@
     }
     if (viagem.fase === 'ir') {
       if (!eu.noCentro) {
+        // O jogador foi para outro lugar (Safari, casa, arena...): não tira ele de lá.
+        if (!naHuntComum(eu)) { fimViagem(t); return false }
         // A mesma trava do jogo para sair da hunt (3 s sem dano trocado); sem os campos, manda e confere.
         if (Number(eu.centroLivreEm) > Number(eu.servidorAgora)) {
           publicar(plano, 'esperando a hunt liberar a saída para o Centro', 0)
@@ -646,7 +659,7 @@
         publicar(plano, r.proximo, r.em)
         return true
       }
-      if (desistir) relatar('alerta', 'não consegui trocar a equipe; voltando para a hunt')
+      if (desistir) relatar('alerta', viagem.nossa ? 'não consegui trocar a equipe; voltando para a hunt' : 'não consegui trocar a equipe')
       if (!viagem.nossa) { fimViagem(t); publicar(plano, '', 0); return true }
       mudarFase('voltar', t)
     }
@@ -742,10 +755,12 @@
 
   function ciclo() {
     const t = agora()
-    if (!pronto || !eu || !Array.isArray(eu.pokemons)) return
+    if (!pronto || !eu) return
     ultimoCiclo = t
+    if (!eu.noCentro) centroTratado = false
     // A ida ao Centro vem antes de tudo: a volta para a hunt sai mesmo com o módulo desligado ou o estado duvidoso.
     if (viagem && vigiarViagem(t)) return
+    if (!Array.isArray(eu.pokemons)) return
     if (!ativo || !eu.casa) return
     if (!especies) void carregarEspecies()
     if ((cfg.notaMin > 0 || cfg.ordem === 'nota') && !notaFn) {
