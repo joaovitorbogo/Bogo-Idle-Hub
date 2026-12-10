@@ -23,6 +23,16 @@ export function acaoDeNavegacao(
   return s.completa || s.noLogin ? 'jogo' : 'ignorar'
 }
 
+/** Quanto a página tem para sair sozinha do login antes do aviso "Login expirado". */
+export const ESPERA_LOGIN_MS = 30_000
+
+/** O que fazer quando a conta cai numa página de login depois de o jogo ter carregado. O aviso nunca sai na hora:
+ *  há sites que passam por uma rota "de login" a caminho do jogo (o One Piece vai de / para /entrar, onde o auto.js
+ *  clica em "continuar", e daí para /jogar); se a página sair do login nesse prazo, o aviso é cancelado. */
+export function planoDoLogin(p: { autoRelogin: boolean; temSeletores: boolean; temCredencial: boolean }): { preencher: boolean; avisarEmMs: number } {
+  return { preencher: p.autoRelogin && p.temSeletores && p.temCredencial, avisarEmMs: ESPERA_LOGIN_MS }
+}
+
 /** O tick (detecção de silêncio) só vale quando a view está fora da tela de login. */
 export function tickValido(url: string, base?: string): boolean {
   return !ehUrlDeLogin(url) && (!base || noDominio(url, base))

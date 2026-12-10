@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { acaoDeNavegacao, tickValido } from '../../src/main/watchdog/login'
+import { acaoDeNavegacao, planoDoLogin, tickValido } from '../../src/main/watchdog/login'
 
 const base = { jaCarregouJogo: false, noLogin: false, completa: true }
 
@@ -52,5 +52,21 @@ describe('login social fora do domínio do jogo não é sessão expirada', () =>
   it('tick: fora do domínio do jogo não conta (o login no provedor não é página travada)', () => {
     expect(tickValido('https://accounts.google.com/v3/signin/identifier', 'pokeidle.io')).toBe(false)
     expect(tickValido('https://pokeidle.io/app', 'pokeidle.io')).toBe(true)
+  })
+})
+
+describe('planoDoLogin (sessão parece ter expirado)', () => {
+  it('sem senha no cofre não avisa na hora: espera a página sair do login (ex.: /entrar do One Piece, que segue sozinho para /jogar)', () => {
+    expect(planoDoLogin({ autoRelogin: false, temSeletores: false, temCredencial: false })).toEqual({ preencher: false, avisarEmMs: 30_000 })
+  })
+  it('com auto-relogin, seletores e senha: preenche e só avisa se ainda estiver no login depois da espera', () => {
+    expect(planoDoLogin({ autoRelogin: true, temSeletores: true, temCredencial: true })).toEqual({ preencher: true, avisarEmMs: 30_000 })
+  })
+  it('falta qualquer peça do relogin: não preenche, mas também espera antes de avisar', () => {
+    for (const p of [
+      { autoRelogin: false, temSeletores: true, temCredencial: true },
+      { autoRelogin: true, temSeletores: false, temCredencial: true },
+      { autoRelogin: true, temSeletores: true, temCredencial: false }
+    ]) expect(planoDoLogin(p)).toEqual({ preencher: false, avisarEmMs: 30_000 })
   })
 })

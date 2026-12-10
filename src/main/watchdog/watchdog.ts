@@ -3,7 +3,7 @@ import type { EstadoConta, Game } from '../../shared/types'
 import { IPC } from '../../shared/ipc'
 import { type Relogio, relogioReal } from '../../shared/relogio'
 import { MaquinaWatchdog, type ResultadoWatchdog, type SinalWatchdog } from './maquina'
-import { ehUrlDeLogin, acaoDeNavegacao, tickValido } from './login'
+import { ehUrlDeLogin, acaoDeNavegacao, planoDoLogin, tickValido } from './login'
 import { WebRequestHub } from '../web-request-hub'
 import { mesmoDominio, hostBase, type GameViewManager } from '../views/game-view-manager'
 import type { ProfileStore } from '../store/profile-store'
@@ -11,7 +11,6 @@ import type { EventLog } from '../store/event-log'
 import type { Vault } from '../store/vault'
 
 const TICK_MS = 30_000
-const ESPERA_LOGIN_MS = 30_000
 /** Tempo para a página de login (muitas vezes SPA) desenhar o formulário antes de preencher. */
 const ATRASO_PREENCHER_MS = 2_000
 /** ERR_ABORTED: navegação substituída por outra (redirecionamento, clique); não é queda. */
@@ -191,29 +190,28 @@ export class Watchdog {
     m.timersLogin = []
   }
 
-  /** Sessão expirou: tenta relogar com o cofre (se o perfil permitir); senão, ou se em 30 s
-   *  ainda estiver no login, avisa login_expirado. */
+  /** Sessão expirou: tenta relogar com o cofre (se o perfil permitir); com ou sem relogin, só avisa
+   *  login_expirado se a página ainda estiver no login depois da espera (ver planoDoLogin). */
   private tratarLogin(m: Monitor): void {
     if (m.noLogin) return
     m.noLogin = true
     const perfil = this.store.dados.perfis.find((p) => p.id === m.perfilId)
     const cred = this.vault?.get<CredencialJogo>(`game:${m.perfilId}`)
     const seletores = m.game.login
-    if (!perfil?.autoRelogin || !seletores || !cred?.email || !cred?.senha) {
-      this.sinal(m, { tipo: 'login_expirado' })
-      return
+    const plano = planoDoLogin({ autoRelogin: !!perfil?.autoRelogin, temSeletores: !!seletores, temCredencial: !!(cred?.email && cred?.senha) })
+    if (plano.preencher && seletores && cred) {
+      this.log.registrar({ tipo: 'info', texto: 'Sessão expirou: tentando entrar de novo', perfilId: m.perfilId })
+      const base = hostBase(m.game.url)
+      m.timersLogin.push(setTimeout(() => {
+        // Nunca entrega a senha a uma página fora do domínio do jogo (ex.: login social de terceiros).
+        if (m.wc.isDestroyed() || !mesmoDominio(m.wc.getURL(), base)) return
+        m.wc.executeJavaScript(scriptPreencher(seletores, cred), true).catch(() => { /* página mudou no meio */ })
+      }, ATRASO_PREENCHER_MS))
     }
-    this.log.registrar({ tipo: 'info', texto: 'Sessão expirou: tentando entrar de novo', perfilId: m.perfilId })
-    const base = hostBase(m.game.url)
-    m.timersLogin.push(setTimeout(() => {
-      // Nunca entrega a senha a uma página fora do domínio do jogo (ex.: login social de terceiros).
-      if (m.wc.isDestroyed() || !mesmoDominio(m.wc.getURL(), base)) return
-      m.wc.executeJavaScript(scriptPreencher(seletores, cred), true).catch(() => { /* página mudou no meio */ })
-    }, ATRASO_PREENCHER_MS))
     m.timersLogin.push(setTimeout(() => {
       if (this.monitores.get(m.perfilId) !== m || m.wc.isDestroyed()) return
       if (ehUrlDeLogin(m.wc.getURL())) this.sinal(m, { tipo: 'login_expirado' })
-    }, ESPERA_LOGIN_MS))
+    }, plano.avisarEmMs))
   }
 }
 
