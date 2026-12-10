@@ -9,6 +9,7 @@
   import { listarRecompensas, salvarConta } from '../lib/api'
   import { t } from '../lib/i18n'
   import { CANAL_TODOS, porCustoCrescente } from '../../shared/recompensas'
+  import { JOGO_POKEIDLE } from '../../shared/modulos'
   import Secao from './Secao.svelte'
 
   let { contaId }: { contaId: string } = $props()
@@ -19,6 +20,12 @@
   const buffs = $derived(conta && buffsDaConta(($dados?.perfis ?? [])
     .filter((p) => p.ligado && (conta.plataforma === 'twitch' ? p.twitchId : p.kickId) === conta.id)
     .map((p) => $plataformas[p.id]).filter((x) => x !== undefined), conta.plataforma))
+  // Conta de stream usada por alguma conta do PokeIdle: mostra os atalhos de troca por tipo de buff.
+  const doPokeIdle = $derived(!!conta && ($dados?.perfis ?? []).some((p) => p.gameId === JOGO_POKEIDLE
+    && (conta.plataforma === 'twitch' ? p.twitchId : p.kickId) === conta.id))
+  /** Regra só por tipo: não tem recompensa escolhida, acha a do tipo em cada canal. */
+  const soTipo = (r: RegraTroca) => !r.rewardId && !!r.buff
+  const temSoTipo = (b: TipoBuff) => regras.some((r) => soTipo(r) && r.buff === b)
   let agora = $state(Date.now())
   const relogio = setInterval(() => { agora = Date.now() }, 30_000)
   onDestroy(() => clearInterval(relogio))
@@ -55,6 +62,17 @@
     return v.trim() === '' || !Number.isFinite(n) ? undefined : Math.max(0, n)
   }
 
+  /** Atalho "+ XP / Captura / Shiny": vale para todos os canais e mantém 2 h de buff (a pessoa ajusta). */
+  function adicionarPorBuff(buff: TipoBuff) {
+    void gravar((rs) => [...rs, { id: crypto.randomUUID(), canal: CANAL_TODOS, rewardId: '', rewardTitulo: $t('regras.auto_nome', { b: $t('buff.' + buff) }),
+      modo: 'sempre', ativa: true, buff, manterHoras: 2 }])
+  }
+  /** Mudou o tipo: a regra só por tipo troca de nome junto (o nome aparece na Atividade). */
+  function mudarBuff(r: RegraTroca, valor: string) {
+    const buff = (valor || undefined) as TipoBuff | undefined
+    void alterar(r.id, soTipo(r) && buff ? { buff, rewardTitulo: $t('regras.auto_nome', { b: $t('buff.' + buff) }) } : { buff })
+  }
+
   async function buscar() {
     const c = canal.trim().toLowerCase()
     if (!c) return
@@ -77,13 +95,21 @@
     <span class="mudo">{$t('regras.dica_curta')}</span>
     {#if !adicionando}<button type="button" onclick={() => { adicionando = true; canal = canal || conta?.canais[0]?.slug || '' }}>{$t('regras.adicionar')}</button>{/if}
   </div>
+  {#if doPokeIdle}
+    <div class="atalhos" title={$t('regras.por_buff_dica')}>
+      <span class="mudo">{$t('regras.por_buff')}</span>
+      {#each TIPOS_BUFF as b (b)}
+        <button type="button" disabled={temSoTipo(b)} onclick={() => adicionarPorBuff(b)}>+ {$t('buff.' + b)}</button>
+      {/each}
+    </div>
+  {/if}
 
   {#each regras as r (r.id)}
     <div class="regra" class:off={!r.ativa}>
       <div class="linha">
         <label class="check"><input type="checkbox" checked={r.ativa} onchange={(e) => alterar(r.id, { ativa: e.currentTarget.checked })} /> {$t('regras.ativa')}</label>
         <strong class="nome" title={r.rewardId}>{r.rewardTitulo}</strong>
-        <span class="mudo">{r.canal === CANAL_TODOS ? $t('regras.todos_canais') : r.canal}</span>
+        <span class="mudo">{r.canal === CANAL_TODOS ? $t('regras.todos_canais') : r.canal}{r.buff ? ` · ${$t(soTipo(r) ? 'regras.acha_tipo' : 'regras.so_tipo', { b: $t('buff.' + r.buff) })}` : ''}</span>
         <button type="button" class="x" onclick={() => remover(r.id)} title={$t('regras.remover')} aria-label={$t('regras.remover')}>×</button>
       </div>
       <div class="linha">
@@ -106,8 +132,8 @@
       </div>
       <div class="linha" title={$t('regras.buff_dica')}>
         <label>{$t('regras.buff')}
-          <select value={r.buff ?? ''} onchange={(e) => alterar(r.id, { buff: (e.currentTarget.value || undefined) as TipoBuff | undefined })}>
-            <option value="">{$t('regras.buff_nenhum')}</option>
+          <select value={r.buff ?? ''} onchange={(e) => mudarBuff(r, e.currentTarget.value)}>
+            {#if !soTipo(r)}<option value="">{$t('regras.buff_nenhum')}</option>{/if}
             {#each TIPOS_BUFF as b (b)}<option value={b}>{$t('buff.' + b)}</option>{/each}
           </select>
         </label>
@@ -160,6 +186,7 @@
 <style>
   .regras { display: flex; flex-direction: column; gap: 6px; }
   .topo { display: flex; justify-content: space-between; align-items: center; }
+  .atalhos { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .regra { border: 1px solid var(--borda); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
   .regra.off { opacity: 0.6; }
   .linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }

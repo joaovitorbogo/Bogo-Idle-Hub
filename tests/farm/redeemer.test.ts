@@ -238,6 +238,26 @@ describe('Redeemer — regra para todos os canais', () => {
     red.gatilho(); await r.avancar(60_000)
     expect(trocador.trocar).toHaveBeenCalledTimes(1) // a troca em "a" encheu o buff: "b" não troca
   })
+  it('regra só por tipo de buff: em cada canal troca a recompensa daquele tipo, até o mínimo pedido', async () => {
+    const r = new RelogioFalso(); const msgs: any[] = []
+    const saldos: Record<string, number> = { a: 5000, b: 5000 }
+    const R = (id: string, titulo: string, custo: number, extra = {}) => ({ id, titulo, custo, ativa: true, pausada: false, emEstoque: true, pedeTexto: false, ...extra })
+    const recs: Record<string, any[]> = {
+      // "a": o XP já foi trocado por mim nesta live (1 por usuário); "b": XP com outro nome, e um Shiny mais barato
+      a: [R('a-shiny', 'Shiny Boost', 100), R('a-xp', 'Boost de XP', 1000, { maxPorUsuarioPorStream: 1, resgatadasPorMimNoStream: 1 })],
+      b: [R('b-shiny', 'Shiny Boost', 100), R('b-xp', 'PokeIdle +XP', 1500)]
+    }
+    const trocador = { trocar: vi.fn(async (canal: string, rc: any) => { saldos[canal] -= rc.custo; return { ok: true } }) }
+    const lidoEm = r.agora()
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: (c) => saldos[c],
+      recompensas: (c) => recs[c] ?? [], atualizarRecompensas: async () => {}, podeTrocar: () => true, rnd: () => 0,
+      regras: () => [{ id: 'g', canal: '*', rewardId: '', rewardTitulo: 'XP · automático', modo: 'sempre', ativa: true, buff: 'xp', manterHoras: 10 }],
+      canais: () => ['a', 'b'], buffs: () => ({ fim: { xp: lidoEm + 8.5 * 3_600_000 }, minutos: 60, lidoEm }) })
+    red.gatilho(); await r.avancar(60_000)
+    // 8 h 30 → 10 h 30: 2 trocas de 1 h, só de XP, no canal onde ainda dá (b); nunca o Shiny mais barato.
+    expect(trocador.trocar.mock.calls.map((c) => `${c[0]}:${c[1].id}`)).toEqual(['b:b-xp', 'b:b-xp'])
+    expect(msgs.filter((m) => m.evento?.tipo === 'troca_pulada').map((m) => m.evento.texto)).toContain('XP · automático: limite por usuário atingido')
+  })
   it('regra desativada por falhas no meio da passada não segue para os próximos canais', async () => {
     const r = new RelogioFalso(); const msgs: any[] = []
     const trocador = { trocar: vi.fn(async (_canal: string) => ({ ok: false, erro: 'TRANSACTION_IN_PROGRESS', protocolo: false })) }

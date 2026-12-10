@@ -114,8 +114,8 @@ export function restanteMs(b: BuffsConta | undefined, tipo: TipoBuff, agora: num
 /** Sugere o buff pelo nome da recompensa no canal (o jogo não conhece os nomes; a pessoa pode trocar). */
 export function buffDoTitulo(titulo: string): TipoBuff | undefined {
   const t = titulo.toLowerCase()
-  if (/shiny/.test(t)) return 'shiny'
-  if (/captur/.test(t)) return 'captura'
+  if (/shiny|brilhante/.test(t)) return 'shiny'
+  if (/captur|catch/.test(t)) return 'captura'
   if (/\bx\s?p\b|\bexp\b|experi/.test(t)) return 'xp'
   return undefined
 }

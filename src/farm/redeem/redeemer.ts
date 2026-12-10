@@ -217,7 +217,7 @@ export class Redeemer {
   private async trocarEnquantoElegivel(regra: RegraTroca, canal: string): Promise<Motivo | undefined> {
     for (;;) {
       if (this.parado || this.bloqueado) return
-      const rec = casarRecompensa(this.d.recompensas(canal), regra)
+      const rec = casarRecompensa(this.d.recompensas(canal), regra, this.d.relogio.agora())
       const av = avaliar({
         regra, recompensa: rec, saldo: this.saldo(canal), trocasHoje: this.trocasHoje(regra.id),
         podeTrocar: this.d.podeTrocar(), agora: this.d.relogio.agora(), buffRestanteMs: this.buffRestante(regra),
