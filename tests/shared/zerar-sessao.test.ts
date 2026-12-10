@@ -11,7 +11,7 @@ function jogoFalso(o: { aberto?: boolean; bloqueado?: boolean; semCena?: boolean
   const painel = { classList: { contains: (c: string) => c === 'hidden' && !aberto } }
   const botao = { get disabled() { return !!o.bloqueado }, click: () => { cliques.push('reset') } }
   const cena = { click: () => { cliques.push('cena'); aberto = !aberto; if (aberto) montado = true } }
-  const eco = { click: () => { cliques.push('eco') } }
+  const eco = { get disabled() { return !!o.bloqueado }, click: () => { cliques.push('eco') } }
   const document = {
     querySelector: (s: string) =>
       s === SEL.abrir ? (o.semCena ? null : cena)
@@ -44,6 +44,11 @@ describe('scriptZerarSessao', () => {
     const j = jogoFalso({ semCena: true, eco: true })
     expect(await j.rodar()).toBe('ok')
     expect(j.cliques).toEqual(['eco'])
+  })
+  it('Modo Economia com o reset do placar bloqueado: espera, sem clicar', async () => {
+    const j = jogoFalso({ semCena: true, eco: true, bloqueado: true })
+    expect(await j.rodar()).toBe('espera')
+    expect(j.cliques).toEqual([])
   })
   it('jogo sem nada disso: sem_botao', async () => {
     expect(await jogoFalso({ semCena: true }).rodar()).toBe('sem_botao')

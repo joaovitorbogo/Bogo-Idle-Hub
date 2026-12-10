@@ -7,6 +7,7 @@
   import { dados } from '../lib/stores'
   import { apagarMolde, aprenderTroca, diagnosticar, infoMolde, listarRecompensas, ouvir } from '../lib/api'
   import { t } from '../lib/i18n'
+  import { CANAL_TODOS } from '../../shared/recompensas'
 
   const contas = $derived($dados?.contas ?? [])
   let contaId = $state('')
@@ -82,7 +83,7 @@
         <input list="diag-canais" bind:value={canal} maxlength="40" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void buscar() } }} />
       </label>
       <datalist id="diag-canais">
-        {#each [...new Set([...(conta?.canais.map((c) => c.slug) ?? []), ...(conta?.regras.map((r) => r.canal) ?? [])])] as s (s)}<option value={s}></option>{/each}
+        {#each [...new Set([...(conta?.canais.map((c) => c.slug) ?? []), ...(conta?.regras.map((r) => r.canal).filter((c) => c !== CANAL_TODOS) ?? [])])] as s (s)}<option value={s}></option>{/each}
       </datalist>
       <button disabled={buscando || !canal.trim()} onclick={buscar}>{buscando ? $t('regras.buscando') : $t('regras.buscar')}</button>
     </div>

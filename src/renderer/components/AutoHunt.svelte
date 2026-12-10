@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
-  import { CHAVE_AUTO_ESTOQUE, CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, estoqueDe, iconeSeguro, mesclarAutoHunt, normalizarAutoHunt, type AutoHuntCfg, type ItemLoja } from '../../shared/auto-hunt'
+  import { CHAVE_AUTO_ESTOQUE, CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, EVENTO_MIN_PADRAO, estoqueDe, iconeSeguro, mesclarAutoHunt, normalizarAutoHunt, type AutoHuntCfg, type ItemLoja } from '../../shared/auto-hunt'
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
   import { dados } from '../lib/stores'
@@ -72,7 +72,7 @@
       {#if cfg.inteligente}
         <div class="compras">
           <label class="reserva">{$t('auto.evento_a')}
-            <input type="number" min="1" max="1000" step="5" value={cfg.eventoMinPct} onchange={(e) => salvar({ eventoMinPct: Number(e.currentTarget.value) })} />
+            <input type="number" min="1" max="1000" step="5" value={cfg.eventoMinPct} onchange={(e) => salvar({ eventoMinPct: e.currentTarget.value.trim() === '' ? EVENTO_MIN_PADRAO : Number(e.currentTarget.value) })} />
             {$t('auto.evento_b')}</label>
           <label class="check" title={$t('auto.boost_dica')}><input type="checkbox" checked={cfg.autoBoostXp} onchange={(e) => salvar({ autoBoostXp: e.currentTarget.checked })} /> {$t('auto.boost')}</label>
           {#if cfg.autoBoostXp && !temRegraXp}<span class="mudo aviso">{$t('auto.boost_sem_regra')}</span>{/if}

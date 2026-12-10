@@ -1,6 +1,7 @@
 <script lang="ts">
   // Zerar a sessão de hunt: sem `perfilIds`, o "Zerar todas" (com confirmação na própria tela); com uma conta, o ↺
   // pequeno do cartão. O main clica no reset do próprio jogo (ver shared/zerar-sessao.ts).
+  import { onDestroy } from 'svelte'
   import { dados, jogos } from '../lib/stores'
   import { zerarSessao } from '../lib/api'
   import { t } from '../lib/i18n'
@@ -16,18 +17,22 @@
   let aviso = $state('')
   let limpar: ReturnType<typeof setTimeout> | undefined
 
+  onDestroy(() => clearTimeout(limpar))
+  function avisar(texto: string) {
+    aviso = texto
+    clearTimeout(limpar)
+    limpar = setTimeout(() => { aviso = '' }, 4000)
+  }
   function mostrar(r: Record<string, ResultadoZerar>) {
     const v = Object.values(r)
     const ok = v.filter((x) => x === 'ok').length
-    aviso = ok ? (umaConta ? $t('zerar.ok') : $t('zerar.ok_n', { n: ok }))
-      : v.includes('espera') ? $t('zerar.espera') : v.includes('sem_botao') ? $t('zerar.sem_botao') : $t('zerar.pulada')
-    clearTimeout(limpar)
-    limpar = setTimeout(() => { aviso = '' }, 4000)
+    avisar(ok ? (umaConta ? $t('zerar.ok') : $t('zerar.ok_n', { n: ok }))
+      : v.includes('espera') ? $t('zerar.espera') : v.includes('sem_botao') ? $t('zerar.sem_botao') : $t('zerar.pulada'))
   }
   async function zerar() {
     confirmando = false
     ocupado = true
-    try { mostrar(await zerarSessao(perfilIds)) } catch (e) { aviso = (e as Error).message } finally { ocupado = false }
+    try { mostrar(await zerarSessao(perfilIds)) } catch (e) { avisar((e as Error).message) } finally { ocupado = false }
   }
 </script>
 

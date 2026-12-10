@@ -16,6 +16,7 @@ export function scriptZerarSessao(s: SeletoresReset): string {
   if (!cena || !painel) {
     const eco = q(S.eco);
     if (!eco) return 'sem_botao';
+    if (eco.disabled) return 'espera';
     eco.click();
     return 'ok';
   }
