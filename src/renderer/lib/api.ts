@@ -7,6 +7,7 @@ import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, 
 import type { ResumoDia } from './tipos'
 import type { ResumoSessao } from '../../shared/sessao-jogo'
 import type { ResultadoZerar } from '../../shared/zerar-sessao'
+import { dadosParaIpc } from '../../shared/dados-ipc'
 
 export const hub = (): HubApi => window.hub
 
@@ -54,7 +55,8 @@ export const testarNotificacao = (): Promise<ResultadoTeste[]> => hub().invoke(I
 
 export const definirSegredoNotif = (canal: 'discord' | 'telegram', valor: string | null): Promise<void> => hub().invoke(IPC.notifSegredo, { canal, valor })
 export const lerModulos = (perfilId: string, chaves: null | string | string[] | Record<string, unknown>): Promise<Record<string, unknown>> => hub().invoke(IPC.modulosGet, { perfilId, chaves })
-export const gravarModulos = (perfilId: string, itens: Record<string, unknown>): Promise<void> => hub().invoke(IPC.modulosSet, { perfilId, itens })
+// Cópia simples: um `$state` (Proxy) passado direto não atravessa o IPC e a gravação falhava em silêncio.
+export const gravarModulos = (perfilId: string, itens: Record<string, unknown>): Promise<void> => hub().invoke(IPC.modulosSet, { perfilId, itens: dadosParaIpc(itens) })
 export const atualizacaoAcao = (acao: AcaoAtualizacao): Promise<EstadoAtualizacao> => hub().invoke(IPC.atualizacao, { acao })
 export const adicionarJogo = (url: string): Promise<Game> => hub().invoke(IPC.adicionarJogo, { url })
 export const idlehubLogado = (perfilId: string, site: SiteLogin = 'idlehub'): Promise<boolean> => hub().invoke(IPC.idlehubLogado, { perfilId, site })

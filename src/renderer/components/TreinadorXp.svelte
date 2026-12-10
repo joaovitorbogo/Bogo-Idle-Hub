@@ -29,10 +29,15 @@
   })
   onDestroy(parar)
 
-  /** Só o editor grava `hub_treinador` (a página só lê): grava a config inteira, normalizada. */
+  let erro = $state('')
+
+  /** Só o editor grava `hub_treinador` (a página só lê): grava a config inteira, normalizada.
+   *  Vai o snapshot: o `cfg` é um `$state` (Proxy) e não atravessa o IPC. */
   function salvar(campos: Partial<TreinadorCfg>) {
     cfg = normalizarTreinador({ ...cfg, ...campos })
-    void gravarModulos(perfilId, { [CHAVE_TREINADOR]: cfg })
+    const snap = $state.snapshot(cfg) as TreinadorCfg
+    erro = ''
+    gravarModulos(perfilId, { [CHAVE_TREINADOR]: snap }).catch((e: Error) => { erro = e.message })
   }
 
   const hora = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR')
@@ -42,6 +47,7 @@
 {#if pronto}
   <div class="treinador">
     <span class="mudo">{$t('treinador.dica')}</span>
+    {#if erro}<span class="erro">{$t('treinador.erro_salvar', { erro })}</span>{/if}
     <div class="linha">
       <label>{$t('treinador.nivel')}
         <input type="number" min="1" max={NIVEL_MAX_TREINADOR} step="1" value={cfg.nivelAlvo} onchange={(e) => salvar({ nivelAlvo: Number(e.currentTarget.value) })} /></label>
@@ -142,6 +148,7 @@
   .linha input[type='number'] { width: 7em; }
   .sub { font-weight: 600; color: var(--texto); }
   .mudo { color: var(--texto2); font-size: 12px; }
+  .erro { color: var(--erro, #e5534b); font-size: 12px; }
   .check { display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--texto); }
   .bloco { margin-left: 22px; }
 </style>
