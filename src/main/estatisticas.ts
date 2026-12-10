@@ -52,6 +52,15 @@ export class EstatisticasJogo extends EventEmitter {
 
   amostras(perfilId: string): readonly Amostra[] { return this.contas.get(perfilId)?.amostras ?? [] }
 
+  /** A sessão foi zerada pelo Hub: some do resumo até a próxima leitura, e os níveis contam de novo a partir dela. */
+  zerar(perfilId: string): void {
+    const c = this.contas.get(perfilId)
+    if (!c) return
+    c.amostras = []
+    c.nivelBase = c.nivel
+    this.emit('mudou')
+  }
+
   /** Buffs e parceiros (já saneados) que a view da conta leu do jogo. */
   registrarPlataformas(perfilId: string, dados: DadosPlataformas): void {
     this.plat.set(perfilId, dados)

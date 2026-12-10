@@ -11,6 +11,12 @@ function urlHttps(v: unknown): v is string {
   try { return new URL(v).protocol === 'https:' } catch { return false }
 }
 
+/** `sessao.reset`: abrir, painel e botao (texto), eco opcional (texto). */
+const resetValido = (v: unknown): boolean => {
+  const r = v as Record<string, unknown>
+  return !!v && typeof v === 'object' && ['abrir', 'painel', 'botao'].every((k) => textoNaoVazio(r[k])) && (r.eco === undefined || textoNaoVazio(r.eco))
+}
+
 function opcionaisValidos(b: Partial<Game>): string | null {
   const h = b.heartbeat as unknown
   if (h !== undefined) {
@@ -32,8 +38,9 @@ function opcionaisValidos(b: Partial<Game>): string | null {
     const o = s as Record<string, unknown>
     if (!s || typeof s !== 'object' || !textoNaoVazio(o.prefixo) || (o.prefixo as string).length > 64 ||
         (o.seletorNick !== undefined && !textoNaoVazio(o.seletorNick)) || (o.seletorNivel !== undefined && !textoNaoVazio(o.seletorNivel)) ||
-        (o.plataformas !== undefined && typeof o.plataformas !== 'boolean')) {
-      return '"sessao" precisa de prefixo (texto até 64) e, opcionais, seletorNick e seletorNivel (texto) e plataformas (true/false)'
+        (o.plataformas !== undefined && typeof o.plataformas !== 'boolean') ||
+        (o.reset !== undefined && !resetValido(o.reset))) {
+      return '"sessao" precisa de prefixo (texto até 64) e, opcionais, seletorNick e seletorNivel (texto), plataformas (true/false) e reset ({abrir, painel, botao, eco?})'
     }
   }
   return null

@@ -111,4 +111,21 @@ describe('EstatisticasJogo: nível da conta', () => {
     e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 3 * M, 1)], 'bogo', '—')
     expect(e.resumo().p1).toMatchObject({ nivel: 30, niveisSessao: 0 })
   })
+
+  it('zerar limpa as amostras e a base de níveis da conta', () => {
+    let agora = 0
+    const e = new EstatisticasJogo(() => agora)
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 60 * M, 1000)], 'Bogo', '10')
+    agora = M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 61 * M, 1100)], 'Bogo', '12')
+    expect(e.resumo().p1.niveisSessao).toBe(2)
+    const mudou = vi.fn(); e.on('mudou', mudou)
+    e.zerar('p1')
+    expect(e.resumo().p1).toBeUndefined()
+    expect(mudou).toHaveBeenCalledTimes(1)
+    agora = 2 * M
+    e.registrar('p1', 'sessao-hunt:', [entrada('bogo', 0.5 * M, 0)], 'Bogo', '12')
+    expect(e.resumo().p1.niveisSessao).toBe(0)
+    e.zerar('nenhum') // conta desconhecida: nada
+  })
 })

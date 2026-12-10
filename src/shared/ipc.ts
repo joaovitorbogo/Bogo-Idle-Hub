@@ -21,6 +21,7 @@ export const IPC = {
   relatorio: 'hub:relatorio',      // invoke PedidoRelatorio → { aberto, mini } (painel: alternar; relatório: focar/mini/fechar/estado)
   focar: 'hub:focar',              // evento → perfilId: o relatório pediu para mostrar esta conta no painel
   estatisticas: 'hub:estatisticas', // invoke → Record<perfilId, ResumoSessao>; main → painel/relatório: o mesmo, a cada mudança
+  zerarSessao: 'hub:zerarSessao',  // invoke { perfilIds?: string[] } → Record<perfilId, ResultadoZerar> (painel e relatório)
   plataformas: 'hub:plataformas', // invoke → Record<perfilId, DadosPlataformas>; main → painel/relatório: o mesmo, a cada mudança
   perf: 'hub:perf',                // evento → { total: {ramMB, cpu}, porPerfil: Record<perfilId,{ramMB,cpu}> }
   twitchLogin: 'hub:twitchLogin',  // invoke {contaId}: inicia o login por device code

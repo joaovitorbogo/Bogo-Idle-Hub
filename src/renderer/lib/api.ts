@@ -6,6 +6,7 @@ import type { AcaoAtualizacao, EstadoAtualizacao } from '../../shared/atualizaca
 import type { CanalStatus, Configuracoes, EstadoConta, EstadoStream, EventoHub, ExtensaoInfo, Game, HubData, Profile, Recompensa, StreamAccount } from '../../shared/types'
 import type { ResumoDia } from './tipos'
 import type { ResumoSessao } from '../../shared/sessao-jogo'
+import type { ResultadoZerar } from '../../shared/zerar-sessao'
 
 export const hub = (): HubApi => window.hub
 
@@ -24,6 +25,7 @@ export const acaoPerfil = (p: PedidoAcaoPerfil): Promise<void> => hub().invoke(I
 export const ultraPokeidle = (perfilId: string, arg: 'estado' | 'alternar'): Promise<EstadoUltra | null> =>
   hub().invoke(IPC.acaoPerfil, { perfilId, acao: 'ultra', arg })
 export const estatisticas = (): Promise<Record<string, ResumoSessao>> => hub().invoke(IPC.estatisticas)
+export const zerarSessao = (perfilIds?: string[]): Promise<Record<string, ResultadoZerar>> => hub().invoke(IPC.zerarSessao, { perfilIds })
 export const plataformas = (): Promise<Record<string, DadosPlataformas>> => hub().invoke(IPC.plataformas)
 export const recentes = (f?: FiltroRecentes): Promise<EventoHub[]> => hub().invoke(IPC.recentes, f)
 export const resumo = (): Promise<ResumoDia> => hub().invoke(IPC.resumo)

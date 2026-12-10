@@ -19,6 +19,7 @@ import { Watchdog } from './watchdog/watchdog'
 import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
 import { EstatisticasJogo } from './estatisticas'
+import { zerarSessoes } from './zerar-sessao'
 import { buffsDaConta } from '../shared/buffs'
 import { xpAtePorConta } from '../shared/evento-xp'
 import { autoDoVoto, marcarAuto, objetivosPadrao } from '../shared/objetivos'
@@ -492,6 +493,11 @@ function iniciar(): App {
       if (!painel.webContents.isDestroyed()) painel.webContents.send(IPC.relatorio, estado)
       return estado
     }, log, vault, catalogo, registrarJogo, gvm, governor, watchdog, estatisticas, estadosStream: () => estadosStream,
+    zerarSessao: (perfilIds) => zerarSessoes({
+      perfis: () => store.dados.perfis, catalogo, estados: () => watchdog.estados(),
+      executar: (id) => { const wc = gvm.view(id)?.webContents; return wc && !wc.isDestroyed() ? (s) => wc.executeJavaScript(s) : undefined },
+      zerarEstatisticas: (id) => estatisticas.zerar(id), registrar: (e) => log.registrar(e)
+    }, perfilIds),
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
     twitchLoginCancelar: (contaId) => { fecharAtivacao(contaId); farm.enviar({ t: 'twitch:login:cancelar', contaId }) },
     kickLogin: (contaId) => { kick.abrirLogin(contaId) },

@@ -19,6 +19,7 @@ import { configRelatorioValida } from '../shared/sessao-jogo'
 import { objetivosValidos } from '../shared/objetivos'
 import { sanearPlataformas } from '../shared/buffs'
 import type { EstatisticasJogo } from './estatisticas'
+import type { ResultadoZerar } from '../shared/zerar-sessao'
 import type { GameViewManager } from './views/game-view-manager'
 import type { PerfGovernor } from './perf/perf-governor'
 import type { Watchdog } from './watchdog/watchdog'
@@ -35,6 +36,7 @@ export interface DepsHandlers {
   watchdog: Watchdog
   /** Estatísticas da sessão de hunt das contas (relatório). */
   estatisticas?: EstatisticasJogo
+  zerarSessao?: (perfilIds?: string[]) => Promise<Record<string, ResultadoZerar>>
   /** Últimos estados de stream reportados pelo farm. */
   estadosStream?: () => Record<string, unknown>
   /** Login Twitch por device code (inicia/cancela no farm). */
@@ -83,7 +85,7 @@ export interface DepsHandlers {
 }
 
 /** O que o relatório flutuante pode chamar: só leitura, mais as ações dele. */
-const CANAIS_RELATORIO = new Set<string>([IPC.dados, IPC.jogos, IPC.estadosAtuais, IPC.estadosStreamAtuais, IPC.ligadoDesde, IPC.recentes, IPC.resumo, IPC.relatorio, IPC.estatisticas, IPC.plataformas])
+const CANAIS_RELATORIO = new Set<string>([IPC.dados, IPC.jogos, IPC.estadosAtuais, IPC.estadosStreamAtuais, IPC.ligadoDesde, IPC.recentes, IPC.resumo, IPC.relatorio, IPC.estatisticas, IPC.plataformas, IPC.zerarSessao])
 const ACOES_RELATORIO = new Set(['alternar', 'focar', 'mini', 'fechar', 'estado', 'config'])
 
 const TIPOS_REPORT = new Set(['info', 'conquista', 'alerta'])
@@ -345,6 +347,12 @@ export function registrarHandlers(d: DepsHandlers): void {
     d.estatisticas.registrar(alvo.perfilId, prefixo, entradas, nick, nivel)
   })
   handle(IPC.estatisticas, () => d.estatisticas?.resumo() ?? {})
+  handle(IPC.zerarSessao, (p: { perfilIds?: unknown } | undefined) => {
+    const ids = p?.perfilIds
+    if (ids !== undefined && (!Array.isArray(ids) || ids.length > 200 || !ids.every((x) => typeof x === 'string'))) throw new Error('Pedido inválido')
+    if (!d.zerarSessao) throw new Error('Zerar sessão indisponível')
+    return d.zerarSessao(ids as string[] | undefined)
+  })
 
   handle(IPC.cofreLogin, (p: PedidoCofreLogin) => {
     if (!p || !ehTexto(p.perfilId) || !d.store.dados.perfis.some((x) => x.id === p.perfilId)) throw new Error('Perfil não encontrado')

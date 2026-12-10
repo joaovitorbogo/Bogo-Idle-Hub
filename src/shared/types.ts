@@ -1,6 +1,7 @@
 import { FPS_PADRAO } from './fps'
 import type { ModuloPokeIdle } from './modulos'
 import { RELATORIO_PADRAO, type ConfigRelatorio } from './sessao-jogo'
+import type { SeletoresReset } from './zerar-sessao'
 import type { TipoBuff } from './buffs'
 import type { ObjetivosJogo } from './objetivos'
 
@@ -16,7 +17,7 @@ export interface Game {
   login?: { email: string; senha: string; botao: string } // seletores CSS
   /** Sessão de hunt que o jogo guarda no localStorage (estatísticas do relatório; ver shared/sessao-jogo.ts). */
   /** `seletorNivel`: elemento da página com o nível da conta (o Resumo mostra o nível e quantos subiram na sessão). */
-  sessao?: { prefixo: string; seletorNick?: string; seletorNivel?: string; plataformas?: boolean }
+  sessao?: { prefixo: string; seletorNick?: string; seletorNivel?: string; plataformas?: boolean; reset?: SeletoresReset }
 }
 
 export interface AbaExtra { titulo: string; url: string }
