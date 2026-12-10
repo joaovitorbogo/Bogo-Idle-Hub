@@ -75,19 +75,19 @@ describe('treinador.js: carga', () => {
   it('normaliza a config como o src/shared/treinador.ts', () => {
     const { interno } = carregar()
     const PADRAO = {
-      nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
+      nivelAlvo: 100, nivelAlvo2: 0, nivelAlvo3: 0, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
       postosXp: true, equipe: false, equipeVagas: 2, equipeOrigem: 'ambos', equipeIntervaloMin: 15
     }
     expect(interno.normalizar(undefined)).toEqual(PADRAO)
     expect(interno.normalizar({
-      nivelAlvo: 999, ordem: 'nota', direcao: 'desc', notaMin: 7.25, shiny: 'sem', local: 'equipe',
+      nivelAlvo: 9999, nivelAlvo2: 199.6, nivelAlvo3: 5000, ordem: 'nota', direcao: 'desc', notaMin: 7.25, shiny: 'sem', local: 'equipe',
       postosXp: false, equipe: true, equipeVagas: 9, equipeOrigem: 'depot', equipeIntervaloMin: 1
     })).toEqual({
-      nivelAlvo: 200, ordem: 'nota', direcao: 'desc', notaMin: 7.3, shiny: 'sem', local: 'equipe',
+      nivelAlvo: 1000, nivelAlvo2: 200, nivelAlvo3: 1000, ordem: 'nota', direcao: 'desc', notaMin: 7.3, shiny: 'sem', local: 'equipe',
       postosXp: false, equipe: true, equipeVagas: 4, equipeOrigem: 'depot', equipeIntervaloMin: 5
     })
     expect(interno.normalizar({
-      nivelAlvo: 0, ordem: 'x', notaMin: -1, shiny: 'x', local: 'depot',
+      nivelAlvo: 0, nivelAlvo2: -3, nivelAlvo3: 'x', ordem: 'x', notaMin: -1, shiny: 'x', local: 'depot',
       postosXp: 'nao', equipe: 'sim', equipeVagas: 0, equipeOrigem: 'equipe', equipeIntervaloMin: 'x'
     })).toEqual(PADRAO)
   })
@@ -119,7 +119,7 @@ function conta(o: { casas?: [string, (number | null)[]][]; pokemons: Pk[]; trava
   }
 }
 const CFG = (c: Pk = {}) => ({
-  nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
+  nivelAlvo: 100, nivelAlvo2: 0, nivelAlvo3: 0, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
   postosXp: true, equipe: false, equipeVagas: 2, equipeOrigem: 'ambos', equipeIntervaloMin: 15, ...c
 })
 const semNota = () => null
@@ -511,6 +511,70 @@ describe('treinador.js: passoEquipe e naHuntComum', () => {
   })
 })
 
+describe('treinador.js: metas de nível', () => {
+  const { interno } = carregar()
+  const METAS = { nivelAlvo: 100, nivelAlvo2: 200, nivelAlvo3: 500 }
+  const plano = (eu: unknown, c: Pk = {}) => interno.planejarMetas(eu, CFG({ ...METAS, ...c }), semNota)
+  const desejados = (pl: any) => pl.postos.map((p: Pk) => p.desejado)
+
+  it('metasDe: crescentes, sem as desligadas', () => {
+    expect(interno.metasDe(CFG(METAS))).toEqual([100, 200, 500])
+    expect(interno.metasDe(CFG({ nivelAlvo2: 50, nivelAlvo3: 300 }))).toEqual([100, 300])
+    expect(interno.metasDe(CFG())).toEqual([100])
+  })
+
+  it('alguém abaixo da meta 1: segue a meta 1 (quem passou de 100 não disputa com quem está abaixo)', () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 150), pk(2, 90), pk(3, 120)] })
+    const pl = plano(eu)
+    expect(pl.meta).toBe(100)
+    expect(desejados(pl)).toEqual([2])
+    expect(pl.abaixo).toBe(1)
+  })
+
+  it('todos na meta 1: passa para a meta 2', () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 150), pk(2, 100), pk(3, 120)] })
+    const pl = plano(eu)
+    expect(pl.meta).toBe(200)
+    expect(desejados(pl)).toEqual([2]) // ordem por nível asc: o mais baixo abaixo de 200
+    expect(pl.abaixo).toBe(3)
+  })
+
+  it('todos na meta 2: passa para a meta 3', () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 250), pk(2, 200), pk(3, 499)] })
+    expect(plano(eu).meta).toBe(500)
+  })
+
+  it('todos na última meta: fica nela e as vagas seguem o topo da ordem (fallback)', () => {
+    const eu = conta({ casas: [['rara', [2]], ['comum', [null]]], pokemons: [pk(1, 520), pk(2, 500), pk(3, 600)] })
+    const pl = plano(eu, { direcao: 'desc' })
+    expect(pl.meta).toBe(500)
+    expect(pl.abaixo).toBe(0)
+    expect(desejados(pl)).toEqual([2, 3])
+  })
+
+  it('captura nova abaixo da meta 1 faz voltar para a meta 1', () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 150), pk(2, 180), pk(9, 5)] })
+    const pl = plano(eu)
+    expect(pl.meta).toBe(100)
+    expect(desejados(pl)).toEqual([9])
+  })
+
+  it('a rotação da equipe também conta: só a equipe ligada, a meta segue quem pode entrar nas vagas de treino', () => {
+    const eu = conta({ pokemons: [pk(1, 100, { slot: 0 }), pk(2, 100, { slot: 1 }), pk(3, 100, { slot: 2 }), pk(4, 100, { slot: 3 }), pk(5, 100, { slot: 4 }), pk(6, 150)], activeId: 1 })
+    const pl = plano(eu, { postosXp: false, equipe: true, equipeVagas: 1 })
+    expect(pl.meta).toBe(200)
+    expect(pl.equipe.abaixo).toBe(1)
+  })
+
+  it('com postos e Exp. Share desligados, quem só serviria para um posto não segura a meta 1', () => {
+    // O 7 (nível 50) está na Coleção ★: candidato a posto, mas a rotação só puxa do Depot.
+    const time = [1, 2, 3, 4, 5].map((id, slot) => pk(id, 100, { slot }))
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [...time, pk(6, 150), pk(7, 50)], travados: [7], activeId: 1 })
+    expect(plano(eu, { postosXp: false, equipe: true, equipeVagas: 1, equipeOrigem: 'depot' }).meta).toBe(200)
+    expect(plano(eu, { postosXp: true, equipe: true, equipeVagas: 1, equipeOrigem: 'depot' }).meta).toBe(100)
+  })
+})
+
 describe('treinador.js: ciclo', () => {
   /** Pronto e ligado, com a conta dada já recebida pelo `estado`. */
   async function ligado(eu: any, o: Opcoes & { cfg?: Pk } = {}) {
@@ -616,6 +680,35 @@ describe('treinador.js: ciclo', () => {
     r.relogio.t += 1000
     r.handlers.estado(eu)
     expect(r.relatos).toContainEqual({ tipo: 'info', texto: 'Treinador: Pika chegou ao nível 100' })
+  })
+
+  it('metas: avisa quando todos chegam numa meta e a próxima começa; na última, o alerta de sempre', async () => {
+    const eu = conta({ casas: [['rara', [1]]], pokemons: [pk(1, 99, { apelido: 'Pika' })] })
+    const r = await ligado(eu, { cfg: { nivelAlvo2: 200, nivelAlvo3: 500 } })
+    ;(eu.pokemons[0] as Pk).level = 100
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    expect(r.relatos).toContainEqual({ tipo: 'info', texto: 'Treinador: Pika chegou ao nível 100' })
+    expect(r.relatos).toContainEqual({ tipo: 'info', texto: 'Treinador: todos os filtrados chegaram ao nível 100; agora a meta é o nível 200' })
+    ;(eu.pokemons[0] as Pk).level = 200
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    expect(r.relatos).toContainEqual({ tipo: 'info', texto: 'Treinador: todos os filtrados chegaram ao nível 200; agora a meta é o nível 500' })
+    ;(eu.pokemons[0] as Pk).level = 500
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    r.relogio.t += 1000
+    r.handlers.estado(eu)
+    expect(r.relatos.filter((x) => x.tipo === 'alerta')).toEqual([{ tipo: 'alerta', texto: 'Treinador: todos os filtrados chegaram ao nível 500; as vagas ficam com o topo da ordem' }])
+    expect(r.relatos.filter((x) => /chegou ao nível/.test(x.texto)).map((x) => x.texto)).toEqual([
+      'Treinador: Pika chegou ao nível 100', 'Treinador: Pika chegou ao nível 200', 'Treinador: Pika chegou ao nível 500'
+    ])
+  })
+
+  it('metas: o estado publicado traz a meta atual', async () => {
+    const eu = conta({ casas: [['rara', [null]]], pokemons: [pk(1, 120), pk(2, 150)] })
+    const r = await ligado(eu, { cfg: { nivelAlvo2: 200 } })
+    expect((r.storage.hub_treinador_estado as any).meta).toBe(200)
   })
 
   it('fila vazia: um alerta só, até a fila voltar a ter alguém', async () => {

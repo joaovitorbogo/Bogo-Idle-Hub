@@ -119,7 +119,7 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
 - `treinador/treinador.js` — o **Treinador de XP** (spec `docs/superpowers/specs/2026-12-09-treinador-xp-design.md`):
   com o módulo `treinador` ligado (`hub_treinador_ativo`), põe os pokémons nos postos das casas em uso
   (`xpshare.escolher`) e no Exp. Share (`xpshareheld.equipar`/`remover`) até o nível alvo, na ordem da config
-  `hub_treinador`; publica `hub_treinador_estado` para o editor do Hub. Lê a conta pelo `PIH.on('estado')` do hook.js,
+  `hub_treinador` (até 3 metas de nível: com todos os filtrados numa meta, a fila passa para a próxima); publica `hub_treinador_estado` para o editor do Hub. Lê a conta pelo `PIH.on('estado')` do hook.js,
   as espécies pelo `PIH.carregarJogo()` do game.js e a nota pelo `shared/nota-pokemon.mjs` do jogo (só quando a config
   usa a nota). Freios: 3 s entre comandos, 60 por hora, 61 s entre mexidas no Exp. Share. Com a opção `equipe` da config
   (rotação da equipe, spec `docs/superpowers/specs/2026-12-09-treinador-rotacao-equipe-design.md`), troca também as últimas vagas da equipe

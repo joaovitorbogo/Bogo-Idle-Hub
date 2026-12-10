@@ -12,8 +12,12 @@ export const ORDENS_TREINADOR: readonly OrdemTreinador[] = ['nivel', 'nota', 'qu
 export type OrigemEquipe = 'ambos' | 'depot' | 'colecao'
 
 export interface TreinadorCfg {
-  /** Nível até onde cada pokémon da fila sobe (1..200; o teto real do jogo vale). */
+  /** Meta 1: nível até onde cada pokémon da fila sobe (1..1000; o teto real do jogo vale). */
   nivelAlvo: number
+  /** Metas 2 e 3 (0 = desligada): quando todos os filtrados chegam numa meta, a fila passa a subir todos até a
+   *  próxima; depois da última, as vagas ficam com o topo da ordem. Meta que não sobe em relação à anterior é ignorada. */
+  nivelAlvo2: number
+  nivelAlvo3: number
   /** Critério da fila; empate pelo id do pokémon. `recentes` = id (ordem de captura). */
   ordem: OrdemTreinador
   direcao: 'asc' | 'desc'
@@ -34,9 +38,14 @@ export interface TreinadorCfg {
 }
 
 export const TREINADOR_PADRAO: TreinadorCfg = {
-  nivelAlvo: 100, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
+  nivelAlvo: 100, nivelAlvo2: 0, nivelAlvo3: 0, ordem: 'nivel', direcao: 'asc', notaMin: 0, shiny: 'todos', local: 'ambos',
   postosXp: true, equipe: false, equipeVagas: 2, equipeOrigem: 'ambos', equipeIntervaloMin: 15
 }
+
+/** Teto das metas de nível (o do jogo vale; acima dele ninguém chega). */
+export const NIVEL_MAX_TREINADOR = 1000
+/** Meta 2 ou 3: inteiro de 1 ao teto; o resto (0, negativa, inválida) = desligada. */
+const metaExtra = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(NIVEL_MAX_TREINADOR, n) : 0 }
 
 export function normalizarTreinador(v: unknown): TreinadorCfg {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
@@ -45,7 +54,9 @@ export function normalizarTreinador(v: unknown): TreinadorCfg {
   const vagas = Math.round(Number(o.equipeVagas))
   const intervalo = Math.round(Number(o.equipeIntervaloMin))
   return {
-    nivelAlvo: Number.isFinite(n) && n >= 1 ? Math.min(200, n) : TREINADOR_PADRAO.nivelAlvo,
+    nivelAlvo: Number.isFinite(n) && n >= 1 ? Math.min(NIVEL_MAX_TREINADOR, n) : TREINADOR_PADRAO.nivelAlvo,
+    nivelAlvo2: metaExtra(o.nivelAlvo2),
+    nivelAlvo3: metaExtra(o.nivelAlvo3),
     ordem: ORDENS_TREINADOR.includes(o.ordem as OrdemTreinador) ? (o.ordem as OrdemTreinador) : 'nivel',
     direcao: o.direcao === 'desc' ? 'desc' : 'asc',
     notaMin: Number.isFinite(nota) && nota > 0 ? Math.min(10, Math.round(nota * 10) / 10) : 0,
@@ -57,6 +68,13 @@ export function normalizarTreinador(v: unknown): TreinadorCfg {
     equipeOrigem: o.equipeOrigem === 'depot' || o.equipeOrigem === 'colecao' ? o.equipeOrigem : 'ambos',
     equipeIntervaloMin: Number.isFinite(intervalo) && intervalo > 0 ? Math.min(240, Math.max(5, intervalo)) : TREINADOR_PADRAO.equipeIntervaloMin
   }
+}
+
+/** As metas em uso, em ordem crescente: a 1 sempre; a 2 e a 3 só ligadas e acima da anterior (o treinador.js repete). */
+export function metasTreinador(c: Pick<TreinadorCfg, 'nivelAlvo' | 'nivelAlvo2' | 'nivelAlvo3'>): number[] {
+  const out = [c.nivelAlvo]
+  for (const m of [c.nivelAlvo2, c.nivelAlvo3]) if (m > out[out.length - 1]) out.push(m)
+  return out
 }
 
 export interface EstadoTreinador {
@@ -80,6 +98,8 @@ export interface EstadoTreinador {
   equipeTotal: number
   /** Quando a próxima ida ao Centro pode sair (0 = nenhuma prevista). */
   proximaIdaEm: number
+  /** A meta de nível em uso agora (0 = sem plano ainda). */
+  meta: number
 }
 
 const contagem = (v: unknown) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0 }
@@ -97,6 +117,7 @@ export function estadoTreinadorDe(v: unknown): EstadoTreinador | null {
     msg: texto(o.msg), proximo: texto(o.proximo),
     proximoEm: contagem(o.proximoEm),
     equipe: contagem(o.equipe), equipeTotal: contagem(o.equipeTotal),
-    proximaIdaEm: contagem(o.proximaIdaEm)
+    proximaIdaEm: contagem(o.proximaIdaEm),
+    meta: contagem(o.meta)
   }
 }

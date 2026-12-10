@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
-  import { CHAVE_TREINADOR, CHAVE_TREINADOR_ESTADO, ORDENS_TREINADOR, estadoTreinadorDe, normalizarTreinador, type EstadoTreinador, type TreinadorCfg } from '../../shared/treinador'
+  import { CHAVE_TREINADOR, CHAVE_TREINADOR_ESTADO, NIVEL_MAX_TREINADOR, ORDENS_TREINADOR, estadoTreinadorDe, metasTreinador, normalizarTreinador, type EstadoTreinador, type TreinadorCfg } from '../../shared/treinador'
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
 
@@ -36,6 +36,7 @@
   }
 
   const hora = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR')
+  const metas = $derived(metasTreinador(cfg))
 </script>
 
 {#if pronto}
@@ -43,7 +44,14 @@
     <span class="mudo">{$t('treinador.dica')}</span>
     <div class="linha">
       <label>{$t('treinador.nivel')}
-        <input type="number" min="1" max="200" step="1" value={cfg.nivelAlvo} onchange={(e) => salvar({ nivelAlvo: Number(e.currentTarget.value) })} /></label>
+        <input type="number" min="1" max={NIVEL_MAX_TREINADOR} step="1" value={cfg.nivelAlvo} onchange={(e) => salvar({ nivelAlvo: Number(e.currentTarget.value) })} /></label>
+      <label>{$t('treinador.nivel2')}
+        <input type="number" min="0" max={NIVEL_MAX_TREINADOR} step="1" value={cfg.nivelAlvo2} onchange={(e) => salvar({ nivelAlvo2: Number(e.currentTarget.value) })} /></label>
+      <label>{$t('treinador.nivel3')}
+        <input type="number" min="0" max={NIVEL_MAX_TREINADOR} step="1" value={cfg.nivelAlvo3} onchange={(e) => salvar({ nivelAlvo3: Number(e.currentTarget.value) })} /></label>
+    </div>
+    {#if metas.length > 1}<span class="mudo">{$t('treinador.metas_dica')}</span>{/if}
+    <div class="linha">
       <label>{$t('treinador.nota_min')}
         <input type="number" min="0" max="10" step="0.1" value={cfg.notaMin} onchange={(e) => salvar({ notaMin: Number(e.currentTarget.value) })} /></label>
     </div>
@@ -99,6 +107,9 @@
     {#if estado && estado.postosTotal + estado.xpShareTotal + estado.equipeTotal === 0}
       <span class="mudo">{estado.proximo ? $t('treinador.parado', { texto: estado.proximo }) : $t('treinador.sem_vagas')}</span>
     {:else if estado}
+      {#if metas.length > 1 && metas.includes(estado.meta)}
+        <span class="sub">{$t('treinador.meta_atual', { nivel: estado.meta, n: metas.indexOf(estado.meta) + 1, total: metas.length })}</span>
+      {/if}
       {#if cfg.postosXp && estado.postosTotal + estado.xpShareTotal > 0}
         <span class="sub">{$t('treinador.estado', { postos: estado.postos, postosTotal: estado.postosTotal, xp: estado.xpShare, xpTotal: estado.xpShareTotal, fila: estado.fila })}</span>
       {/if}

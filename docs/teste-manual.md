@@ -58,6 +58,12 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   alvo, ligar "Rotação da equipe" (1 vaga, origem Depot e Coleção ★). Quando ele chegar no nível alvo, o Histórico
   mostra "indo ao Centro para trocar a equipe", "… saiu da equipe (Depot)", "… entrou na equipe (vaga 5)" e "de volta à
   hunt …", e a conta volta para a mesma hunt. Quem luta não sai. Avisar se o jogo recusar a troca ou a volta.
+- [ ] Treinador de XP com metas (ex.: 100, 200 e 500): o editor mostra "Meta atual: nível 100 (1ª de 3)"; quando todos
+  os filtrados chegam a 100, o Histórico mostra "todos os filtrados chegaram ao nível 100; agora a meta é o nível 200" e
+  a fila passa a subir todos até 200; depois de 500, o alerta "todos os filtrados chegaram ao nível 500; as vagas ficam
+  com o topo da ordem". Capturar um pokémon de nível baixo faz a meta voltar para a 1ª.
+- [ ] Replicar para todas as outras contas (PokeIdle): a config do Treinador de XP (metas, ordem, filtros e a rotação da
+  equipe) aparece igual no editor das outras contas do mesmo jogo.
 - [ ] Rotação da equipe com o intervalo mínimo: a segunda troca só acontece depois do intervalo; o editor mostra
   "Próxima ida ao Centro às …".
 - [ ] Rotação da equipe ao recarregar a conta no meio da ida (já no Centro): ela termina as trocas e volta para a hunt.
@@ -83,7 +89,8 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Depois dessa falha, votar à mão na janela à vista: com o "Voto confirmado" do TopIdle a janela fecha sozinha.
 - [ ] Entrar ao recarregar (ligado por padrão): recarregar a conta One Piece; da página inicial ela clica em "Entrar"
   e, em "Você está conectado como…", em "Zarpar", e o jogo abre. Em "Entrar com outra conta" (sem vir da página
-  inicial) nada é clicado.
+  inicial) nada é clicado. Nenhum "Login expirado"/"precisa de atenção" aparece nesse caminho (o aviso só sai se a
+  conta ficar 30 s parada na tela de entrar).
 - [ ] Capturar as sombras: ligar, escolher o frasco e caçar; cada sombra recebe o frasco (o Histórico do jogo mostra
   "Selou …"/"escapou"), cromas primeiro; sem o frasco, o estado da conta avisa e nada é lançado.
 - [ ] Auto-zarpar com "Nível do pirata selecionado no jogo": trocar de pirata no jogo e ver a "ilha do nível" da conta

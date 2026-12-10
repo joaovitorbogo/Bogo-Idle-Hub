@@ -1,7 +1,7 @@
 // Treinador de XP do PokeIdle — código do Hub (não vem da PokeIdle Hub v1.0.4; ver PATCHES.md, "Arquivos do Hub").
 // Usa os postos das casas e o item Exp. Share para subir os pokémons da conta até o nível alvo, na ordem escolhida no
-// Hub (`hub_treinador`, src/shared/treinador.ts). Sem ninguém dos filtrados abaixo do alvo, as vagas ficam com o topo
-// da ordem. Com a rotação da equipe ligada, troca também as últimas vagas da equipe no Centro Pokémon e volta para a
+// Hub (`hub_treinador`, src/shared/treinador.ts). Até 3 metas de nível: quando todos os filtrados chegam numa, a fila
+// passa para a próxima; depois da última, as vagas ficam com o topo da ordem. Com a rotação da equipe ligada, troca também as últimas vagas da equipe no Centro Pokémon e volta para a
 // hunt (`hub_treinador_viagem`). Liga e desliga ao vivo por `hub_treinador_ativo`. Publica `hub_treinador_estado`
 // para o editor.
 // Roda no mundo da página no document_start, depois do hook.js (estado da conta) e do game.js (catálogo de espécies).
@@ -57,6 +57,9 @@
 
   // ---------- config ----------
 
+  /** Teto das metas (NIVEL_MAX_TREINADOR): o do jogo vale. */
+  const NIVEL_MAX = 1000
+  const metaExtra = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(NIVEL_MAX, n) : 0 }
   /** O mesmo que normalizarTreinador (src/shared/treinador.ts). */
   function normalizar(v) {
     const o = v && typeof v === 'object' ? v : {}
@@ -65,7 +68,9 @@
     const vagas = Math.round(Number(o.equipeVagas))
     const intervalo = Math.round(Number(o.equipeIntervaloMin))
     return {
-      nivelAlvo: Number.isFinite(n) && n >= 1 ? Math.min(200, n) : 100,
+      nivelAlvo: Number.isFinite(n) && n >= 1 ? Math.min(NIVEL_MAX, n) : 100,
+      nivelAlvo2: metaExtra(o.nivelAlvo2),
+      nivelAlvo3: metaExtra(o.nivelAlvo3),
       ordem: ORDENS.includes(o.ordem) ? o.ordem : 'nivel',
       direcao: o.direcao === 'desc' ? 'desc' : 'asc',
       notaMin: Number.isFinite(nota) && nota > 0 ? Math.min(10, Math.round(nota * 10) / 10) : 0,
@@ -317,6 +322,31 @@
       candidatos: cand.length,
       equipe: { vagas: eq.vagas, trocas: eq.trocas, abaixo: eq.abaixo }
     }
+  }
+
+  /** O mesmo que metasTreinador (src/shared/treinador.ts): a 1 sempre; a 2 e a 3 só ligadas e acima da anterior. */
+  function metasDe(c) {
+    const out = [c.nivelAlvo]
+    for (const m of [c.nivelAlvo2, c.nivelAlvo3]) if (m > out[out.length - 1]) out.push(m)
+    return out
+  }
+  /** Quantos ainda estão abaixo da meta nas opções ligadas (postos/Exp. Share e vagas de treino da equipe). */
+  const pendentes = (plano, c) => (c.postosXp ? plano.abaixo : 0) + (c.equipe ? plano.equipe.abaixo : 0)
+
+  /**
+   * O plano com as metas: a primeira meta com alguém abaixo dela nas opções ligadas; com todos na última, ela mesma
+   * (as vagas seguem o topo da ordem). Quem chega numa meta deixa de disputar com quem ainda está abaixo dela, e uma
+   * captura nova abaixo da meta 1 faz a fila voltar para a meta 1.
+   */
+  function planejarMetas(eu, c, nota) {
+    const metas = metasDe(c)
+    let plano = null
+    for (const meta of metas) {
+      plano = planejar(eu, { ...c, nivelAlvo: meta }, nota)
+      plano.meta = meta
+      if (pendentes(plano, c) > 0) break
+    }
+    return plano
   }
 
   // ---------- passos ----------
@@ -800,7 +830,7 @@
     return null
   }
 
-  /** Avisa no Histórico quem estava numa vaga e cruzou o nível alvo. */
+  /** Avisa no Histórico quem estava numa vaga e cruzou uma das metas. */
   const niveis = new Map()
   function avisarNiveis(conta, plano) {
     const naVaga = new Set([
@@ -812,21 +842,26 @@
       const n = nivelDe(pk)
       const antes = niveis.get(id)
       niveis.set(id, n)
-      if (antes != null && antes < cfg.nivelAlvo && n >= cfg.nivelAlvo && naVaga.has(id)) relatar('info', nomeDe(conta, id) + ' chegou ao nível ' + n)
+      if (antes != null && naVaga.has(id) && metasDe(cfg).some((m) => antes < m && n >= m)) relatar('info', nomeDe(conta, id) + ' chegou ao nível ' + n)
     }
   }
   /**
-   * Alerta uma vez quando a fila esvazia (de alguém abaixo do alvo para ninguém), contando também quem treina nas vagas
-   * da equipe; as vagas de postos e Exp. Share só contam com essa opção ligada.
+   * Avisa uma vez quando todos chegam numa meta e a próxima começa; na última, alerta uma vez quando a fila esvazia (de
+   * alguém abaixo para ninguém). Conta as opções ligadas: postos/Exp. Share e as vagas de treino da equipe.
    */
   let abaixoAntes = null
+  let metaAntes = null
   function avisarFila(plano) {
-    const abaixo = plano.abaixo + plano.equipe.abaixo
+    const abaixo = pendentes(plano, cfg)
     const vagas = (cfg.postosXp ? plano.postos.length + plano.xpShare.total : 0) + plano.equipe.vagas.length
-    if (abaixoAntes > 0 && abaixo === 0 && plano.candidatos > 0 && vagas > 0) {
-      relatar('alerta', 'todos os filtrados chegaram ao nível ' + cfg.nivelAlvo + '; as vagas ficam com o topo da ordem')
+    const subiu = metaAntes != null && plano.meta > metaAntes
+    if (vagas > 0 && subiu && abaixo > 0) {
+      relatar('info', 'todos os filtrados chegaram ao nível ' + metaAntes + '; agora a meta é o nível ' + plano.meta)
+    } else if (vagas > 0 && (abaixoAntes > 0 || subiu) && abaixo === 0 && plano.candidatos > 0) {
+      relatar('alerta', 'todos os filtrados chegaram ao nível ' + plano.meta + '; as vagas ficam com o topo da ordem')
     }
     abaixoAntes = abaixo
+    metaAntes = plano.meta
   }
 
   // Estado para o editor: só quando muda, no máximo a cada 5 s (a última mudança sai no fim da espera).
@@ -846,7 +881,8 @@
       proximoEm: proximoEm || 0,
       equipe: plano && plano.equipe ? plano.equipe.abaixo : 0,
       equipeTotal: plano && plano.equipe ? plano.equipe.vagas.length : 0,
-      proximaIdaEm: plano && plano.equipe && plano.equipe.trocas > 0 && !viagem ? ultimaIdaEm + cfg.equipeIntervaloMin * 60000 : 0
+      proximaIdaEm: plano && plano.equipe && plano.equipe.trocas > 0 && !viagem ? ultimaIdaEm + cfg.equipeIntervaloMin * 60000 : 0,
+      meta: plano && plano.meta ? plano.meta : 0
     }
     const j = JSON.stringify(est)
     if (j === pubJson) { pubPendente = null; return }
@@ -888,7 +924,7 @@
     const nota = criarNota()
     const motivo = motivoParaNaoAgir(eu, cfg, nota)
     if (motivo) { publicar(null, motivo, 0); return }
-    const plano = planejar(eu, cfg, nota)
+    const plano = planejarMetas(eu, cfg, nota)
     ultimoPlano = plano
     avisarNiveis(eu, plano)
     avisarFila(plano)
@@ -952,7 +988,7 @@
     }).catch(() => { /* storage indisponível */ })
     chrome.storage.onChanged.addListener((ch) => {
       if (!ch[CHAVE_CFG] && !ch[CHAVE_ATIVO]) return
-      if (ch[CHAVE_CFG]) { cfg = normalizar(ch[CHAVE_CFG].newValue); abaixoAntes = null }
+      if (ch[CHAVE_CFG]) { cfg = normalizar(ch[CHAVE_CFG].newValue); abaixoAntes = null; metaAntes = null }
       if (ch[CHAVE_ATIVO]) ativo = !!ch[CHAVE_ATIVO].newValue
       ciclo()
     })
@@ -968,7 +1004,7 @@
       ativo: () => ativo,
       pronto: () => pronto,
       usarNota, pendente: () => pendente, envios: () => envios.slice(), viagem: () => viagem, recusados: () => new Map(recusados),
-      idDe, candidatos, vagasEquipe, candidatosEquipe, postosDe, planejar, motivoParaNaoAgir, passos, proximoPasso, naHuntComum, passoEquipe, atualDoPosto, nomeDe,
+      idDe, candidatos, vagasEquipe, candidatosEquipe, postosDe, planejar, metasDe, planejarMetas, motivoParaNaoAgir, passos, proximoPasso, naHuntComum, passoEquipe, atualDoPosto, nomeDe,
     }
   }
 })()
