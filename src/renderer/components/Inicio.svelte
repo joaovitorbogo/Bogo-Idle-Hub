@@ -202,7 +202,7 @@
 </div>
 
 <style>
-  .cartao-conta { position: relative; }
+  .cartao-conta { position: relative; display: flex; }
   .zerar-uma { position: absolute; top: 6px; right: 6px; }
   .conta .topo { padding-right: 22px; }
   .inicio { height: 100%; overflow-y: auto; padding: 22px 26px 28px; display: flex; flex-direction: column; gap: 22px; }
@@ -235,7 +235,7 @@
   .acao { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
   .acao.ligado { border-color: var(--acento) !important; color: var(--acento) !important; }
   .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
-  .conta { display: flex; flex-direction: column; gap: 7px; text-align: left; background: var(--cartao) !important; border: 1px solid var(--borda) !important; border-radius: 12px !important; padding: 12px 14px !important; color: var(--texto) !important; }
+  .conta { display: flex; flex-direction: column; width: 100%; height: 100%; gap: 7px; text-align: left; background: var(--cartao) !important; border: 1px solid var(--borda) !important; border-radius: 12px !important; padding: 12px 14px !important; color: var(--texto) !important; }
   .conta:hover { border-color: var(--borda2) !important; }
   .topo { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
