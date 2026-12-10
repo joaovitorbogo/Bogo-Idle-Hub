@@ -21,3 +21,26 @@ export function tiposDaAba(aba: AbaAtividade, tipo?: string): TipoEvento[] {
   const daAba = TIPOS_EVENTO.filter((x) => TIPOS_PONTOS.has(x) === (aba === 'pontos'))
   return daAba.includes(tipo as TipoEvento) ? [tipo as TipoEvento] : daAba
 }
+
+const dois = (n: number) => String(n).padStart(2, '0')
+/** dd/mm/aaaa hh:mm:ss no fuso local. */
+function dataHora(ts: number): string {
+  const d = new Date(ts)
+  return `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} ${dois(d.getHours())}:${dois(d.getMinutes())}:${dois(d.getSeconds())}`
+}
+
+/** Texto do "Exportar .txt" da Atividade: do mais velho para o mais novo, com o detalhe técnico (pedido e resposta
+ *  bruta das trocas que falharam) recuado embaixo de cada evento. `eventos` vem como o recentes() devolve. */
+export function textoAtividade(eventos: readonly EventoHub[], o: {
+  perfil: (id?: string) => string | undefined; conta: (id?: string) => string | undefined
+  rotulo: (tipo: TipoEvento) => string; geradoEm: number; versao: string
+}): string {
+  const linhas = [`Bogo-Idle-Hub ${o.versao} · atividade exportada em ${dataHora(o.geradoEm)}`, `${eventos.length} evento${eventos.length === 1 ? '' : 's'}`, '']
+  for (const e of [...eventos].sort((a, b) => a.ts - b.ts)) {
+    const quem = [o.perfil(e.perfilId), o.conta(e.contaId), e.canal ? `canal ${e.canal}` : undefined].filter(Boolean)
+    linhas.push(`[${dataHora(e.ts)}] ${[o.rotulo(e.tipo), ...quem].join(' · ')}`, `  ${e.texto}`)
+    if (e.detalhe) for (const l of e.detalhe.split('\n')) linhas.push(`    ${l}`)
+    linhas.push('')
+  }
+  return linhas.join('\n')
+}

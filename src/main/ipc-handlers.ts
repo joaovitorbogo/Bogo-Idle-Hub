@@ -62,6 +62,8 @@ export interface DepsHandlers {
   escolherExtensao?: (zip: boolean) => Promise<string | undefined>
   /** Seletor "Salvar como"/"Abrir" do exportar/importar. undefined = cancelou. */
   escolherArquivo?: (modo: 'salvar' | 'abrir') => Promise<string | undefined>
+  /** Seletor "Salvar como" de um .txt (Atividade). undefined = cancelou. */
+  escolherTxt?: (nomePadrao: string) => Promise<string | undefined>
   /** Aviso de teste em cada canal de notificação ligado. */
   testarNotificacao?: () => Promise<ResultadoTeste[]>
   /** Aviso (canais de notificação) para um report 'alerta' de extensão. */
@@ -96,6 +98,8 @@ const CANAL_OK = /^[A-Za-z0-9_.-]{1,40}$/
 const MODOS = new Set(['grade', 'colunas', 'foco', 'painel'])
 
 function ehTexto(v: unknown): v is string { return typeof v === 'string' && v !== '' }
+/** Teto do .txt da Atividade (5000 eventos com detalhe de até ~4 KB cabem com folga). */
+const MAX_TXT = 32 * 1024 * 1024
 
 function ehRet(v: unknown): boolean {
   const r = v as Record<string, unknown> | null
@@ -369,6 +373,13 @@ export function registrarHandlers(d: DepsHandlers): void {
     const arq = await d.escolherArquivo?.('salvar')
     if (!arq) return { ok: false, cancelou: true }
     try { writeFileSync(arq, exportar(d.store.dados), 'utf8'); return { ok: true } } catch (e) { return { ok: false, erro: (e as Error).message } }
+  })
+  handle(IPC.exportarAtividade, async (p: { nome?: unknown; texto?: unknown }): Promise<ResultadoArquivo> => {
+    if (typeof p?.texto !== 'string' || p.texto.length > MAX_TXT) throw new Error('Texto inválido')
+    const nome = typeof p.nome === 'string' && /^[\w .-]{1,80}\.txt$/.test(p.nome) ? p.nome : 'atividade.txt'
+    const arq = await d.escolherTxt?.(nome)
+    if (!arq) return { ok: false, cancelou: true }
+    try { writeFileSync(arq, p.texto, 'utf8'); return { ok: true } } catch (e) { return { ok: false, erro: (e as Error).message } }
   })
   handle(IPC.importar, async (): Promise<ResultadoArquivo> => {
     const arq = await d.escolherArquivo?.('abrir')

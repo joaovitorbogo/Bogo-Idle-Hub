@@ -43,6 +43,7 @@ export const IPC = {
   cofreTem: 'hub:cofreTem',        // invoke perfilId → boolean (só se há login salvo; nunca devolve o segredo)
   exportar: 'hub:exportar',        // invoke → ResultadoArquivo: seletor "Salvar como" e grava o JSON sem segredos
   importar: 'hub:importar',        // invoke → ResultadoArquivo: seletor "Abrir", acrescenta perfis/contas e recarrega as views
+  exportarAtividade: 'hub:exportarAtividade', // invoke {nome, texto} → ResultadoArquivo: seletor "Salvar como" e grava o .txt da Atividade
   notifSegredo: 'hub:notifSegredo', // invoke {canal, valor: string|null}: grava (ou apaga, com null) webhook/token no cofre; nunca devolve o segredo
   testarNotificacao: 'hub:testarNotificacao', // invoke → ResultadoTeste[]: manda um aviso de teste a cada canal ligado
   modulosGet: 'hub:modulosGet',    // invoke {perfilId, chaves}: lê o storage dos módulos PokeIdle do perfil (semântica do chrome.storage.local.get)

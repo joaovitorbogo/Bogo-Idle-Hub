@@ -49,6 +49,7 @@ export const gravarLoginJogo = (perfilId: string, email?: string, senha?: string
 export const temLoginJogo = (perfilId: string): Promise<boolean> => hub().invoke(IPC.cofreTem, perfilId)
 export const exportarDados = (): Promise<ResultadoArquivo> => hub().invoke(IPC.exportar)
 export const importarDados = (): Promise<ResultadoArquivo> => hub().invoke(IPC.importar)
+export const exportarAtividade = (nome: string, texto: string): Promise<ResultadoArquivo> => hub().invoke(IPC.exportarAtividade, { nome, texto })
 export const testarNotificacao = (): Promise<ResultadoTeste[]> => hub().invoke(IPC.testarNotificacao)
 
 export const definirSegredoNotif = (canal: 'discord' | 'telegram', valor: string | null): Promise<void> => hub().invoke(IPC.notifSegredo, { canal, valor })

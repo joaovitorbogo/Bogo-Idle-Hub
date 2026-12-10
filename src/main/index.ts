@@ -555,6 +555,10 @@ function iniciar(): App {
       const r = await dialog.showOpenDialog(j, { title: 'Importar perfis e contas', properties: ['openFile'], filters: filtros })
       return r.canceled ? undefined : r.filePaths[0]
     },
+    escolherTxt: async (nomePadrao) => {
+      const r = await dialog.showSaveDialog(j, { title: 'Exportar atividade', defaultPath: nomePadrao, filters: [{ name: 'Texto', extensions: ['txt'] }] })
+      return r.canceled ? undefined : r.filePath
+    },
     testarNotificacao,
     avisar,
     modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
