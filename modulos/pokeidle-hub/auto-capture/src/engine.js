@@ -651,6 +651,16 @@
     return Number(alvo) > 1 && Number(nivel) < Number(alvo);
   }
 
+  // PATCH Hub (10/12/2026): o tipo do dia sai do estado do jogo (`eu.diaSazonal.tipo`, o mesmo que o
+  // `tipoDoDiaSazonal` do app.js usa), não do ícone `#cena-dia-tipo`: o jogo só repinta o ícone com ele à
+  // vista (hunt em campo ou praça do Centro), então fora disso o tipo de ontem ficava valendo depois da virada.
+  /** 'DARK'…; null num dia sem tipo; undefined se o estado não traz `diaSazonal` (quem chama usa o ícone). */
+  function tipoDoDia(eu) {
+    if (!eu || typeof eu !== 'object' || !('diaSazonal' in eu)) return undefined;
+    const tipo = eu.diaSazonal?.tipo;
+    return typeof tipo === 'string' && /^[A-Z]{3,12}$/.test(tipo) ? tipo : null;
+  }
+
   /**
    * Analisa todas as hunts para o pokémon `pk` (um item de `estado.pokemons`).
    * `ctx`: { mod, especies, hunts, consts, eu, ritmo, mapaVisto, ritmoMedido }.
@@ -822,5 +832,5 @@
     return { metrica: chave, melhorSemCartela: melhor, regua, opcoes: opcoesDaLista, outrosBonus, caminhos };
   }
 
-  PIH.engine = { analisar, analisarPrey, huntsLiberadas, REGRAS, MEDIDO, REGIOES_DO_MAPA, regiaoDoMapa, _interno: { escudoDoNovato, preyDoJogador, bestiarioDoJogador, porAbateComExtras, dano, statsSelvagem, segundosPorAbate, golpesDoPokemon, bonusXp, podioDoPokemon, tempoDoMapa, tempoMorto, capturaDoJogador, chanceNoCorpo, temShiny } };
+  PIH.engine = { analisar, analisarPrey, huntsLiberadas, tipoDoDia, REGRAS, MEDIDO, REGIOES_DO_MAPA, regiaoDoMapa, _interno: { tipoDoDia, escudoDoNovato, preyDoJogador, bestiarioDoJogador, porAbateComExtras, dano, statsSelvagem, segundosPorAbate, golpesDoPokemon, bonusXp, podioDoPokemon, tempoDoMapa, tempoMorto, capturaDoJogador, chanceNoCorpo, temShiny } };
 })(globalThis);

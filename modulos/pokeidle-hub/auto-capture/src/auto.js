@@ -220,6 +220,7 @@
       entrouEm = Date.now();
       tentativasHunt = 0;
     }
+    vigiarTipoDoDia(e);
     tentarTrocarHunt();
     if (Date.now() - ultimaChecagem >= CHECAR_A_CADA_MS) {
       ultimaChecagem = Date.now();
@@ -549,10 +550,29 @@
     if (enviarComEspera(`hunt:${huntDesejada}`, { t: 'hunt.select', slug: huntDesejada }, espera)) tentativasHunt++;
   }
 
+  // PATCH Hub: o tipo do dia mudou (virada às 18:00, ou o tipo chegou depois do primeiro estado): a hunt é
+  // reavaliada na hora, sem esperar o ciclo de 30 s. Os selvagens do tipo novo batem 2× e levam ¼ do dano,
+  // e o seu pokémon do tipo bate 2×: a melhor hunt pode ser outra.
+  let tipoVisto; // undefined até o primeiro estado
+  function vigiarTipoDoDia(e) {
+    const tipo = PIH.tipoDoDia?.(e) ?? null;
+    if (tipo === tipoVisto) return;
+    const antes = tipoVisto;
+    tipoVisto = tipo;
+    if (antes === undefined) return;
+    if (cfg.trocarHunt && antes && tipo) avisarHub(`o tipo do dia mudou (${antes} → ${tipo}), reavaliando a hunt`);
+    reavaliarJa();
+  }
+
   // ---- o ciclo ---------------------------------------------------------------------------
   // A hunt é reavaliada a cada 30 s (rodar o ranking custa); a compra roda aqui também, como
   // rede de segurança para quando nenhum estado chegar.
   let avaliando = false;
+  let reavaliarDepois = false; // pedido de reavaliação no meio de uma avaliação: roda de novo quando ela acabar
+  function reavaliarJa() {
+    if (avaliando) { reavaliarDepois = true; return; }
+    setTimeout(avaliar, 300);
+  }
   async function avaliar() {
     if (!welcome || !eu || avaliando) return;
     if (!cfg.trocarHunt) { restaurarAntes(); huntDesejada = null; plano = null; }
@@ -569,6 +589,7 @@
       console.error('[auto-hunt]', err);
     } finally {
       avaliando = false;
+      if (reavaliarDepois) { reavaliarDepois = false; setTimeout(avaliar, 300); }
     }
   }
   setInterval(avaliar, AVALIAR_A_CADA_MS);

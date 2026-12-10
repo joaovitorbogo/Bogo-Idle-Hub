@@ -267,6 +267,77 @@ describe('auto.js: pulso para o Hub (PATCH Hub)', () => {
   })
 })
 
+describe('auto.js: o tipo do dia mudou, a hunt é reavaliada na hora', () => {
+  const linhas = [{ slug: 'kanto-a', regiao: 'kanto' }, { slug: 'kanto-b', regiao: 'kanto' }]
+  const dia = (tipo: string | null) => ({ diaSazonal: { tipo } })
+
+  async function montar() {
+    const t = carregar({ storage: { hub_auto_hunt: { trocarHunt: true } } })
+    await tick(); await tick()
+    const pedidos: unknown[] = []
+    ;(t.pih as any).tipoDoDia = (e: any) => e?.diaSazonal?.tipo ?? null
+    ;(t.pih as any).analisarAtivo = async (extra: unknown) => { pedidos.push(extra); return { linhas } }
+    t.handlers.welcome({ hunts: [] })
+    return { ...t, pedidos }
+  }
+  /** Roda os setTimeout agendados até aqui (o avaliar entra por eles). */
+  async function rodarAgendados(t: { timeouts: (() => void)[] }) {
+    for (const fn of t.timeouts.splice(0)) fn()
+    for (let i = 0; i < 6; i++) await tick()
+  }
+
+  it('o primeiro estado só anota o tipo; a troca DARK → FIRE reavalia e avisa o Hub', async () => {
+    const t = await montar()
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('DARK') })
+    await rodarAgendados(t)
+    const antes = t.pedidos.length
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('DARK') })
+    await rodarAgendados(t)
+    expect(t.pedidos.length).toBe(antes)
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('FIRE') })
+    await rodarAgendados(t)
+    expect(t.pedidos.length).toBe(antes + 1)
+    expect(t.reports.map((r: any) => r.texto)).toContain('Auto Hunt: o tipo do dia mudou (DARK → FIRE), reavaliando a hunt')
+  })
+
+  it('tipo que chega depois (null → DARK) reavalia sem aviso', async () => {
+    const t = await montar()
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia(null) })
+    await rodarAgendados(t)
+    const antes = t.pedidos.length
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('DARK') })
+    await rodarAgendados(t)
+    expect(t.pedidos.length).toBe(antes + 1)
+    expect(t.reports).toEqual([])
+  })
+
+  it('troca no meio de uma avaliação: avalia de novo quando ela termina', async () => {
+    const t = await montar()
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('DARK') })
+    await rodarAgendados(t)
+    let soltar: () => void = () => {}
+    ;(t.pih as any).analisarAtivo = (extra: unknown) => { t.pedidos.push(extra); return new Promise((r) => { soltar = () => r({ linhas }) }) }
+    const antes = t.pedidos.length
+    const emCurso = t.auto.avaliar()
+    await tick()
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('FIRE') })
+    await rodarAgendados(t) // o avaliar agendado esbarra no que está em curso
+    soltar(); await emCurso
+    ;(t.pih as any).analisarAtivo = async (extra: unknown) => { t.pedidos.push(extra); return { linhas } }
+    await rodarAgendados(t)
+    expect(t.pedidos.length).toBe(antes + 2)
+  })
+
+  it('com a troca de hunt desligada, não avisa', async () => {
+    const t = carregar()
+    await tick(); await tick()
+    ;(t.pih as any).tipoDoDia = (e: any) => e?.diaSazonal?.tipo ?? null
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('DARK') })
+    t.handlers.estado({ huntSlug: 'kanto-b', ...dia('FIRE') })
+    expect(t.reports).toEqual([])
+  })
+})
+
 describe('auto.js: Auto Hunt inteligente (evento de XP)', () => {
   const linhas = [
     { slug: 'kanto-a', regiao: 'kanto' },

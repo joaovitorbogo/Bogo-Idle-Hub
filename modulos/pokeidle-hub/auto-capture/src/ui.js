@@ -32,8 +32,17 @@
   const regiao = (r) => REGIAO[r] ?? (r ? r[0].toUpperCase() + r.slice(1) : '');
   const segundos = (s) => (s < 1 ? '<1 s' : s < 60 ? `${s.toFixed(1).replace('.', ',')} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
 
-  /** O tipo boostado do dia (o ícone `#cena-dia-tipo` do jogo, ex.: "DARK"); null se não houver. */
-  const tipoDoDia = () => document.getElementById('cena-dia-tipo')?.dataset.tipo || null;
+  /**
+   * O tipo boostado do dia (ex.: "DARK"); null se não houver. PATCH Hub: vem do estado do jogo
+   * (`diaSazonal.tipo`, `PIH.engine.tipoDoDia`); o ícone `#cena-dia-tipo` só se o estado não trouxer o campo,
+   * porque o jogo não repinta o ícone escondido e ele seguia com o tipo de ontem depois da virada.
+   */
+  const tipoDoDia = (estado = eu) => {
+    const doEstado = PIH.engine?.tipoDoDia?.(estado);
+    if (doEstado !== undefined) return doEstado;
+    return document.getElementById('cena-dia-tipo')?.dataset.tipo || null;
+  };
+  PIH.tipoDoDia = tipoDoDia; // o Auto Hunt reavalia a hunt quando ele muda
 
   /** Raridade em "a cada X": horas entre um evento e o próximo, a partir do evento por hora. */
   const tempoAte = (porHora) => {

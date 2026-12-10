@@ -21,6 +21,25 @@ function escudoSazonal(nivel: unknown, mediana: unknown) {
   return Number.isFinite(alvo) && alvo > 1 && Number.isFinite(n) && n < alvo
 }
 
+describe('engine.js: tipo do dia lido do estado do jogo', () => {
+  const { tipoDoDia } = carregar()
+
+  it('usa eu.diaSazonal.tipo, como o tipoDoDiaSazonal do jogo', () => {
+    expect(tipoDoDia({ diaSazonal: { tipo: 'DARK', fim: 1 } })).toBe('DARK')
+  })
+
+  it('estado com diaSazonal sem tipo válido: dia sem tipo (null)', () => {
+    expect(tipoDoDia({ diaSazonal: { tipo: null } })).toBeNull()
+    expect(tipoDoDia({ diaSazonal: { tipo: 'dark<script>' } })).toBeNull()
+    expect(tipoDoDia({ diaSazonal: null })).toBeNull()
+  })
+
+  it('estado sem o campo: desconhecido (undefined), para quem chama cair no ícone da tela', () => {
+    expect(tipoDoDia({ level: 10 })).toBeUndefined()
+    expect(tipoDoDia(null)).toBeUndefined()
+  })
+})
+
 describe('engine.js: Shield do Novato no dia sazonal', () => {
   const { escudoDoNovato } = carregar()
   const eu = (level: number) => ({ level, loja: { alvoAtrasados: 300, medianaServidor: 150 } })

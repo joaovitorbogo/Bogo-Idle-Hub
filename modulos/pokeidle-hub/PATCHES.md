@@ -147,3 +147,14 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   lugar de `eu.loja.alvoAtrasados`. Com o campo velho, quem estava acima da mediana e abaixo do alvo do Boost dos
   Atrasados ganhava no cálculo um escudo que não tem: o selvagem do tipo do dia entrava como num dia comum, e o
   "Onde caçar?" e o Auto Hunt escolhiam hunts cheias dele (ex.: Monferno no dia de Lutador).
+
+## Patch: tipo do dia pelo estado do jogo e reavaliação na virada — `auto-capture/src/engine.js`, `ui.js`, `auto.js`
+
+- `engine.js`: `tipoDoDia(eu)` lê `eu.diaSazonal.tipo` (o mesmo que o `tipoDoDiaSazonal` do app.js usa; conferido
+  no jogo 1.539.8 em 10/12/2026). Devolve `undefined` quando o estado não traz `diaSazonal`.
+- `ui.js`: o `tipoDoDia()` do "Onde caçar?" e do Auto Hunt usa o do estado e só cai no ícone `#cena-dia-tipo` sem
+  ele. O jogo só repinta o ícone com ele à vista (hunt em campo ou praça do Centro): fora disso, depois da virada
+  das 18:00, o cálculo seguia com o tipo de ontem. Exposto como `PIH.tipoDoDia`.
+- `auto.js`: a cada estado, `vigiarTipoDoDia` compara o tipo com o último visto; mudou, reavalia a hunt na hora
+  (`reavaliarJa`, sem esperar o ciclo de 30 s; no meio de uma avaliação, roda outra quando ela acaba) e, com a
+  troca de hunt ligada, avisa o Hub: "o tipo do dia mudou (DARK → FIRE), reavaliando a hunt".
