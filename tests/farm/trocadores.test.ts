@@ -15,7 +15,11 @@ describe('classificarTrocaTwitch', () => {
   })
   it('erro do canal é falha comum com o código', () => {
     expect(classificarTrocaTwitch(200, JSON.stringify({ data: { redeemCommunityPointsCustomReward: { error: { code: 'NOT_ENOUGH_POINTS' } } } })))
-      .toMatchObject({ ok: false, erro: 'NOT_ENOUGH_POINTS', protocolo: false })
+      .toMatchObject({ ok: false, erro: 'NOT_ENOUGH_POINTS (saldo insuficiente)', protocolo: false })
+    expect(classificarTrocaTwitch(200, JSON.stringify({ data: { redeemCommunityPointsCustomReward: { error: { code: 'PROPERTIES_MISMATCH' } } } })))
+      .toMatchObject({ ok: false, erro: expect.stringMatching(/^PROPERTIES_MISMATCH \(.*descrição/), protocolo: false })
+    expect(classificarTrocaTwitch(200, JSON.stringify({ data: { redeemCommunityPointsCustomReward: { error: { code: 'OUTRO' } } } })))
+      .toMatchObject({ erro: 'OUTRO' })
   })
   it.each([
     [200, '{"errors":[{"message":"PersistedQueryNotFound"}]}'],
@@ -49,6 +53,11 @@ describe('aplicarMolde', () => {
     { rewardId: 'R1', cost: 1000, transactionId: 'T', channelId: '777', title: 'Poké "bola"' })
     expect(JSON.parse(p.body)).toEqual({ input: { cost: 1000, rewardID: 'R1', title: 'Poké "bola"', channelID: '777', transactionID: 'T' } })
   })
+  it('prompt vira texto JSON ou null (a Twitch compara com a descrição da recompensa)', () => {
+    const m = { plataforma: 'twitch' as const, method: 'POST', url: 'https://gql.twitch.tv/gql', headers: {}, body: '{"prompt":"{{prompt}}"}' }
+    expect(JSON.parse(aplicarMolde(m, { rewardId: 'R', cost: 1, transactionId: 'T', prompt: 'Diz "oi"' }).body)).toEqual({ prompt: 'Diz "oi"' })
+    expect(JSON.parse(aplicarMolde(m, { rewardId: 'R', cost: 1, transactionId: 'T' }).body)).toEqual({ prompt: null })
+  })
 })
 
 async function contaTwitch(o: { molde?: any; bruta?: any; http?: any; pagina?: any } = {}) {
@@ -76,6 +85,12 @@ describe('ContaTwitch.trocar', () => {
     expect(nome).toBe('RedeemCustomReward')
     expect(v.input).toMatchObject({ channelID: '777', cost: 1000, prompt: null, rewardID: 'R1', title: 'Poké "bola"' })
     expect(v.input.transactionID).toMatch(/^[0-9a-f]{32}$/)
+    c.parar()
+  })
+  it('manda a descrição (prompt) da recompensa: sem ela a Twitch responde PROPERTIES_MISMATCH', async () => {
+    const { c, gql } = await contaTwitch()
+    await c.trocar('pokeidle', { ...rec, prompt: 'Ganhe +15% de XP no PokeIdle' })
+    expect((gql.bruta.mock.calls[0] as any)[1].input.prompt).toBe('Ganhe +15% de XP no PokeIdle')
     c.parar()
   })
   it('canal fora da lista é resolvido ao listar recompensas', async () => {
@@ -126,16 +141,34 @@ describe('classificarTrocaKick', () => {
     expect(classificarTrocaKick({ ok: false, status: 422, corpo: '{"message":"Not enough points"}' })).toMatchObject({ ok: false, protocolo: false })
     expect(classificarTrocaKick({ ok: false, status: 0, corpo: '', erro: 'timeout' })).toMatchObject({ ok: false, protocolo: false, erro: 'timeout' })
   })
+  it('422 de validação (Laravel) é formato do pedido: protocolo, com os campos recusados no erro', () => {
+    const corpo = '{"message":"The given data was invalid.","errors":{"transaction_id":["The transaction id field is required."]}}'
+    const r = classificarTrocaKick({ ok: false, status: 422, corpo })
+    expect(r).toMatchObject({ ok: false, protocolo: true })
+    expect(!r.ok && r.erro).toBe('HTTP 422: The given data was invalid. (transaction_id: The transaction id field is required.)')
+    expect(classificarTrocaKick({ ok: false, status: 422, corpo: '{"message":"The given data was invalid."}' })).toMatchObject({ ok: false, protocolo: true })
+  })
 })
 
 describe('ContaKick.trocar', () => {
   const contaK = { id: 'k1', plataforma: 'kick' as const, usuario: 'eu', canais: [], regras: [], podeTrocar: true }
   const apiBase = (enviar: any) => ({ livestreamId: async () => null, canal: async () => null, wsToken: async () => null, saldo: async () => 700, recompensas: async () => [rec], enviar })
-  it('sem molde: POST /api/v2/channels/<slug>/rewards/<id>/redeem com {}', async () => {
+  it('sem molde: POST /api/v2/channels/<slug>/rewards/<id>/redeem com transaction_id (ULID novo a cada troca)', async () => {
     const enviar = vi.fn(async () => ({ ok: true, status: 200, corpo: '{}' }))
     const k = new ContaKick({ conta: contaK, api: apiBase(enviar) as any, relogio: new RelogioFalso(), emitir: () => {} })
     expect(await k.trocar('Canal', rec)).toMatchObject({ ok: true })
-    expect((enviar.mock.calls[0] as any)[0]).toMatchObject({ method: 'POST', url: 'https://kick.com/api/v2/channels/canal/rewards/R1/redeem', body: '{}' })
+    await k.trocar('Canal', rec)
+    const [p1, p2] = enviar.mock.calls.map((c: any) => c[0])
+    expect(p1).toMatchObject({ method: 'POST', url: 'https://kick.com/api/v2/channels/canal/rewards/R1/redeem' })
+    expect(JSON.parse(p1.body).transaction_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/)
+    expect(JSON.parse(p1.body).transaction_id).not.toBe(JSON.parse(p2.body).transaction_id)
+  })
+  it('com molde: transaction_id novo em formato ULID', async () => {
+    const enviar = vi.fn(async () => ({ ok: true, status: 200, corpo: '{}' }))
+    const molde = { plataforma: 'kick' as const, method: 'POST', url: 'https://kick.com/api/v2/channels/c/rewards/{{rewardId}}/redeem', headers: {}, body: '{"transaction_id":"{{transactionId}}"}' }
+    const k = new ContaKick({ conta: { ...contaK, molde }, api: apiBase(enviar) as any, relogio: new RelogioFalso(), emitir: () => {} })
+    await k.trocar('c', rec)
+    expect(JSON.parse((enviar.mock.calls[0] as any)[0].body).transaction_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/)
   })
   it('com molde: usa o molde pela ponte', async () => {
     const enviar = vi.fn(async () => ({ ok: true, status: 200, corpo: '{}' }))

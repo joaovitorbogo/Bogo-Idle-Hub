@@ -73,11 +73,12 @@ export function mapearRecompensaKick(r: any): Recompensa {
   }
 }
 
-/** Troca sem molde: POST /api/v2/channels/<slug>/rewards/<id>/redeem com {} (endpoint suposto; não está no miner). */
-export function pedidoTrocaKick(slug: string, rewardId: string): PedidoPonte {
+/** Troca sem molde: POST /api/v2/channels/<slug>/rewards/<id>/redeem com `{transaction_id}` (não está no miner).
+ *  Com `{}` a Kick responde 422 "The given data was invalid.": o corpo é validado e pede um id da transação. */
+export function pedidoTrocaKick(slug: string, rewardId: string, transactionId: string): PedidoPonte {
   return {
     method: 'POST', url: `${API}${encodeURIComponent(slug)}/rewards/${encodeURIComponent(rewardId)}/redeem`,
-    headers: { ...kickPoints(slug), 'Content-Type': 'application/json' }, body: '{}'
+    headers: { ...kickPoints(slug), 'Content-Type': 'application/json' }, body: JSON.stringify({ transaction_id: transactionId })
   }
 }
 

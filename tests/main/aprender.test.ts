@@ -8,7 +8,11 @@ describe('extrairMolde', () => {
     const m = extrairMolde('twitch', { method: 'POST', url: 'https://gql.twitch.tv/gql', headers: { 'Client-Id': 'web', 'Client-Integrity': 'INT', Cookie: 'x', 'User-Agent': 'ua' }, corpo }, { rewardId: 'R1', cost: 1000, channelId: '777', title: 'Pokébola' })!
     expect(m.headers).toEqual({ 'Client-Id': 'web', 'Client-Integrity': 'INT' })
     const v = JSON.parse(m.body)[0].variables.input
-    expect(v).toEqual({ channelID: '{{channelId}}', cost: '{{cost}}', prompt: null, rewardID: '{{rewardId}}', title: '{{title}}', transactionID: '{{transactionId}}' })
+    expect(v).toEqual({ channelID: '{{channelId}}', cost: '{{cost}}', prompt: '{{prompt}}', rewardID: '{{rewardId}}', title: '{{title}}', transactionID: '{{transactionId}}' })
+  })
+  it('Kick: transaction_id capturado vira marcador (a Kick recusa id repetido)', () => {
+    const m = extrairMolde('kick', { method: 'POST', url: 'https://kick.com/api/v2/channels/canal/rewards/55/redeem', headers: {}, corpo: '{"transaction_id":"01JABCDEFGHJKMNPQRSTVWXYZ0","message":null}' }, { rewardId: '55', cost: 100 })!
+    expect(JSON.parse(m.body)).toEqual({ transaction_id: '{{transactionId}}', message: null })
   })
   it('Kick: id na URL vira marcador', () => {
     const m = extrairMolde('kick', { method: 'POST', url: 'https://kick.com/api/v2/channels/canal/rewards/55/redeem', headers: {}, corpo: '{}' }, { rewardId: '55', cost: 100 })!

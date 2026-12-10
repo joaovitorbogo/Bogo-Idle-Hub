@@ -53,7 +53,20 @@ ${(r.corpo ?? '').slice(0, MAX_BRUTO)}`
   if (r.status === 401) return { ok: false, erro: 'sessão da Kick expirada (401)', protocolo: false, bruto, transitorio: true }
   if (r.status === 403) return { ok: false, erro: 'a Kick (Cloudflare) recusou a troca (403)', protocolo: false, bruto, transitorio: true }
   const m = mensagem()
+  // 422 de validação (Laravel: "The given data was invalid." + errors): o corpo do pedido não serve. É formato,
+  // não regra do canal: pede o modo aprender em vez de desativar a regra depois de 3 tentativas.
+  const campos = r.status === 422 ? errosValidacao(j?.errors) : ''
+  if (r.status === 422 && (campos || /given data was invalid/i.test(m ?? ''))) {
+    return { ok: false, erro: `HTTP 422: ${m ?? 'dados recusados'}${campos ? ` (${campos})` : ''}`, protocolo: true, bruto }
+  }
   return { ok: false, erro: `HTTP ${r.status}${m ? `: ${m}` : ''}`, protocolo: false, bruto, transitorio: r.status === 429 || r.status >= 500 }
+}
+
+/** `{campo: [mensagens]}` do Laravel → "campo: mensagem; outro: mensagem". */
+function errosValidacao(e: unknown): string {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return ''
+  return Object.entries(e as Record<string, unknown>)
+    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.map(String).join(' ') : String(v)}`).join('; ')
 }
 
 interface CanalKick {
@@ -126,8 +139,8 @@ export class ContaKick {
     if (!this.d.api.enviar) return { ok: false, erro: 'sem ponte da Kick', protocolo: false }
     const molde = this.conta.molde
     const p = molde
-      ? aplicarMolde(molde, { rewardId: r.id, cost: r.custo, transactionId: randomBytes(16).toString('hex'), title: r.titulo })
-      : pedidoTrocaKick(s, r.id)
+      ? aplicarMolde(molde, { rewardId: r.id, cost: r.custo, transactionId: ulid(), title: r.titulo })
+      : pedidoTrocaKick(s, r.id, ulid())
     if (!ehKick(p.url)) return { ok: false, erro: 'molde com endereço fora da Kick', protocolo: true }
     if (this.parado) return { ok: false, erro: 'conta Kick parada', protocolo: false, transitorio: true }
     try {
@@ -387,3 +400,11 @@ export class ContaKick {
 }
 
 function norm(s: string): string { return s.toLowerCase().trim() }
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+/** ULID (26 caracteres Crockford: 48 bits de tempo + 80 aleatórios), o formato de transaction_id da Kick. */
+export function ulid(agora = Date.now()): string {
+  let t = ''
+  for (let i = 0, n = agora; i < 10; i++, n = Math.floor(n / 32)) t = CROCKFORD[n % 32] + t
+  return t + Array.from(randomBytes(16), (b) => CROCKFORD[b % 32]).join('')
+}

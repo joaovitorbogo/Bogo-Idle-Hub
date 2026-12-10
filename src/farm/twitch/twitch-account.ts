@@ -42,13 +42,26 @@ export function mapearRecompensa(r: any, agora: number): Recompensa {
     maxPorStream: r.maxPerStreamSetting?.isEnabled ? r.maxPerStreamSetting.maxPerStream : undefined,
     maxPorUsuarioPorStream: r.maxPerUserPerStreamSetting?.isEnabled ? r.maxPerUserPerStreamSetting.maxPerUserPerStream : undefined,
     resgatadasNoStream: r.redemptionsRedeemedCurrentStream ?? undefined,
-    pedeTexto: !!r.isUserInputRequired
+    pedeTexto: !!r.isUserInputRequired,
+    prompt: typeof r.prompt === 'string' ? r.prompt : null
   }
 }
 
 const MAX_BRUTO = 4000
 /** Erros de GQL que indicam que o formato da troca não serve (pede o modo aprender). */
 const ERRO_PROTOCOLO = /persistedquerynotfound|persisted query not found|integrity|unknown operation|operation not found|cannot query field|unknown type/i
+
+/** Códigos de erro do RedeemCustomReward com explicação curta para o log. */
+const EXPLICA_ERRO_TWITCH: Record<string, string> = {
+  PROPERTIES_MISMATCH: 'título, custo ou descrição diferentes dos da recompensa no canal',
+  NOT_ENOUGH_POINTS: 'saldo insuficiente',
+  DISABLED: 'recompensa desativada pelo canal',
+  STREAM_NOT_LIVE: 'o canal só aceita a troca com a live no ar',
+  MAX_PER_STREAM: 'limite por stream atingido',
+  MAX_PER_USER_PER_STREAM: 'limite por usuário atingido',
+  GLOBAL_COOLDOWN: 'recompensa em cooldown',
+  TRANSACTION_IN_PROGRESS: 'outra troca ainda em andamento'
+}
 
 /** Classifica a resposta de RedeemCustomReward: erro de protocolo (molde) x erro comum (regra do canal, rede...). */
 export function classificarTrocaTwitch(status: number, texto: string): ResultadoTroca {
@@ -69,7 +82,10 @@ ${(texto ?? '').slice(0, MAX_BRUTO)}`
   const naoAutorizado = 'Sessão da Twitch recusada (unauthorized): relogue a conta'
   if (erros.some((m: string) => /unauthorized/i.test(m))) return { ok: false, erro: naoAutorizado, protocolo: false, bruto, transitorio: true }
   if (res?.error && /unauthorized/i.test(String(res.error.code ?? res.error.message ?? ''))) return { ok: false, erro: naoAutorizado, protocolo: false, bruto, transitorio: true }
-  if (res?.error) return { ok: false, erro: String(res.error.code ?? res.error.message ?? JSON.stringify(res.error)), protocolo: false, bruto }
+  if (res?.error) {
+    const codigo = String(res.error.code ?? res.error.message ?? JSON.stringify(res.error))
+    return { ok: false, erro: EXPLICA_ERRO_TWITCH[codigo] ? `${codigo} (${EXPLICA_ERRO_TWITCH[codigo]})` : codigo, protocolo: false, bruto }
+  }
   if (erros.length) return { ok: false, erro: erros.join('; '), protocolo: false, bruto }
   if (res) return { ok: true, bruto }
   return { ok: false, erro: 'resposta sem resultado da troca', protocolo: false, bruto }
@@ -172,10 +188,10 @@ export class ContaTwitch {
     const molde = this.conta.molde
     try {
       if (!molde) {
-        const res = await this.gql.bruta('RedeemCustomReward', { input: { channelID, cost: r.custo, prompt: null, rewardID: r.id, title: r.titulo, transactionID } })
+        const res = await this.gql.bruta('RedeemCustomReward', { input: { channelID, cost: r.custo, prompt: r.prompt ?? null, rewardID: r.id, title: r.titulo, transactionID } })
         return classificarTrocaTwitch(res.status, res.text)
       }
-      const p = aplicarMolde(molde, { rewardId: r.id, cost: r.custo, transactionId: transactionID, channelId: channelID, title: r.titulo })
+      const p = aplicarMolde(molde, { rewardId: r.id, cost: r.custo, transactionId: transactionID, channelId: channelID, title: r.titulo, prompt: r.prompt })
       if (!ehGqlTwitch(p.url)) return { ok: false, erro: 'molde com endereço fora de gql.twitch.tv', protocolo: true }
       if (temHeader(p.headers, 'Client-Integrity') && this.d.pagina) {
         // O token de integridade expira: a página oculta pede um novo à própria Twitch antes de trocar.

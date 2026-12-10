@@ -137,7 +137,7 @@ export class Redeemer {
         this.bloqueado = false
         evento(this.d.emitir, { tipo: 'troca_ok', texto: `Diagnóstico: ${titulo} · −${rec!.custo}`, valor: rec!.custo, contaId: this.d.contaId, canal: c })
       } else {
-        evento(this.d.emitir, { tipo: 'troca_falhou', texto: `Diagnóstico: ${titulo}: ${r.erro}`, contaId: this.d.contaId, canal: c })
+        evento(this.d.emitir, { tipo: 'troca_falhou', texto: `Diagnóstico: ${titulo}: ${r.erro}`, contaId: this.d.contaId, canal: c, detalhe: detalheTroca(c, rec!, saldo ?? 0, r) })
       }
       const cab = r.ok ? 'Troca OK.' : `Troca falhou: ${r.erro}${r.protocolo ? ' (erro de protocolo: use o modo aprender)' : ''}`
       return { ok: r.ok, detalhe: `${cab}\n\nResposta bruta:\n${r.bruto ?? '(vazia)'}\n\nEstado antes da troca:\n${json(estado)}` }
@@ -254,12 +254,12 @@ export class Redeemer {
         const chave = 'transitorio:' + r.erro
         if (this.ultimoMotivo.get(regra.id) !== chave) {
           this.ultimoMotivo.set(regra.id, chave)
-          evento(this.d.emitir, { tipo: 'troca_falhou', texto: `${rec!.titulo}: ${r.erro}`, contaId: this.d.contaId, canal })
+          evento(this.d.emitir, { tipo: 'troca_falhou', texto: `${rec!.titulo}: ${r.erro}`, contaId: this.d.contaId, canal, detalhe: detalheTroca(canal, rec!, antesEstimado, r) })
         }
         return
       }
       this.ultimoMotivo.set(regra.id, 'falhou')
-      evento(this.d.emitir, { tipo: 'troca_falhou', texto: `${rec!.titulo}: ${r.erro}`, contaId: this.d.contaId, canal })
+      evento(this.d.emitir, { tipo: 'troca_falhou', texto: `${rec!.titulo}: ${r.erro}`, contaId: this.d.contaId, canal, detalhe: detalheTroca(canal, rec!, antesEstimado, r) })
       if (r.protocolo) {
         this.bloqueado = true
         this.d.emitir({ t: 'precisa_molde', contaId: this.d.contaId, motivo: r.erro })
@@ -304,5 +304,18 @@ export class Redeemer {
 }
 
 function norm(s: string): string { return s.toLowerCase().trim() }
+
+/** Detalhe da troca que falhou (o que foi pedido e a resposta bruta, sem tokens), para o "Exportar .txt". */
+export function detalheTroca(canal: string, rec: Recompensa, saldoAntes: number, r: ResultadoTroca): string {
+  const linhas = [
+    `Canal: ${canal}`,
+    `Recompensa: ${rec.titulo} (id ${rec.id}, custo ${rec.custo})`,
+    ...(rec.prompt ? [`Descrição: ${rec.prompt}`] : []),
+    `Saldo antes: ${saldoAntes}`
+  ]
+  if (!r.ok) linhas.push(`Erro: ${r.erro}${r.protocolo ? ' (formato do pedido: use "Ensinar a troca")' : ''}${r.transitorio ? ' (passageiro)' : ''}`)
+  linhas.push('Resposta bruta:', r.bruto ?? '(vazia)')
+  return linhas.join('\n')
+}
 function msg(e: unknown): string { return (e as Error)?.message ?? String(e) }
 function json(v: unknown): string { return JSON.stringify(v, null, 2) }

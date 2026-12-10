@@ -65,6 +65,16 @@ describe('Redeemer — extras', () => {
     expect(t.atualizar).toHaveBeenCalledTimes(1)
     expect(t.trocador.trocar).toHaveBeenCalledTimes(1)
   })
+  it('troca que falha leva o detalhe (pedido e resposta bruta) para exportar', async () => {
+    const t = montar2({ saldo: 1500, rec: { ...rec, prompt: 'Ganhe XP' }, trocar: async () => ({ ok: false, erro: 'PROPERTIES_MISMATCH', protocolo: false, bruto: 'HTTP 200\n{"error":"PROPERTIES_MISMATCH"}' }) })
+    t.red.gatilho(); await t.r.avancar(3000)
+    const ev = t.eventos().find((e) => e.tipo === 'troca_falhou')
+    expect(ev.detalhe).toContain('Canal: c')
+    expect(ev.detalhe).toContain('Recompensa: Pokébola (id R, custo 1000)')
+    expect(ev.detalhe).toContain('Descrição: Ganhe XP')
+    expect(ev.detalhe).toContain('Saldo antes: 1500')
+    expect(ev.detalhe).toContain('{"error":"PROPERTIES_MISMATCH"}')
+  })
   it('evento troca_ok com título, custo e valor', async () => {
     const t = montar2({ saldo: 1000 })
     t.red.gatilho(); await t.r.avancar(3000)

@@ -40,6 +40,10 @@ describe('ContaTwitch', () => {
     const r = mapearRecompensa({ id: 'x', title: 't', cost: 5, isEnabled: true, isPaused: false, isInStock: true, cooldownExpiresAt: '2026-12-08T12:00:00Z', maxPerStreamSetting: { isEnabled: true, maxPerStream: 10 }, maxPerUserPerStreamSetting: { isEnabled: false, maxPerUserPerStream: 0 }, isUserInputRequired: true }, 0)
     expect(r).toMatchObject({ cooldownAte: Date.parse('2026-12-08T12:00:00Z'), maxPorStream: 10, maxPorUsuarioPorStream: undefined, pedeTexto: true })
   })
+  it('mapearRecompensa guarda a descrição (prompt), que a troca precisa repetir', () => {
+    expect(mapearRecompensa({ id: 'x', title: 't', cost: 5, prompt: 'Ganhe XP' }, 0).prompt).toBe('Ganhe XP')
+    expect(mapearRecompensa({ id: 'x', title: 't', cost: 5 }, 0).prompt).toBeNull()
+  })
 })
 
 // ---- comportamento do TCPMv2 (WebSocketsPool.on_message, run loop) ----

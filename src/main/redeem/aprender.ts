@@ -14,7 +14,9 @@ const HEADERS_TWITCH = ['client-id', 'client-integrity', 'client-version', 'x-de
 const FORA_KICK = /^(cookie|user-agent|authorization|content-length|host|connection|accept-encoding|accept-language|priority|sec-ch-[a-z-]+|sec-fetch-[a-z-]+)$/i
 
 const MARCADORES_TWITCH: Record<string, string> = {
-  rewardID: '{{rewardId}}', cost: '{{cost}}', transactionID: '{{transactionId}}', channelID: '{{channelId}}', title: '{{title}}'
+  rewardID: '{{rewardId}}', cost: '{{cost}}', transactionID: '{{transactionId}}', channelID: '{{channelId}}', title: '{{title}}',
+  // A descrição muda por recompensa: fixar a da troca ensinada dá PROPERTIES_MISMATCH nas outras.
+  prompt: '{{prompt}}'
 }
 
 function ehObjeto(v: unknown): v is Record<string, any> { return !!v && typeof v === 'object' && !Array.isArray(v) }
@@ -44,12 +46,16 @@ function extrairTwitch(d: { method: string; url: string; headers: Record<string,
   return { plataforma: 'twitch', method: 'POST', url: d.url, headers, body: JSON.stringify(Array.isArray(j) ? [copia] : copia) }
 }
 
-/** Troca, em qualquer profundidade, valores iguais ao rewardId por {{rewardId}} (e `cost` igual ao custo por {{cost}}). */
+/** Troca, em qualquer profundidade, valores iguais ao rewardId por {{rewardId}} (e `cost` igual ao custo por {{cost}});
+ *  `transaction_id` vira {{transactionId}}: repetir o capturado faz a Kick recusar como troca duplicada. */
 function marcarKick(v: any, alvo: AlvoMolde): any {
   if (Array.isArray(v)) return v.map((x) => marcarKick(x, alvo))
   if (ehObjeto(v)) {
     const r: Record<string, any> = {}
-    for (const [k, x] of Object.entries(v)) r[k] = k === 'cost' && Number(x) === alvo.cost ? '{{cost}}' : marcarKick(x, alvo)
+    for (const [k, x] of Object.entries(v)) {
+      r[k] = k === 'cost' && Number(x) === alvo.cost ? '{{cost}}'
+        : /^transaction_?id$/i.test(k) && typeof x === 'string' ? '{{transactionId}}' : marcarKick(x, alvo)
+    }
     return r
   }
   if ((typeof v === 'string' || typeof v === 'number') && String(v) === alvo.rewardId) return '{{rewardId}}'

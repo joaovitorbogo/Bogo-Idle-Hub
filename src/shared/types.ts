@@ -85,6 +85,8 @@ export interface EventoHub {
   valor?: number
   /** Regra de troca que gerou o evento (troca_ok): base do contador "máx. por dia". */
   regraId?: string
+  /** Detalhe técnico (troca_falhou: pedido e resposta bruta, sem tokens), para o "Exportar .txt". */
+  detalhe?: string
 }
 
 export interface Recompensa {
@@ -100,6 +102,8 @@ export interface Recompensa {
   resgatadasNoStream?: number
   resgatadasPorMimNoStream?: number
   pedeTexto: boolean
+  /** Descrição da recompensa (Twitch): a troca precisa repetir igual, senão vem PROPERTIES_MISMATCH. */
+  prompt?: string | null
 }
 
 export interface CanalStatus { slug: string; aoVivo: boolean; assistindo: boolean; saldo?: number }
@@ -160,7 +164,7 @@ export interface MoldeTroca {
   method: string
   url: string
   headers: Record<string, string>
-  body: string // com marcadores {{rewardId}} {{cost}} {{transactionId}} {{channelId}} {{title}}
+  body: string // com marcadores {{rewardId}} {{cost}} {{transactionId}} {{channelId}} {{title}} {{prompt}}
 }
 
 export const CONFIG_PADRAO: Configuracoes = {
