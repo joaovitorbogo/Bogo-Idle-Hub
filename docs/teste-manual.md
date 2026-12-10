@@ -75,6 +75,18 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   vazia.
 - [ ] Troca que o jogo recusa (ex.: pokémon anunciado no Mercado): um alerta só, a conta volta para a hunt e não fica
   indo ao Centro a cada intervalo.
+- [ ] Zerar sessão (Relatório e Início): o ↺ no canto de um cartão PokeIdle zera só aquela conta (o painel de sessão
+  do jogo não fica aberto se estava fechado); "Zerar todas" pede confirmação e zera todas as contas PokeIdle ligadas.
+  Repetir em menos de 5 s mostra "Aguarde alguns segundos". One Piece não mostra os botões.
+- [ ] Regra de troca para todos os canais: editor da conta Twitch/Kick → Adicionar regra → marcar "Todos os canais" →
+  escolher a recompensa. A linha mostra "Todos os canais"; o Histórico mostra as trocas com o canal real de cada uma.
+- [ ] Auto Hunt inteligente (só dá para ver com evento de XP real): editor da conta PokeIdle → Auto Hunt → Trocar de
+  hunt sozinho → Auto Hunt inteligente e a %. Com evento >= X%, o Histórico mostra "Auto Hunt: evento de +N% XP, indo
+  para a melhor hunt de XP" e a conta vai ao topo do ranking por XP em qualquer região; no fim, "evento de XP acabou"
+  e ela volta à Outland/Pokédex/ordem do painel.
+- [ ] AutoBoost XP: com uma regra de buff XP (de preferência "Só durante evento de XP") na conta Twitch/Kick vinculada,
+  o farm resgata até o buff cobrir o fim do evento (pode passar em até um resgate). Sem regra, o editor do Auto Hunt
+  avisa.
 
 ## One Piece Idle
 
