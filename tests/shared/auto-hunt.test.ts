@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizarAutoHunt, iconeSeguro, estoqueDe } from '../../src/shared/auto-hunt'
+import { normalizarAutoHunt, iconeSeguro, estoqueDe, sanitizarParcial, mesclarAutoHunt } from '../../src/shared/auto-hunt'
 
 describe('normalizarAutoHunt', () => {
   it('aplica padrões e tipos', () => {
@@ -19,6 +19,25 @@ describe('normalizarAutoHunt', () => {
   it('entrada inválida vira padrão e preserva pokedexAntes', () => {
     expect(normalizarAutoHunt(null).trocarHunt).toBe(false)
     expect(normalizarAutoHunt({ modo: 'zzz', pokedexAntes: { a: 1 } })).toMatchObject({ modo: 'melhor', pokedexAntes: { a: 1 } })
+  })
+})
+
+describe('Auto Hunt inteligente (config)', () => {
+  it('padrões: desligado, 50%, sem AutoBoost', () => {
+    const c = normalizarAutoHunt({})
+    expect(c.inteligente).toBe(false)
+    expect(c.eventoMinPct).toBe(50)
+    expect(c.autoBoostXp).toBe(false)
+  })
+  it('valida a %: inteiro entre 1 e 1000', () => {
+    expect(normalizarAutoHunt({ eventoMinPct: 0 }).eventoMinPct).toBe(1)
+    expect(normalizarAutoHunt({ eventoMinPct: 74.6 }).eventoMinPct).toBe(75)
+    expect(normalizarAutoHunt({ eventoMinPct: 5000 }).eventoMinPct).toBe(1000)
+    expect(normalizarAutoHunt({ eventoMinPct: 'x' }).eventoMinPct).toBe(50)
+  })
+  it('parcial e mescla levam os campos novos', () => {
+    expect(sanitizarParcial({ inteligente: 1, autoBoostXp: 0, eventoMinPct: 30 })).toEqual({ inteligente: true, autoBoostXp: false, eventoMinPct: 30 })
+    expect(mesclarAutoHunt({ inteligente: true }, { eventoMinPct: 80 })).toEqual({ inteligente: true, eventoMinPct: 80 })
   })
 })
 

@@ -3,11 +3,18 @@ export const CHAVE_AUTO_HUNT = 'hub_auto_hunt'
 export const CHAVE_AUTO_LOJA = 'hub_auto_loja'
 /** `{ chave: quantidade }` dos itens da loja, publicado pela página (com freio de 5 s). */
 export const CHAVE_AUTO_ESTOQUE = 'hub_auto_estoque'
+/** % mínima do evento de XP para o Auto Hunt inteligente agir (padrão). */
+export const EVENTO_MIN_PADRAO = 50
 
 export interface RegraCompra { min: number; alvo: number }
 export interface AutoHuntCfg {
   trocarHunt: boolean
   soOutland: boolean
+  /** Auto Hunt inteligente: com evento de XP >= eventoMinPct, vai para a melhor hunt de XP. */
+  inteligente: boolean
+  eventoMinPct: number
+  /** Subopção do inteligente: resgata o XP da Twitch/Kick até o fim do evento. */
+  autoBoostXp: boolean
   reporEstoque: boolean
   modo: 'melhor' | 'pokedex'
   reservaOuro: number
@@ -31,6 +38,11 @@ export function estoqueDe(v: unknown): Record<string, number> {
 }
 
 const inteiro = (v: unknown): number => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0 }
+/** % do evento: inteiro de 1 a 1000; inválido = padrão. */
+const pctMin = (v: unknown): number => {
+  const n = Math.round(Number(v))
+  return v === undefined || v === null || v === '' || !Number.isFinite(n) ? EVENTO_MIN_PADRAO : Math.min(1000, Math.max(1, n))
+}
 
 /** Valida a config: booleanos, números inteiros >= 0 e `alvo` nunca menor que `min`. */
 export function normalizarAutoHunt(v: unknown): AutoHuntCfg {
@@ -45,6 +57,9 @@ export function normalizarAutoHunt(v: unknown): AutoHuntCfg {
   return {
     trocarHunt: !!o.trocarHunt,
     soOutland: !!o.soOutland,
+    inteligente: !!o.inteligente,
+    eventoMinPct: pctMin(o.eventoMinPct),
+    autoBoostXp: !!o.autoBoostXp,
     reporEstoque: !!o.reporEstoque,
     modo: o.modo === 'pokedex' ? 'pokedex' : 'melhor',
     reservaOuro: o.reservaOuro === undefined ? 5000 : inteiro(o.reservaOuro),
@@ -59,7 +74,8 @@ const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'obje
 export function sanitizarParcial(v: unknown): Partial<AutoHuntCfg> {
   const o = objeto(v)
   const out: Partial<AutoHuntCfg> = {}
-  for (const k of ['trocarHunt', 'soOutland', 'reporEstoque'] as const) if (k in o) out[k] = !!o[k]
+  for (const k of ['trocarHunt', 'soOutland', 'reporEstoque', 'inteligente', 'autoBoostXp'] as const) if (k in o) out[k] = !!o[k]
+  if ('eventoMinPct' in o) out.eventoMinPct = pctMin(o.eventoMinPct)
   if ('modo' in o) out.modo = o.modo === 'pokedex' ? 'pokedex' : 'melhor'
   if ('reservaOuro' in o) out.reservaOuro = inteiro(o.reservaOuro)
   if ('pokedexAntes' in o) out.pokedexAntes = o.pokedexAntes ?? null
