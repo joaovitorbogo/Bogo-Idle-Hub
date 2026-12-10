@@ -41,4 +41,15 @@ describe('zerarSessoes', () => {
     t.executar.mockRejectedValueOnce(new Error('página recarregando'))
     expect(await zerarSessoes(t.d, ['p1'])).toEqual({ p1: 'pulada' })
   })
+  it('script que nunca responde (conta recarregou): pulada depois do limite de tempo', async () => {
+    vi.useFakeTimers()
+    try {
+      const t = deps()
+      t.executar.mockImplementationOnce(() => new Promise<string>(() => {}))
+      const p = zerarSessoes(t.d, ['p1'])
+      await vi.advanceTimersByTimeAsync(5001)
+      expect(await p).toEqual({ p1: 'pulada' })
+      expect(t.zerar).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
 })

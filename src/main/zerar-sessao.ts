@@ -12,6 +12,8 @@ export interface DepsZerar {
   registrar: (e: Omit<EventoHub, 'ts'>) => void
 }
 
+/** Limite da chamada ao jogo: a conta pode recarregar no meio e a promessa nunca resolver. */
+const TEMPO_LIMITE_MS = 5000
 const ONLINE = new Set(['conectada', 'voltou_sozinha'])
 const RESULTADOS = new Set<ResultadoZerar>(['ok', 'espera', 'sem_botao', 'pulada'])
 
@@ -26,10 +28,15 @@ export async function zerarSessoes(d: DepsZerar, perfilIds?: string[]): Promise<
     const executar = d.executar(p.id)
     if (!ONLINE.has(estados[p.id] ?? '') || !executar) { out[p.id] = 'pulada'; return }
     let r: ResultadoZerar = 'pulada'
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const v = await executar(scriptZerarSessao(reset))
+      // A conta pode recarregar no meio da chamada e a promessa nunca resolver: limite de tempo.
+      const v = await Promise.race([
+        executar(scriptZerarSessao(reset)),
+        new Promise<undefined>((res) => { timer = setTimeout(() => res(undefined), TEMPO_LIMITE_MS) })
+      ])
       if (RESULTADOS.has(v as ResultadoZerar)) r = v as ResultadoZerar
-    } catch { /* página recarregando ou fechada */ }
+    } catch { /* página recarregando ou fechada */ } finally { clearTimeout(timer) }
     out[p.id] = r
     if (r === 'ok') d.zerarEstatisticas(p.id)
   }))
