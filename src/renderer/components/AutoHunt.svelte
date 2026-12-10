@@ -4,6 +4,7 @@
   import { CHAVE_AUTO_ESTOQUE, CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, estoqueDe, iconeSeguro, mesclarAutoHunt, normalizarAutoHunt, type AutoHuntCfg, type ItemLoja } from '../../shared/auto-hunt'
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
+  import { dados } from '../lib/stores'
 
   // `onrascunho`: perfil ainda não salvo (o main recusa storage de perfil inexistente). Nada é lido nem gravado aqui;
   // cada mudança vai para o editor, que grava tudo junto ao salvar o perfil.
@@ -18,6 +19,13 @@
   let pronto = $state(false)
 
   const grupos = $derived([...new Set(loja.map((i) => i.grupo))].map((g) => ({ nome: g, itens: loja.filter((i) => i.grupo === g) })))
+
+  // AutoBoost: alguma conta de stream vinculada a este perfil tem regra ativa com buff XP?
+  const temRegraXp = $derived.by(() => {
+    const p = $dados?.perfis.find((x) => x.id === perfilId)
+    const ids = [p?.twitchId, p?.kickId].filter((x): x is string => !!x)
+    return ($dados?.contas ?? []).some((c) => ids.includes(c.id) && c.regras.some((r) => r.ativa && r.buff === 'xp'))
+  })
 
   function carregar() {
     if (onrascunho) { pronto = true; return }
@@ -59,6 +67,18 @@
     <strong>{$t('auto.titulo')}</strong>
     <label class="check"><input type="checkbox" checked={cfg.trocarHunt} onchange={(e) => salvar({ trocarHunt: e.currentTarget.checked })} /> {$t('auto.trocar')}</label>
     <label class="check"><input type="checkbox" checked={cfg.soOutland} onchange={(e) => salvar({ soOutland: e.currentTarget.checked })} /> {$t('auto.outland')}</label>
+    {#if cfg.trocarHunt}
+      <label class="check" title={$t('auto.inteligente_dica')}><input type="checkbox" checked={cfg.inteligente} onchange={(e) => salvar({ inteligente: e.currentTarget.checked })} /> {$t('auto.inteligente')}</label>
+      {#if cfg.inteligente}
+        <div class="compras">
+          <label class="reserva">{$t('auto.evento_a')}
+            <input type="number" min="1" max="1000" step="5" value={cfg.eventoMinPct} onchange={(e) => salvar({ eventoMinPct: Number(e.currentTarget.value) })} />
+            {$t('auto.evento_b')}</label>
+          <label class="check" title={$t('auto.boost_dica')}><input type="checkbox" checked={cfg.autoBoostXp} onchange={(e) => salvar({ autoBoostXp: e.currentTarget.checked })} /> {$t('auto.boost')}</label>
+          {#if cfg.autoBoostXp && !temRegraXp}<span class="mudo aviso">{$t('auto.boost_sem_regra')}</span>{/if}
+        </div>
+      {/if}
+    {/if}
     <label class="check"><input type="checkbox" checked={cfg.reporEstoque} onchange={(e) => salvar({ reporEstoque: e.currentTarget.checked })} /> {$t('auto.repor')}</label>
     {#if cfg.reporEstoque}
       <div class="compras">
@@ -116,5 +136,6 @@
   .nome small { color: var(--texto2); font-size: 11px; }
   .tem { font-variant-numeric: tabular-nums; color: var(--texto); }
   .tem.baixo { color: var(--aviso, #ffb02e); }
+  .aviso { color: var(--aviso, #ffb02e); }
   .tabela input { width: 100%; min-width: 0; text-align: right; }
 </style>
