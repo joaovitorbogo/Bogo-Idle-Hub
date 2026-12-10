@@ -9,6 +9,7 @@
   import type { EstadoStream } from '../../shared/types'
   import IconeStream from './IconeStream.svelte'
   import CartaoSessao from './CartaoSessao.svelte'
+  import ZerarSessao from './ZerarSessao.svelte'
 
   let mini = $state(false)
   let configAberta = $state(false)
@@ -84,7 +85,10 @@
       {/if}
 
       <section class="resumo">
-        <div>{$t('rel.contas_abertas', { n: ligados.length })} · RAM <b>{$perf ? ram($perf.total.ramMB) : '—'}</b></div>
+        <div class="linha-topo">
+          <span>{$t('rel.contas_abertas', { n: ligados.length })} · RAM <b>{$perf ? ram($perf.total.ramMB) : '—'}</b></span>
+          <ZerarSessao />
+        </div>
         {#each plataformas as p (p.plat)}
           <div class="plat">
             <i class="dot" style:background={p.estado ? corEstadoStream[p.estado] : 'var(--cinza)'}></i>
@@ -102,6 +106,7 @@
           {#each g.lista as p (p.id)}
             {@const est = $estados[p.id] ?? 'desligada'}
             {@const s = $estatisticas[p.id]}
+            <div class="cartao-conta">
             <button class="conta" onclick={() => focar(p.id)} title={$t('rel.abrir')}>
               <div class="topo">
                 <i class="dot" style:background={corEstadoConta[est]}></i>
@@ -119,6 +124,8 @@
                 </div>
               {/each}
             </button>
+            <span class="zerar-uma"><ZerarSessao perfilIds={[p.id]} /></span>
+            </div>
           {/each}
         </div>
       {:else}
@@ -130,6 +137,10 @@
 </div>
 
 <style>
+  .linha-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .cartao-conta { position: relative; }
+  .zerar-uma { position: absolute; top: 6px; right: 6px; }
+  .conta .topo { padding-right: 22px; }
   .rel { height: 100vh; display: flex; flex-direction: column; background: var(--fundo); border: 1px solid var(--borda2); border-radius: 10px; overflow: hidden; }
   header { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--borda); -webkit-app-region: drag; user-select: none; }
   .mini header { border-bottom: none; height: 100%; padding-block: 0; }

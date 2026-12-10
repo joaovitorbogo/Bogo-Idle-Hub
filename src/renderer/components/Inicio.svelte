@@ -9,6 +9,7 @@
   import { t } from '../lib/i18n'
   import { corEstadoConta, duracao, numero } from '../lib/visual'
   import CartaoSessao from './CartaoSessao.svelte'
+  import ZerarSessao from './ZerarSessao.svelte'
   import IconeStream from './IconeStream.svelte'
   import Icone from './Icone.svelte'
 
@@ -101,12 +102,14 @@
     <section class="bloco contas">
       <div class="cab">
         <h2>{$t('ini.resumo')} <small>{$t('rel.online', { n: ligados.length - comProblema, m: ligados.length })}</small></h2>
+        <ZerarSessao />
         <button class="acao" class:ligado={relatorioAberto} onclick={onrelatorio}><Icone nome="relatorio" tamanho={14} /> {$t('rodape.relatorio')}</button>
       </div>
       <div class="grade">
         {#each ligados as p (p.id)}
           {@const est = $estados[p.id] ?? 'desligada'}
           {@const s = $estatisticas[p.id]}
+          <div class="cartao-conta">
           <button class="conta" onclick={() => focar(p.id)} title={$t('rel.abrir')}>
             <div class="topo">
               <i class="dot" style:background={corEstadoConta[est]}></i>
@@ -116,6 +119,8 @@
             {#if $jogos.length > 1}<span class="meta">{nomeJogo(p.gameId)}</span>{/if}
             <CartaoSessao resumo={s} {cfg} />
           </button>
+          <span class="zerar-uma"><ZerarSessao perfilIds={[p.id]} /></span>
+          </div>
         {:else}
           <p class="vazio">{$t('rel.vazio')}</p>
         {/each}
@@ -197,6 +202,9 @@
 </div>
 
 <style>
+  .cartao-conta { position: relative; }
+  .zerar-uma { position: absolute; top: 6px; right: 6px; }
+  .conta .topo { padding-right: 22px; }
   .inicio { height: 100%; overflow-y: auto; padding: 22px 26px 28px; display: flex; flex-direction: column; gap: 22px; }
   .faixa { border: 1px solid var(--borda); border-radius: 16px; padding: 26px 28px; background:
     radial-gradient(120% 140% at 100% 0%, rgba(139, 92, 246, 0.28), transparent 55%),
