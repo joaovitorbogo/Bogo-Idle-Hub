@@ -128,3 +128,14 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   A trava de saída da hunt (`saidaLivre`, o campo pelos pacotes `campo.init`/`campo` e o `desvio` do relógio do
   servidor) é copiada do `auto-capture/src/auto.js`, sem mudar o arquivo da extensão.
   Ao trazer uma versão nova da extensão, mantenha a pasta `treinador/` como está.
+
+## Patch: Auto Hunt inteligente (eventos de XP) — `auto-capture/src/auto.js`
+
+- Config nova em `hub_auto_hunt`: `inteligente`, `eventoMinPct` (1–1000, padrão 50) e `autoBoostXp` (este só é lido
+  pelo Hub, para os resgates da Twitch/Kick). `sanitizar` aceita os três.
+- `pctEventoXp`/`modoEvento`: com `trocarHunt` + `inteligente` e `eu.evento` ativo com XP >= `eventoMinPct` (a maior
+  % entre treinador e pokémon, como a faixa do evento do jogo), `decidirHunt` pede o ranking por XP
+  (`ordem: 'xp'`) e vai ao primeiro viável de qualquer região; o Modo Pokédex fica pausado (`modoPokedex` falso e
+  `restaurarAntes`). Sem evento, o caminho de sempre.
+- Avisa o Hub (`idleHub.report` tipo `info`) só na virada: "evento de +N% XP, indo para a melhor hunt de XP" e
+  "evento de XP acabou, voltando para a hunt normal". O rótulo do bloco mostra "evento +N% XP".

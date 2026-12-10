@@ -42,7 +42,7 @@
 
   // modo: 'melhor' | 'pokedex'. pokedexAntes: o arremesso e o pokémon em campo de antes do Modo
   // Pokédex mexer neles, para devolver quando ele sair (D-09); fica salvo para sobreviver a um F5.
-  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
+  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, inteligente: false, eventoMinPct: 50, autoBoostXp: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
   const lerJson = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
   const salvo = lerJson(CHAVE_CFG, {});
   const cfg = { ...PADRAO, ...salvo, regras: { ...salvo.regras } };
@@ -69,7 +69,12 @@
   function sanitizar(v) {
     const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const out = {};
-    for (const k of ['trocarHunt', 'soOutland', 'reporEstoque']) if (k in o) out[k] = !!o[k];
+    for (const k of ['trocarHunt', 'soOutland', 'reporEstoque', 'inteligente', 'autoBoostXp']) if (k in o) out[k] = !!o[k];
+    // PATCH Hub: % mínima do evento de XP do Auto Hunt inteligente (a mesma validação de src/shared/auto-hunt.ts).
+    if ('eventoMinPct' in o) {
+      const n = Math.round(Number(o.eventoMinPct));
+      out.eventoMinPct = o.eventoMinPct === null || o.eventoMinPct === '' || !Number.isFinite(n) ? 50 : Math.min(1000, Math.max(1, n));
+    }
     if ('modo' in o) out.modo = o.modo === 'pokedex' ? 'pokedex' : 'melhor';
     if ('reservaOuro' in o) out.reservaOuro = inteiro(o.reservaOuro);
     if ('pokedexAntes' in o) out.pokedexAntes = o.pokedexAntes ?? null;
@@ -348,7 +353,7 @@
   let plano = null; // { total, pegas, fila: [{ slug, nome, nivel, regiao, pk, kph, faltam }], atual }
 
   const ehVip = () => !!eu?.loja?.vip;
-  const modoPokedex = () => cfg.modo === 'pokedex' && ehVip();
+  const modoPokedex = () => cfg.modo === 'pokedex' && ehVip() && !modoEvento(); // PATCH Hub: o evento pausa o Pokédex
   const huntPorSlug = (slug) => (welcome?.hunts ?? []).find((h) => h.slug === slug) ?? null;
   /** A chave da espécie na Pokédex, pelo módulo do jogo; null se ela não conta na Pokédex. */
   const chaveDex = (pokeId) => {
@@ -456,7 +461,37 @@
 
   // ---- a hunt ----------------------------------------------------------------------------
 
+  // PATCH Hub: Auto Hunt inteligente. Com evento de XP (`eu.evento`) >= eventoMinPct, a melhor hunt de XP em todas
+  // as regiões, sem o Modo Pokédex; fora dele, o caminho de sempre. `pctEventoXp` é a cópia da de
+  // src/shared/evento-xp.ts (a % da faixa do evento do jogo: a maior entre treinador e pokémon).
+  function pctEventoXp(ev, agora) {
+    if (!ev || typeof ev !== 'object') return 0;
+    const fim = Number(ev.terminaEm);
+    if (!Number.isFinite(fim) || fim <= agora) return 0;
+    const p = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+    return Math.max(p(ev.xpTreinadorPct), p(ev.xpPokemonPct));
+  }
+  /** A % do evento que vale para o Auto Hunt agora (0 = fora do modo evento). */
+  function modoEvento() {
+    if (!cfg.trocarHunt || !cfg.inteligente) return 0;
+    const p = pctEventoXp(eu?.evento, agoraServidor());
+    return p >= cfg.eventoMinPct ? p : 0;
+  }
+  /** O topo: no evento, o primeiro viável do ranking por XP; senão, `escolherTopo` com o Só Outland. */
+  function escolherTopoComEvento(linhas, c, pct) {
+    if (c.inteligente && pct >= c.eventoMinPct) return linhas?.find((l) => !l.inviavel);
+    return escolherTopo(linhas, c.soOutland);
+  }
+  let eventoAvisado = 0; // a % do último aviso "entrou no evento" (0 = fora)
+  function avisarHub(texto) {
+    try { root.idleHub?.report({ tipo: 'info', texto: 'Auto Hunt: ' + texto }); } catch { /* sem Hub */ }
+  }
+
   async function decidirHunt() {
+    const pct = modoEvento();
+    if (pct && !eventoAvisado) avisarHub(`evento de +${pct}% XP, indo para a melhor hunt de XP`);
+    if (!pct && eventoAvisado) avisarHub('evento de XP acabou, voltando para a hunt normal');
+    eventoAvisado = pct;
     if (modoPokedex()) {
       plano = await planejarPokedex();
       atualizarProgresso();
@@ -469,10 +504,11 @@
       restaurarAntes();
     } else {
       plano = null;
+      if (pct) restaurarAntes(); // PATCH Hub: o evento devolve o arremesso e o pokémon de antes do Pokédex
     }
     // `soLiberadas`: o servidor recusa hunt acima do nível do treinador.
-    const r = await PIH.analisarAtivo?.({ soLiberadas: true });
-    const topo = escolherTopo(r?.linhas, cfg.soOutland);
+    const r = await PIH.analisarAtivo?.(pct ? { soLiberadas: true, ordem: 'xp' } : { soLiberadas: true });
+    const topo = escolherTopoComEvento(r?.linhas, cfg, pct);
     huntDesejada = topo && !topo.inviavel && topo.slug !== huntAtual ? topo.slug : null;
   }
 
@@ -558,7 +594,11 @@
   // Automações e mudar junto quando o jogo mudar o visual. O interruptor é o
   // `input[type=checkbox]` global dele.
   let configAberta = false;
-  const rotuloEstado = () => (cfg.trocarHunt && cfg.reporEstoque ? 'ligada' : cfg.trocarHunt || cfg.reporEstoque ? 'parcial' : 'desligada');
+  const rotuloEstado = () => {
+    const pct = modoEvento();
+    if (pct) return `evento +${pct}% XP`; // PATCH Hub
+    return cfg.trocarHunt && cfg.reporEstoque ? 'ligada' : cfg.trocarHunt || cfg.reporEstoque ? 'parcial' : 'desligada';
+  };
 
   const CHEVRON = '<svg class="ico-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z" fill="currentColor"/></svg>';
 
@@ -727,6 +767,6 @@
 
   PIH.auto = {
     blocoPainel, ligarPainel, avaliar, cfg,
-    _interno: { escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano, pulso },
+    _interno: { pctEventoXp, escolherTopoComEvento, modoEvento, decidirHunt, escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano, pulso },
   };
 })(globalThis);

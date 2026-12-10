@@ -30,6 +30,8 @@ function carregar(opts: { local?: Record<string, string>; storage?: Record<strin
     console, Intl, Date, JSON, Math, Number, String, Object, Array, Map, Set, Promise, URL
   }
   ctx.globalThis = ctx
+  const reports: unknown[] = []
+  ctx.idleHub = { report: (r: unknown) => { reports.push(r) } }
   if (opts.origem) ctx.location = { origin: opts.origem }
   if (opts.agora) ctx.Date = { now: opts.agora }
   const handlers: Record<string, (m: unknown) => void> = {}
@@ -38,7 +40,7 @@ function carregar(opts: { local?: Record<string, string>; storage?: Record<strin
   vm.createContext(ctx)
   vm.runInContext(CODIGO, ctx)
   const auto = (ctx.__pokeidleHunt as any).auto
-  return { auto, local, storage, ouvintes, sets, timeouts, liberar, handlers, interno: auto._interno, pih: ctx.__pokeidleHunt as Record<string, unknown> }
+  return { reports, auto, local, storage, ouvintes, sets, timeouts, liberar, handlers, interno: auto._interno, pih: ctx.__pokeidleHunt as Record<string, unknown> }
 }
 const tick = () => new Promise((r) => setImmediate(r))
 
@@ -262,5 +264,52 @@ describe('auto.js: pulso para o Hub (PATCH Hub)', () => {
     await tick(); await tick()
     interno.pulso()
     expect(storage.hub_pulso).toMatchObject({ ativo: false, semJogoDesde: 0 })
+  })
+})
+
+describe('auto.js: Auto Hunt inteligente (evento de XP)', () => {
+  const linhas = [
+    { slug: 'kanto-a', regiao: 'kanto' },
+    { slug: 'outland-b', regiao: 'outland' }
+  ]
+  const base = { soOutland: true, inteligente: true, eventoMinPct: 50 }
+
+  it('pctEventoXp: a mesma regra do Hub (maior das duas, só ativo)', () => {
+    const { interno } = carregar()
+    expect(interno.pctEventoXp({ xpTreinadorPct: 20, xpPokemonPct: 75, terminaEm: 2000 }, 1000)).toBe(75)
+    expect(interno.pctEventoXp({ xpTreinadorPct: 100, xpPokemonPct: 100, terminaEm: 1000 }, 1000)).toBe(0)
+    expect(interno.pctEventoXp(null, 1000)).toBe(0)
+  })
+  it('evento >= X%: o topo geral, ignorando Só Outland', () => {
+    expect(carregar().interno.escolherTopoComEvento(linhas, base, 50).slug).toBe('kanto-a')
+  })
+  it('evento abaixo de X% ou inteligente desligado: o caminho normal (Só Outland)', () => {
+    const { interno } = carregar()
+    expect(interno.escolherTopoComEvento(linhas, base, 49).slug).toBe('outland-b')
+    expect(interno.escolherTopoComEvento(linhas, { ...base, inteligente: false }, 100).slug).toBe('outland-b')
+  })
+  it('evento: pula a hunt inviável do topo', () => {
+    const l = [{ slug: 'x', regiao: 'kanto', inviavel: true }, ...linhas]
+    expect(carregar().interno.escolherTopoComEvento(l, base, 80).slug).toBe('kanto-a')
+  })
+
+  it('decidirHunt no evento pede o ranking por XP e avisa o Hub só na virada', async () => {
+    const pedidos: unknown[] = []
+    const t = carregar({ storage: { hub_auto_hunt: { trocarHunt: true, soOutland: true, inteligente: true, eventoMinPct: 50 } } })
+    await tick(); await tick()
+    ;(t.pih as any).analisarAtivo = async (extra: unknown) => { pedidos.push(extra); return { linhas } }
+    t.handlers.estado({ huntSlug: 'outland-b', evento: { xpTreinadorPct: 100, xpPokemonPct: 100, terminaEm: Date.now() + 3_600_000 } })
+    await t.interno.decidirHunt()
+    expect(pedidos.at(-1)).toEqual({ soLiberadas: true, ordem: 'xp' })
+    expect(t.interno.modoEvento()).toBe(100)
+    await t.interno.decidirHunt()
+    t.handlers.estado({ huntSlug: 'kanto-a', evento: null })
+    await t.interno.decidirHunt()
+    expect(pedidos.at(-1)).toEqual({ soLiberadas: true })
+    expect(t.interno.modoEvento()).toBe(0)
+    expect(t.reports.map((r: any) => r.texto)).toEqual([
+      'Auto Hunt: evento de +100% XP, indo para a melhor hunt de XP',
+      'Auto Hunt: evento de XP acabou, voltando para a hunt normal'
+    ])
   })
 })
