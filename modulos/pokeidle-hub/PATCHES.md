@@ -136,6 +136,7 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
 - `pctEventoXp`/`modoEvento`: com `trocarHunt` + `inteligente` e `eu.evento` ativo com XP >= `eventoMinPct` (a maior
   % entre treinador e pokémon, como a faixa do evento do jogo), `decidirHunt` pede o ranking por XP
   (`ordem: 'xp'`) e vai ao primeiro viável de qualquer região; o Modo Pokédex fica pausado (`modoPokedex` falso e
-  `restaurarAntes`). Sem evento, o caminho de sempre.
+  `restaurarAntes`). O pedido leva `regiao: 'todas'` para ignorar a aba de região salva no painel (`prefs.regiao`).
+  Sem evento, o caminho de sempre.
 - Avisa o Hub (`idleHub.report` tipo `info`) só na virada: "evento de +N% XP, indo para a melhor hunt de XP" e
   "evento de XP acabou, voltando para a hunt normal". O rótulo do bloco mostra "evento +N% XP".

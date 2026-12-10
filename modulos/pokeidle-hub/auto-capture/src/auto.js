@@ -506,8 +506,9 @@
       plano = null;
       if (pct) restaurarAntes(); // PATCH Hub: o evento devolve o arremesso e o pokémon de antes do Pokédex
     }
+    // PATCH Hub: no evento a busca é em qualquer região (`regiao: 'todas'`), ignorando a aba salva no painel.
     // `soLiberadas`: o servidor recusa hunt acima do nível do treinador.
-    const r = await PIH.analisarAtivo?.(pct ? { soLiberadas: true, ordem: 'xp' } : { soLiberadas: true });
+    const r = await PIH.analisarAtivo?.(pct ? { soLiberadas: true, ordem: 'xp', regiao: 'todas' } : { soLiberadas: true });
     const topo = escolherTopoComEvento(r?.linhas, cfg, pct);
     huntDesejada = topo && !topo.inviavel && topo.slug !== huntAtual ? topo.slug : null;
   }

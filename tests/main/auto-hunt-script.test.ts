@@ -300,7 +300,7 @@ describe('auto.js: Auto Hunt inteligente (evento de XP)', () => {
     ;(t.pih as any).analisarAtivo = async (extra: unknown) => { pedidos.push(extra); return { linhas } }
     t.handlers.estado({ huntSlug: 'outland-b', evento: { xpTreinadorPct: 100, xpPokemonPct: 100, terminaEm: Date.now() + 3_600_000 } })
     await t.interno.decidirHunt()
-    expect(pedidos.at(-1)).toEqual({ soLiberadas: true, ordem: 'xp' })
+    expect(pedidos.at(-1)).toEqual({ soLiberadas: true, ordem: 'xp', regiao: 'todas' })
     expect(t.interno.modoEvento()).toBe(100)
     await t.interno.decidirHunt()
     t.handlers.estado({ huntSlug: 'kanto-a', evento: null })
