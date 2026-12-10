@@ -208,6 +208,7 @@ export class Redeemer {
         }
         const motivo = await this.trocarEnquantoElegivel(regra, canal)
         if (todos && motivo && MOTIVOS_DA_REGRA.has(motivo)) break
+        if (this.desativadas.has(regra.id) || this.bloqueado) break // desativada/bloqueada no meio: nada de próximos canais
       }
     }
   }

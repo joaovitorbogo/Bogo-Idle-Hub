@@ -228,4 +228,15 @@ describe('Redeemer — regra para todos os canais', () => {
     red.gatilho(); await r.avancar(60_000)
     expect(trocador.trocar).toHaveBeenCalledTimes(1) // a troca em "a" encheu o buff: "b" não troca
   })
+  it('regra desativada por falhas no meio da passada não segue para os próximos canais', async () => {
+    const r = new RelogioFalso(); const msgs: any[] = []
+    const trocador = { trocar: vi.fn(async (_canal: string) => ({ ok: false, erro: 'TRANSACTION_IN_PROGRESS', protocolo: false })) }
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => 9999,
+      recompensas: () => [rec], atualizarRecompensas: async () => {}, podeTrocar: () => true, rnd: () => 0,
+      regras: () => [{ ...regra, canal: '*' }], canais: () => ['a', 'b'] })
+    for (let i = 0; i < 2; i++) { red.gatilho(); await r.avancar(60_000) }
+    // passada 1: a (falha 1), b (falha 2); passada 2: a (falha 3 → desativa) e para: b não é tentado
+    expect(trocador.trocar.mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'a'])
+    expect(msgs).toContainEqual({ t: 'regra:desativar', contaId: 'c1', regraId: 'g' })
+  })
 })
