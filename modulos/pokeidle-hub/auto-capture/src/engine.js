@@ -29,7 +29,7 @@
 // O DIA SAZONAL (desde 20/10/2026) vem do estado do jogo (`diaSazonal.tipo`) pela opção
 // `tipoDoDia`: nas hunts do Mapa os pokémon da tipagem do dia — o seu e os selvagens — batem o
 // dobro e levam ¼ do dano (`multDanoSazonal`, shared/dia-sazonal.mjs). Com o SHIELD DO NOVATO (desde
-// 17/11/2026: nível abaixo do alvo do Boost dos Atrasados, `escudoSazonal`), o selvagem do tipo do dia
+// 17/11/2026: nível abaixo da mediana do servidor, `loja.medianaServidor` e `escudoSazonal`), o selvagem do tipo do dia
 // bate e aguenta como num dia comum; o seu pokémon do tipo segue com o 2×.
 //
 // O PREY e o BESTIÁRIO (desde 20/11/2026, jogo 1.458) vêm do estado do jogador e das regras do jogo
@@ -639,11 +639,14 @@
     return REGIOES_DO_MAPA.find((r) => r.area === h.area && (r.geracao == null || r.geracao === ger))?.id ?? h.area ?? null;
   }
 
-  // Quem está no Shield do Novato: o mesmo teste do jogo (`escudoDoNovato` do app.js), com o alvo do dia que o
-  // servidor manda na loja. A cópia local cobre um pacote do jogo de antes do Shield.
+  // Quem está no Shield do Novato: o mesmo teste do jogo (`escudoDoNovato` do app.js), com a mediana de nível
+  // que o servidor manda na loja. A cópia local cobre um pacote do jogo de antes do Shield.
+  // PATCH Hub (10/12/2026): o jogo trocou o alvo do Boost dos Atrasados (`loja.alvoAtrasados`) pela
+  // `loja.medianaServidor`; com o alvo velho, quem estava acima da mediana e abaixo do alvo ganhava um
+  // escudo que não tem, e o Auto Hunt mandava caçar o selvagem do tipo do dia (2× no golpe, ¼ no dano).
   function escudoDoNovato(ctx) {
     const doJogo = ctx.mod.sazonal?.escudoSazonal;
-    const nivel = ctx.eu?.level, alvo = ctx.eu?.loja?.alvoAtrasados;
+    const nivel = ctx.eu?.level, alvo = ctx.eu?.loja?.medianaServidor;
     if (doJogo) return doJogo(nivel, alvo);
     return Number(alvo) > 1 && Number(nivel) < Number(alvo);
   }

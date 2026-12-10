@@ -140,3 +140,10 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   Sem evento, o caminho de sempre.
 - Avisa o Hub (`idleHub.report` tipo `info`) só na virada: "evento de +N% XP, indo para a melhor hunt de XP" e
   "evento de XP acabou, voltando para a hunt normal". O rótulo do bloco mostra "evento +N% XP".
+
+## Patch: Shield do Novato pela mediana do servidor — `auto-capture/src/engine.js`
+
+- `escudoDoNovato` lê `eu.loja.medianaServidor` (o que o `escudoDoNovato` do app.js usa; conferido no jogo 1.539.5 em 10/12/2026) no
+  lugar de `eu.loja.alvoAtrasados`. Com o campo velho, quem estava acima da mediana e abaixo do alvo do Boost dos
+  Atrasados ganhava no cálculo um escudo que não tem: o selvagem do tipo do dia entrava como num dia comum, e o
+  "Onde caçar?" e o Auto Hunt escolhiam hunts cheias dele (ex.: Monferno no dia de Lutador).
