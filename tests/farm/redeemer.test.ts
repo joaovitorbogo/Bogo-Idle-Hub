@@ -42,7 +42,7 @@ describe('Redeemer — extras', () => {
   function montar2(o: { saldo?: number; trocar?: any; regras?: any[]; rec?: any; podeTrocar?: boolean; buffs?: () => any; base?: (dia: () => string) => { dia: string; porRegra: Record<string, number> } | undefined } = {}) {
     const r = new RelogioFalso(); const msgs: any[] = []; const st = { saldo: o.saldo ?? 3500, regras: o.regras ?? [regra] }
     const trocador = { trocar: vi.fn(o.trocar ?? (async () => { st.saldo -= 1000; return { ok: true, bruto: '{"ok":1}' } })) }
-    const atualizar = vi.fn(async () => {})
+    const atualizar = vi.fn(async (_c: string) => {})
     const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => st.saldo, recompensas: () => [o.rec ?? rec], atualizarRecompensas: atualizar, regras: () => st.regras, podeTrocar: () => o.podeTrocar ?? true, rnd: () => 0, buffs: o.buffs, trocasBase: o.base ? () => o.base!(() => diaLocal(r.agora())) : undefined })
     const eventos = () => msgs.filter((m) => m.t === 'evento').map((m) => m.evento)
     return { r, msgs, trocador, red, st, atualizar, eventos }
@@ -198,5 +198,34 @@ describe('Redeemer — manter no mínimo X horas de buff', () => {
       atualizarRecompensas: async () => {}, regras: () => [{ ...regra, buff: 'shiny', manterHoras: 2 }], podeTrocar: () => true, rnd: () => 0, buffs: () => undefined })
     red.gatilho(); await r.avancar(5000)
     expect(trocador.trocar).not.toHaveBeenCalled()
+  })
+})
+
+describe('Redeemer — regra para todos os canais', () => {
+  it('percorre os canais da conta, acha a recompensa pelo nome e usa o saldo de cada um', async () => {
+    const r = new RelogioFalso(); const msgs: any[] = []
+    const saldos: Record<string, number> = { a: 1000, b: 0, c: 2000 }
+    const recs: Record<string, any[]> = {
+      a: [{ ...rec, id: 'RA' }], b: [{ ...rec, id: 'RB' }], c: [{ ...rec, id: 'RC', titulo: 'POKÉBOLA' }]
+    }
+    const trocador = { trocar: vi.fn(async (canal: string) => { saldos[canal] -= 1000; return { ok: true } }) }
+    const atualizar = vi.fn(async (_c: string) => {})
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: (c) => saldos[c],
+      recompensas: (c) => recs[c] ?? [], atualizarRecompensas: atualizar, regras: () => [{ ...regra, canal: '*', rewardId: 'RA' }],
+      podeTrocar: () => true, rnd: () => 0, canais: () => ['a', 'b', 'c'] })
+    red.gatilho(); await r.avancar(60_000)
+    expect(trocador.trocar.mock.calls.map((c) => c[0])).toEqual(['a', 'c', 'c'])
+    expect(atualizar.mock.calls.map((c) => c[0])).toEqual(['a', 'c']) // b sem saldo para o custo conhecido: nem atualiza
+    expect(msgs.filter((m) => m.evento?.tipo === 'troca_ok').map((m) => m.evento.canal)).toEqual(['a', 'c', 'c'])
+  })
+  it('para nos outros canais quando o motivo é da regra (buff cheio)', async () => {
+    const r = new RelogioFalso()
+    const trocador = { trocar: vi.fn(async () => ({ ok: true })) }
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: () => {}, trocador, saldo: () => 9999,
+      recompensas: () => [rec], atualizarRecompensas: async () => {}, podeTrocar: () => true, rnd: () => 0,
+      regras: () => [{ ...regra, canal: '*', buff: 'xp', manterHoras: 1 }], canais: () => ['a', 'b'],
+      buffs: () => ({ fim: {}, minutos: 60, lidoEm: 1_700_000_000_000 }) }) // início do RelogioFalso
+    red.gatilho(); await r.avancar(60_000)
+    expect(trocador.trocar).toHaveBeenCalledTimes(1) // a troca em "a" encheu o buff: "b" não troca
   })
 })

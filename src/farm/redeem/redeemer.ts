@@ -5,7 +5,11 @@ import { aleatorio, diaLocal } from '../../shared/relogio'
 import type { Recompensa, RegraTroca } from '../../shared/types'
 import { evento, type Emitir } from '../log'
 import { avaliar, regraDeBuff, TEXTO_MOTIVO, type Motivo } from './elegivel'
+import { CANAL_TODOS, casarRecompensa } from '../../shared/recompensas'
 import { restanteMs, type BuffsConta, type TipoBuff } from '../../shared/buffs'
+
+/** Motivos que valem para a regra toda: numa regra de todos os canais, não adianta tentar o próximo canal. */
+const MOTIVOS_DA_REGRA = new Set<Motivo>(['regra_inativa', 'sem_vinculo', 'limite_dia', 'buff_desconhecido', 'buff_cheio', 'fora_evento'])
 
 /** `bruto`: resposta crua (sem tokens), mostrada no diagnóstico. `transitorio`: erro conhecido e passageiro
  *  (sessão, Cloudflare, limite de requisições, rede) que não conta para desativar a regra (§6.4: só erro desconhecido). */
@@ -59,6 +63,8 @@ export class Redeemer {
     trocasBase?: () => { dia: string; porRegra: Record<string, number> } | undefined
     /** Buffs do jogo lidos da conta de jogo vinculada (PokeIdle), para "manter no mínimo X horas". */
     buffs?: () => BuffsConta | undefined
+    /** Canais da conta, na ordem de prioridade (regra para todos os canais). */
+    canais?: () => string[]
     rnd?: () => number
   }) {
     this.rnd = d.rnd ?? Math.random
@@ -183,30 +189,40 @@ export class Redeemer {
     for (const regra of regras) {
       if (this.parado || this.bloqueado) return
       if (!regra.ativa || this.desativadas.has(regra.id)) continue
-      const canal = norm(regra.canal)
-      if (!atualizados.has(canal)) {
-        atualizados.add(canal)
-        try {
-          await this.d.atualizarRecompensas(canal)
-          this.pendente.delete(canal) // saldo fresco da plataforma: a estimativa não vale mais
-        } catch { /* usa o que já tem */ }
-        if (this.parado) return
+      const todos = regra.canal === CANAL_TODOS
+      const canais = todos ? (this.d.canais?.() ?? []).map(norm) : [norm(regra.canal)]
+      for (const canal of canais) {
+        if (todos) {
+          // Canal sem saldo para o custo já conhecido da recompensa: nem busca a lista (10 canais = 10 buscas).
+          const conhecida = casarRecompensa(this.d.recompensas(canal), regra)
+          const s = this.d.saldo(canal)
+          if (conhecida && s !== undefined && s < conhecida.custo) continue
+        }
+        if (!atualizados.has(canal)) {
+          atualizados.add(canal)
+          try {
+            await this.d.atualizarRecompensas(canal)
+            this.pendente.delete(canal) // saldo fresco da plataforma: a estimativa não vale mais
+          } catch { /* usa o que já tem */ }
+          if (this.parado) return
+        }
+        const motivo = await this.trocarEnquantoElegivel(regra, canal)
+        if (todos && motivo && MOTIVOS_DA_REGRA.has(motivo)) break
       }
-      await this.trocarEnquantoElegivel(regra, canal)
     }
   }
 
   /** Repete a mesma regra enquanto continuar elegível (saldo para 3 trocas → 3 trocas). */
-  private async trocarEnquantoElegivel(regra: RegraTroca, canal: string): Promise<void> {
+  private async trocarEnquantoElegivel(regra: RegraTroca, canal: string): Promise<Motivo | undefined> {
     for (;;) {
       if (this.parado || this.bloqueado) return
-      const rec = this.d.recompensas(canal).find((x) => x.id === regra.rewardId)
+      const rec = casarRecompensa(this.d.recompensas(canal), regra)
       const av = avaliar({
         regra, recompensa: rec, saldo: this.saldo(canal), trocasHoje: this.trocasHoje(regra.id),
         podeTrocar: this.d.podeTrocar(), agora: this.d.relogio.agora(), buffRestanteMs: this.buffRestante(regra),
         eventoXpAte: this.d.buffs?.()?.xpAte
       })
-      if (!av.ok) { this.pulo(regra, canal, av.motivo); return }
+      if (!av.ok) { this.pulo(regra, canal, av.motivo); return av.motivo }
       // Intervalo entre trocas da conta: espera e reavalia (o estado pode ter mudado).
       const falta = this.proximaTrocaEm - this.d.relogio.agora()
       if (falta > 0) {
@@ -279,8 +295,9 @@ export class Redeemer {
 
   /** Evento 'troca_pulada' só quando o motivo muda para a regra (sem spam). */
   private pulo(regra: RegraTroca, canal: string, motivo: Motivo): void {
-    if (this.ultimoMotivo.get(regra.id) === motivo) return
-    this.ultimoMotivo.set(regra.id, motivo)
+    const chave = regra.canal === CANAL_TODOS ? `${regra.id}|${canal}` : regra.id
+    if (this.ultimoMotivo.get(chave) === motivo) return
+    this.ultimoMotivo.set(chave, motivo)
     evento(this.d.emitir, { tipo: 'troca_pulada', texto: `${regra.rewardTitulo}: ${TEXTO_MOTIVO[motivo]}`, contaId: this.d.contaId, canal })
   }
 }

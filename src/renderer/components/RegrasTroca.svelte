@@ -8,7 +8,7 @@
   import { buffDoTitulo, buffsDaConta, restanteMs, textoDuracao, TIPOS_BUFF, type TipoBuff } from '../../shared/buffs'
   import { listarRecompensas, salvarConta } from '../lib/api'
   import { t } from '../lib/i18n'
-  import { porCustoCrescente } from '../../shared/recompensas'
+  import { CANAL_TODOS, porCustoCrescente } from '../../shared/recompensas'
   import Secao from './Secao.svelte'
 
   let { contaId }: { contaId: string } = $props()
@@ -36,6 +36,7 @@
   let erro = $state('')
   let adicionando = $state(false)
   let canal = $state('')
+  let todos = $state(false)
   let buscando = $state(false)
   let lista = $state<Recompensa[] | null>(null)
 
@@ -62,7 +63,7 @@
   }
   function escolher(r: Recompensa) {
     if (r.pedeTexto) return
-    const c = canal.trim().toLowerCase()
+    const c = todos ? CANAL_TODOS : canal.trim().toLowerCase()
     // O buff é só sugerido pelo nome: sem "manter no mínimo" ele não muda nada.
     const buff = buffDoTitulo(r.titulo)
     void gravar((rs) => [...rs, { id: crypto.randomUUID(), canal: c, rewardId: r.id, rewardTitulo: r.titulo, modo: 'sempre', ativa: true, ...(buff ? { buff } : {}) }])
@@ -82,10 +83,12 @@
       <div class="linha">
         <label class="check"><input type="checkbox" checked={r.ativa} onchange={(e) => alterar(r.id, { ativa: e.currentTarget.checked })} /> {$t('regras.ativa')}</label>
         <strong class="nome" title={r.rewardId}>{r.rewardTitulo}</strong>
-        <span class="mudo">{r.canal}</span>
+        <span class="mudo">{r.canal === CANAL_TODOS ? $t('regras.todos_canais') : r.canal}</span>
         <button type="button" class="x" onclick={() => remover(r.id)} title={$t('regras.remover')} aria-label={$t('regras.remover')}>×</button>
       </div>
       <div class="linha">
+        <label class="check" title={$t('regras.todos_dica')}><input type="checkbox" checked={r.canal === CANAL_TODOS}
+          onchange={(e) => alterar(r.id, { canal: e.currentTarget.checked ? CANAL_TODOS : (conta?.canais[0]?.slug ?? r.canal) })} /> {$t('regras.todos_canais')}</label>
         <label>{$t('regras.modo')}
           <select value={r.modo} onchange={(e) => alterar(r.id, { modo: e.currentTarget.value as RegraTroca['modo'] })}>
             <option value="sempre">{$t('regras.sempre')}</option>
@@ -131,6 +134,7 @@
           <input list="canais-{contaId}" bind:value={canal} maxlength="40" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void buscar() } }} />
         </label>
         <datalist id="canais-{contaId}">{#each conta?.canais ?? [] as c (c.slug)}<option value={c.slug}></option>{/each}</datalist>
+        <label class="check" title={$t('regras.todos_dica')}><input type="checkbox" bind:checked={todos} /> {$t('regras.todos_canais')}</label>
         <button type="button" disabled={buscando || !canal.trim()} onclick={buscar}>{buscando ? $t('regras.buscando') : $t('regras.buscar')}</button>
         <button type="button" onclick={() => { adicionando = false; lista = null }}>{$t('regras.cancelar')}</button>
       </div>

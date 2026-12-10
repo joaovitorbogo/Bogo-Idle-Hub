@@ -50,7 +50,8 @@ function ligarRedeemer(c: ContaFarm, fonte: FonteTroca): Redeemer {
     regras: () => cfg(id)?.regras ?? [],
     podeTrocar: () => cfg(id)?.podeTrocar ?? false,
     trocasBase: () => cfg(id)?.trocasHoje,
-    buffs: () => buffs.get(id)
+    buffs: () => buffs.get(id),
+    canais: () => (cfg(id)?.canais ?? []).filter((c) => c.ativo).map((c) => c.slug)
   })
   redeemers.set(id, { red, molde: chaveMolde(c) })
   return red
