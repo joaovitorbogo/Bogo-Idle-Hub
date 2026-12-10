@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { planoReplicacao } from '../../src/shared/replicar'
+import { chavesModulosReplicadas, planoReplicacao } from '../../src/shared/replicar'
 import type { Profile, StreamAccount } from '../../src/shared/types'
 
 const perfil = (id: string, extra: Partial<Profile> = {}): Profile => ({
@@ -41,5 +41,21 @@ describe('planoReplicacao ("Replicar para todas as outras contas")', () => {
     expect(r.contas.some((c) => c.id === 't1')).toBe(false)
     expect(r.semConta).toEqual([{ perfilId: 'p2', plataforma: 'kick' }, { perfilId: 'p3', plataforma: 'kick' }, { perfilId: 'p4', plataforma: 'kick' }])
     expect(r.perfisMesmoJogo).toEqual(['p2', 'p4'])
+  })
+})
+
+describe('chavesModulosReplicadas (config que vive no storage dos módulos)', () => {
+  it('PokeIdle: Auto Hunt e Treinador de XP (com a rotação da equipe)', () => {
+    expect(chavesModulosReplicadas('pokeidle')).toEqual(['hub_auto_hunt', 'hub_treinador'])
+  })
+  it('One Piece: a automação', () => {
+    expect(chavesModulosReplicadas('oneidlepiece')).toEqual(['hub_op_auto'])
+  })
+  it('outro jogo: nada', () => {
+    expect(chavesModulosReplicadas('outro')).toEqual([])
+  })
+  it('nunca leva o estado publicado pela página nem o liga/desliga do módulo', () => {
+    const todas = [...chavesModulosReplicadas('pokeidle'), ...chavesModulosReplicadas('oneidlepiece')]
+    expect(todas.some((c) => /estado|ativo|viagem|loja|pulso/.test(c))).toBe(false)
   })
 })

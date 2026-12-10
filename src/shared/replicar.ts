@@ -3,8 +3,22 @@
 // - Para a conta de stream vinculada de cada outra conta: a lista de canais e as regras de resgate (cópia,
 //   ids novos). O login (usuário, token, partition) fica como está.
 // - Só para as contas do MESMO jogo: módulos ligados/desligados, extensões e abas extras (a config do Auto Hunt,
-//   que vive no storage dos módulos, o editor copia à parte com `perfisMesmoJogo`).
+//   que vive no storage dos módulos, o editor copia à parte com `perfisMesmoJogo` e `chavesModulosReplicadas`).
 import type { Plataforma, Profile, StreamAccount } from './types'
+import { CHAVE_AUTO_HUNT } from './auto-hunt'
+import { CHAVE_OP_AUTO, JOGO_ONEPIECE } from './onepiece'
+import { CHAVE_TREINADOR } from './treinador'
+import { JOGO_POKEIDLE } from './modulos'
+
+/**
+ * As configurações de cada jogo que vivem no storage dos módulos (não no perfil) e vão junto no "Replicar".
+ * Só config feita no editor: nunca o estado publicado pela página, nem o liga/desliga (esse vem de `Profile.modulos`).
+ */
+export function chavesModulosReplicadas(gameId: string): string[] {
+  if (gameId === JOGO_POKEIDLE) return [CHAVE_AUTO_HUNT, CHAVE_TREINADOR]
+  if (gameId === JOGO_ONEPIECE) return [CHAVE_OP_AUTO]
+  return []
+}
 
 export interface PlanoReplicacao {
   perfis: Profile[]

@@ -19,7 +19,7 @@
   import Secao from './Secao.svelte'
   import CanaisConta from './CanaisConta.svelte'
   import { contasParaRemover } from '../../shared/canais'
-  import { planoReplicacao } from '../../shared/replicar'
+  import { chavesModulosReplicadas, planoReplicacao } from '../../shared/replicar'
 
   let { id, onfechar }: { id: string; onfechar: () => void } = $props()
 
@@ -203,16 +203,14 @@
       const plano = planoReplicacao(d, origem, () => crypto.randomUUID())
       for (const c of plano.contas) await salvarConta(c)
       for (const p of plano.perfis) await salvarPerfil(p)
-      if (origem.gameId === JOGO_ONEPIECE && plano.perfisMesmoJogo.length) {
-        const r = await lerModulos(origem.id, [CHAVE_OP_AUTO])
-        if (r[CHAVE_OP_AUTO] !== undefined) for (const id of plano.perfisMesmoJogo) await gravarModulos(id, { [CHAVE_OP_AUTO]: r[CHAVE_OP_AUTO] })
-      }
-      if (origem.gameId === JOGO_POKEIDLE && plano.perfisMesmoJogo.length) {
-        const r = await lerModulos(origem.id, [CHAVE_AUTO_HUNT])
-        const ms = Math.max(150, Number(intervalo) || INTERVALO_PADRAO)
-        for (const id of plano.perfisMesmoJogo) {
-          await gravarModulos(id, r[CHAVE_AUTO_HUNT] !== undefined ? { [CHAVE_AUTO_HUNT]: r[CHAVE_AUTO_HUNT], intervalMs: ms } : { intervalMs: ms })
-        }
+      // Config que vive no storage dos módulos (Auto Hunt, Treinador de XP com a rotação, automação do One Piece).
+      const chaves = chavesModulosReplicadas(origem.gameId)
+      if (plano.perfisMesmoJogo.length && (chaves.length || origem.gameId === JOGO_POKEIDLE)) {
+        const r = chaves.length ? await lerModulos(origem.id, chaves) : {}
+        const copia: Record<string, unknown> = {}
+        for (const c of chaves) if (r[c] !== undefined) copia[c] = r[c]
+        if (origem.gameId === JOGO_POKEIDLE) copia.intervalMs = Math.max(150, Number(intervalo) || INTERVALO_PADRAO)
+        if (Object.keys(copia).length) for (const id of plano.perfisMesmoJogo) await gravarModulos(id, copia)
       }
       const nome = (id: string) => d.perfis.find((p) => p.id === id)?.apelido ?? id
       const sem = plano.semConta.map((x) => `${nome(x.perfilId)} (${x.plataforma === 'twitch' ? 'Twitch' : 'Kick'})`)
