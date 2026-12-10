@@ -51,6 +51,8 @@ export interface RegraTroca {
   /** Buff do jogo que esta recompensa dá (PokeIdle): com `manterHoras`, só troca enquanto o buff tiver menos que isso. */
   buff?: TipoBuff
   manterHoras?: number
+  /** Buff XP: só troca durante um evento de XP com AutoBoost (até cobrir o fim do evento). */
+  soEvento?: boolean
   ativa: boolean
 }
 

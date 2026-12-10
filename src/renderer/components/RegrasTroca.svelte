@@ -113,6 +113,9 @@
             <input type="number" min="0" max="72" step="0.5" placeholder={$t('regras.sem_minimo')} value={r.manterHoras ?? ''}
               onchange={(e) => alterar(r.id, { manterHoras: horas(e.currentTarget.value) })} />
           </label>
+          {#if r.buff === 'xp'}
+            <label class="check" title={$t('regras.so_evento_dica')}><input type="checkbox" checked={!!r.soEvento} onchange={(e) => alterar(r.id, { soEvento: e.currentTarget.checked || undefined })} /> {$t('regras.so_evento')}</label>
+          {/if}
           <span class="mudo buff-agora">{textoBuff(r.buff)}</span>
         {/if}
       </div>

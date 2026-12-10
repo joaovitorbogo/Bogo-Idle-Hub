@@ -44,3 +44,27 @@ describe('avaliar — manter no mínimo X horas de buff', () => {
     expect(avaliar({ ...base, regra: comBuff, saldo: 10, buffRestanteMs: 5 * H })).toEqual({ ok: false, motivo: 'buff_cheio' })
   })
 })
+
+describe('avaliar — evento de XP (AutoBoost)', () => {
+  const H = 3_600_000
+  const xp = { ...regra, buff: 'xp' as const }
+  it('com evento, o alvo é o maior entre manter X h e o que falta do evento', () => {
+    const r = { ...xp, manterHoras: 1 }
+    expect(avaliar({ ...base, regra: r, buffRestanteMs: 2 * H, eventoXpAte: base.agora + 3 * H })).toEqual({ ok: true })
+    expect(avaliar({ ...base, regra: r, buffRestanteMs: 3 * H, eventoXpAte: base.agora + 3 * H })).toEqual({ ok: false, motivo: 'buff_cheio' })
+    expect(avaliar({ ...base, regra: { ...xp, manterHoras: 5 }, buffRestanteMs: 4 * H, eventoXpAte: base.agora + 3 * H })).toEqual({ ok: true })
+  })
+  it('só durante evento: fora dele não troca; no evento troca até cobrir o fim', () => {
+    const r = { ...xp, soEvento: true }
+    expect(avaliar({ ...base, regra: r, buffRestanteMs: 0 })).toEqual({ ok: false, motivo: 'fora_evento' })
+    expect(avaliar({ ...base, regra: r, buffRestanteMs: 0, eventoXpAte: base.agora - 1 })).toEqual({ ok: false, motivo: 'fora_evento' })
+    expect(avaliar({ ...base, regra: r, buffRestanteMs: 0.5 * H, eventoXpAte: base.agora + H })).toEqual({ ok: true })
+    expect(avaliar({ ...base, regra: r, buffRestanteMs: H, eventoXpAte: base.agora + H })).toEqual({ ok: false, motivo: 'buff_cheio' })
+    expect(avaliar({ ...base, regra: r, buffRestanteMs: undefined, eventoXpAte: base.agora + H })).toEqual({ ok: false, motivo: 'buff_desconhecido' })
+  })
+  it('regra XP sem mínimo nem só-evento continua "sempre"; buff de outro tipo ignora o evento', () => {
+    expect(avaliar({ ...base, regra: xp, buffRestanteMs: undefined, eventoXpAte: base.agora + H })).toEqual({ ok: true })
+    const shiny = { ...regra, buff: 'shiny' as const, manterHoras: 1 }
+    expect(avaliar({ ...base, regra: shiny, buffRestanteMs: H, eventoXpAte: base.agora + 5 * H })).toEqual({ ok: false, motivo: 'buff_cheio' })
+  })
+})

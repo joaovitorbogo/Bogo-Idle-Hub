@@ -39,15 +39,23 @@ describe('Redeemer', () => {
 })
 
 describe('Redeemer — extras', () => {
-  function montar2(o: { saldo?: number; trocar?: any; regras?: any[]; rec?: any; podeTrocar?: boolean; base?: (dia: () => string) => { dia: string; porRegra: Record<string, number> } | undefined } = {}) {
+  function montar2(o: { saldo?: number; trocar?: any; regras?: any[]; rec?: any; podeTrocar?: boolean; buffs?: () => any; base?: (dia: () => string) => { dia: string; porRegra: Record<string, number> } | undefined } = {}) {
     const r = new RelogioFalso(); const msgs: any[] = []; const st = { saldo: o.saldo ?? 3500, regras: o.regras ?? [regra] }
     const trocador = { trocar: vi.fn(o.trocar ?? (async () => { st.saldo -= 1000; return { ok: true, bruto: '{"ok":1}' } })) }
     const atualizar = vi.fn(async () => {})
-    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => st.saldo, recompensas: () => [o.rec ?? rec], atualizarRecompensas: atualizar, regras: () => st.regras, podeTrocar: () => o.podeTrocar ?? true, rnd: () => 0, trocasBase: o.base ? () => o.base!(() => diaLocal(r.agora())) : undefined })
+    const red = new Redeemer({ contaId: 'c1', relogio: r, emitir: (m) => msgs.push(m), trocador, saldo: () => st.saldo, recompensas: () => [o.rec ?? rec], atualizarRecompensas: atualizar, regras: () => st.regras, podeTrocar: () => o.podeTrocar ?? true, rnd: () => 0, buffs: o.buffs, trocasBase: o.base ? () => o.base!(() => diaLocal(r.agora())) : undefined })
     const eventos = () => msgs.filter((m) => m.t === 'evento').map((m) => m.evento)
     return { r, msgs, trocador, red, st, atualizar, eventos }
   }
 
+  it('AutoBoost: regra só-evento troca até o buff cobrir o fim do evento (60 min por troca)', async () => {
+    const H = 3_600_000
+    const T0 = 1_700_000_000_000 // o início do RelogioFalso: a leitura precisa ser "fresca" (< 15 min)
+    const t = montar2({ saldo: 10_000, regras: [{ ...regra, buff: 'xp', soEvento: true }],
+      buffs: () => ({ fim: {}, minutos: 60, lidoEm: T0, xpAte: T0 + 2.5 * H }) })
+    t.red.gatilho(); await t.r.avancar(60_000)
+    expect(t.trocador.trocar).toHaveBeenCalledTimes(3) // 0 → 1 h → 2 h → 3 h ≥ 2,5 h
+  })
   it('debounce: vários gatilhos seguidos viram uma passada só', async () => {
     const t = montar2({ saldo: 1500 })
     t.red.gatilho(); await t.r.avancar(1000); t.red.gatilho(); await t.r.avancar(1000); t.red.gatilho()

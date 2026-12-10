@@ -203,7 +203,8 @@ export class Redeemer {
       const rec = this.d.recompensas(canal).find((x) => x.id === regra.rewardId)
       const av = avaliar({
         regra, recompensa: rec, saldo: this.saldo(canal), trocasHoje: this.trocasHoje(regra.id),
-        podeTrocar: this.d.podeTrocar(), agora: this.d.relogio.agora(), buffRestanteMs: this.buffRestante(regra)
+        podeTrocar: this.d.podeTrocar(), agora: this.d.relogio.agora(), buffRestanteMs: this.buffRestante(regra),
+        eventoXpAte: this.d.buffs?.()?.xpAte
       })
       if (!av.ok) { this.pulo(regra, canal, av.motivo); return }
       // Intervalo entre trocas da conta: espera e reavalia (o estado pode ter mudado).
