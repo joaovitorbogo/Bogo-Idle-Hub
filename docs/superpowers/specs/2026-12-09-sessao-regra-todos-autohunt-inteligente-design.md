@@ -29,8 +29,8 @@ Clique de DOM não depende de quadros: funciona com a conta oculta.
 desligada/sem conexão → `pulada`. Resultado por conta volta para a tela. Evento `info` no Histórico: "Sessão zerada
 (N contas)".
 
-**IPC:** canal novo `hub:zerarSessao` (painel) com `{ perfilIds?: string[] }` (ausente = todas as contas ligadas
-do jogo com `sessao.reset`); no relatório, `relatorioAcao({ acao: 'zerar', perfilId? })`. Ids validados contra a store.
+**IPC:** canal novo `hub:zerarSessao` com `{ perfilIds?: string[] }` (ausente = todas as contas ligadas do jogo com
+`sessao.reset`), aceito do painel e do relatório (`CANAIS_RELATORIO`). Ids validados contra a store.
 
 **Interface:**
 - Cartões de conta do Relatório e do "Resumo das contas" do Início: botão ↺ pequeno no canto (irmão do botão do
