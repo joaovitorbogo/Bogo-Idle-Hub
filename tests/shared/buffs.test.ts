@@ -6,6 +6,11 @@ const H = 3_600_000
 const AGORA = 1_800_000_000_000
 
 describe('sanearPlataformas', () => {
+  it('lê o evento de XP ativo (pct e fim) junto das plataformas', () => {
+    const r = sanearPlataformas({ twitch: { bonus: {} }, evento: { xpTreinadorPct: 100, xpPokemonPct: 100, terminaEm: AGORA + H } }, AGORA)!
+    expect(r.evento).toEqual({ pct: 100, terminaEm: AGORA + H })
+    expect(sanearPlataformas({ twitch: { bonus: {} }, evento: { xpPokemonPct: 50, terminaEm: AGORA - 1 } }, AGORA)!.evento).toBeUndefined()
+  })
   it('lê buffs, minutos, vínculo e parceiros de eu.twitch / eu.kick', () => {
     const r = sanearPlataformas({
       twitch: {

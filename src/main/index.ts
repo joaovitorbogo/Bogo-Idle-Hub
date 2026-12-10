@@ -20,6 +20,7 @@ import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
 import { EstatisticasJogo } from './estatisticas'
 import { buffsDaConta } from '../shared/buffs'
+import { xpAtePorConta } from '../shared/evento-xp'
 import { autoDoVoto, marcarAuto, objetivosPadrao } from '../shared/objetivos'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
@@ -337,9 +338,12 @@ function iniciar(): App {
   const enviarBuffs = (forcar = false) => {
     const leituras = estatisticas.plataformas()
     for (const c of store.dados.contas) {
-      const lidas = store.dados.perfis.filter((p) => p.ligado && (c.plataforma === 'twitch' ? p.twitchId : p.kickId) === c.id)
-        .map((p) => leituras[p.id]).filter((x) => x !== undefined)
-      const buffs = buffsDaConta(lidas, c.plataforma)
+      const perfis = store.dados.perfis.filter((p) => p.ligado && (c.plataforma === 'twitch' ? p.twitchId : p.kickId) === c.id)
+      const lidas = perfis.map((p) => leituras[p.id]).filter((x) => x !== undefined)
+      const lidos = buffsDaConta(lidas, c.plataforma)
+      const cfgs = Object.fromEntries(perfis.map((p) => [p.id, storeModulos.get(p.id, CHAVE_AUTO_HUNT)[CHAVE_AUTO_HUNT]]))
+      const xpAte = xpAtePorConta({ contaId: c.id, plataforma: c.plataforma, perfis, leituras, cfgs, agora: Date.now() })
+      const buffs = lidos && xpAte !== undefined ? { ...lidos, xpAte } : lidos
       const s = JSON.stringify(buffs ?? null)
       if (!forcar && (ultimosBuffs.get(c.id) ?? 'null') === s) continue
       ultimosBuffs.set(c.id, s)
@@ -351,6 +355,8 @@ function iniciar(): App {
     enviarBuffs()
     envioPlataformas ??= setTimeout(() => { envioPlataformas = null; enviar(IPC.plataformas, estatisticas.plataformas()) }, 2000)
   })
+  // AutoBoost ligado/desligado ou % mudada no editor: o alvo do buff de XP muda junto.
+  storeModulos.on('mudou', (_perfilId: string, changes: Record<string, unknown>) => { if (CHAVE_AUTO_HUNT in (changes ?? {})) enviarBuffs() })
   // Kick: REST dentro da sessão Chromium da conta; a janela de login/"Resolver" reenvia a config ao fechar
   // (o farm acorda a conta que estava em relogar/precisa_atencao).
   const kick = new KickBridge(store)

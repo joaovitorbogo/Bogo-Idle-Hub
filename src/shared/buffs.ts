@@ -3,6 +3,7 @@
 // resgate soma (a duração acumula), `vinculado` e `oficiais` = os canais parceiros. O preload do jogo lê isso
 // (observador-plataformas.ts) e o main saneia aqui; o farm usa para "manter no mínimo X horas de buff".
 import type { CanalFarm, Plataforma } from './types'
+import { eventoXpDoJogo, type EventoXp } from './evento-xp'
 
 export type TipoBuff = 'xp' | 'captura' | 'shiny'
 export const TIPOS_BUFF: TipoBuff[] = ['xp', 'captura', 'shiny']
@@ -17,9 +18,10 @@ export interface PlataformaJogo {
   vinculado?: boolean
   parceiros: Parceiro[]
 }
-export interface DadosPlataformas { lidoEm: number; twitch?: PlataformaJogo; kick?: PlataformaJogo }
+export interface DadosPlataformas { lidoEm: number; twitch?: PlataformaJogo; kick?: PlataformaJogo; evento?: EventoXp }
 /** O que o farm precisa para decidir uma troca. */
-export interface BuffsConta { fim: Partial<Record<TipoBuff, number>>; minutos: number; lidoEm: number }
+/** xpAte: o evento de XP pede o buff de XP até esta hora (AutoBoost; ver evento-xp.ts). */
+export interface BuffsConta { fim: Partial<Record<TipoBuff, number>>; minutos: number; lidoEm: number; xpAte?: number }
 
 /** Leitura mais velha que isso não decide troca (o jogo pode ter fechado). */
 export const VALIDADE_BUFF_MS = 15 * 60_000
@@ -70,6 +72,8 @@ export function sanearPlataformas(v: unknown, agora: number): DadosPlataformas |
   const r: DadosPlataformas = { lidoEm: agora }
   if (twitch) r.twitch = twitch
   if (kick) r.kick = kick
+  const evento = eventoXpDoJogo(o.evento, agora)
+  if (evento) r.evento = evento
   return r
 }
 

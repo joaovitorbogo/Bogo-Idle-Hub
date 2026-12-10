@@ -1,7 +1,7 @@
 // Observador dos buffs e parceiros da Twitch/Kick no PokeIdle, no mundo da página (contextBridge.executeInMainWorld,
 // no corpo do preload: antes do jogo abrir o WebSocket). Só ACRESCENTA um ouvinte de mensagem ao socket do jogo:
 // nada é alterado nem enviado. O estado chega em delta; a remontagem é a do próprio jogo
-// (`/shared/estado-delta.mjs`), como no hook dos módulos. De `eu` só sai o recorte de `twitch` e `kick`, quando muda
+// (`/shared/estado-delta.mjs`), como no hook dos módulos. De `eu` só sai o recorte de `twitch`, `kick` e do evento de XP (`evento`), quando muda
 // e no máximo a cada 10 s, pela função `__bogoPlataformas` que o preload expõe (o main saneia tudo de novo).
 // A função é serializada: nada de import nem variável de fora dela.
 export function instalarObservadorPlataformas(): void {
@@ -36,7 +36,10 @@ export function instalarObservadorPlataformas(): void {
     let eu: any
     try { eu = mesclar(parcial) } catch { return }
     if (!eu || typeof eu !== 'object' || (!eu.twitch && !eu.kick)) return
-    const s = JSON.stringify({ twitch: recorte(eu.twitch, 'login'), kick: recorte(eu.kick, 'slug') })
+    const ev = eu.evento && typeof eu.evento === 'object'
+      ? { xpTreinadorPct: eu.evento.xpTreinadorPct, xpPokemonPct: eu.evento.xpPokemonPct, terminaEm: eu.evento.terminaEm }
+      : undefined
+    const s = JSON.stringify({ twitch: recorte(eu.twitch, 'login'), kick: recorte(eu.kick, 'slug'), evento: ev })
     if (s === ultimo) return
     ultimo = s
     pendente = s
