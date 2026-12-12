@@ -40,6 +40,11 @@ describe('lojaOpDe e estadoOpDe (o que a página publica)', () => {
       .toEqual({ berries: 1200, nivel: 33, itens: { Onigiri: 40 }, local: 'caca', ilha: 'Orange Town', sugerida: 'Syrup Village', msg: 'ok', em: 5 })
     expect(estadoOpDe('x')).toEqual({ itens: {} })
   })
+  it('estado: papel na party só "lider" ou "membro"', () => {
+    expect(estadoOpDe({ grupo: 'lider' }).grupo).toBe('lider')
+    expect(estadoOpDe({ grupo: 'membro' }).grupo).toBe('membro')
+    expect(estadoOpDe({ grupo: 'chefe' })).not.toHaveProperty('grupo')
+  })
 })
 
 describe('URL_ONEPIECE', () => {

@@ -34,6 +34,8 @@
   /** A API do jogo e a chave da sessão dele no localStorage (SRV.token / TOKEN_KEY no script do jogo). */
   const API_JOGO = 'https://api.oneidlepiece.com'
   const CHAVE_SESSAO = 'gli-sessao'
+  /** Na party, sem o id da conta (/api/eu) o auto-zarpar não sabe se você é o líder: tenta de novo depois disso. */
+  const TENTAR_EU_MS = 60000
   /** Sombras: um lançamento por vez (o jogo espera 1,2 s entre lançamentos); frasco recusado espera antes de tentar de novo. */
   const PASSO_SELO_MS = 1500
   const BLOQUEIO_SELO_MS = 60000
@@ -111,8 +113,10 @@
   // ---------- espelho do estado (o que o servidor manda ao jogo) ----------
 
   function estadoVazio() {
+    // Party: lider = id do líder; membros = id -> nível do pirata selecionado de cada um (0 = sem notícias);
+    // eu = o id da sua conta (/api/eu), para saber se o líder é você.
     return { pronto: false, berries: null, itens: {}, piratas: {}, trip: [], ilhaMax: null, ilha: undefined, grupo: false, wb: false, wbDesde: 0,
-      ativo: null, sombras: {} }
+      ativo: null, sombras: {}, lider: null, membros: {}, eu: null }
   }
   const st = estadoVazio()
 
@@ -198,6 +202,26 @@
     alerta(ok ? 'selou a ' + descSombra(z) : 'a ' + descSombra(z) + ' escapou do frasco')
   }
 
+  const idDe = (v) => (v == null ? '' : String(v).toLowerCase())
+  const nivelDe = (est) => { const n = Number(est && est.lvl); return Number.isFinite(n) && n > 0 ? n : 0 }
+  /** O objeto da party (ola/grupo): { id, lider, membros: [{ id, nome, est: { lvl, modo, ilha… }, on }] } ou null.
+   *  Sem o est de um membro, fica o nível que já se sabia (os pulsos grupo-estado mantêm atualizado). */
+  function aplicarGrupo(g) {
+    st.grupo = !!g
+    if (!ehObjeto(g)) { st.lider = null; st.membros = {}; return }
+    st.lider = idDe(g.lider) || null
+    const antes = st.membros
+    st.membros = {}
+    for (const x of Array.isArray(g.membros) ? g.membros : []) {
+      const id = ehObjeto(x) && idDe(x.id)
+      if (id) st.membros[id] = nivelDe(x.est) || antes[id] || 0
+    }
+  }
+  function aplicarEstadoMembro(m) {
+    const id = idDe(m.id)
+    if (id && id in st.membros && nivelDe(m.est)) st.membros[id] = nivelDe(m.est)
+  }
+
   function receber(m) {
     switch (m.t) {
       case 'estado': if (!m.novo) { aplicarSecoes(m, false); st.pronto = true } break
@@ -211,21 +235,23 @@
         if (m.ativo != null && m.ativo !== '') st.ativo = String(m.ativo)
         aplicarSombras(m)
         break
-      case 'ola': case 'grupo': st.grupo = !!m.grupo; break
+      case 'ola': case 'grupo': aplicarGrupo(m.grupo); break
+      case 'grupo-estado': aplicarEstadoMembro(m); break
       case 'wb-inicio': case 'wb-sala': st.wb = true; st.wbDesde = agora(); break
       case 'wb-fim': case 'wbsair': case 'wb-sala-fim': st.wb = false; break
       case 'cmd-ok': case 'cmd-recusa': resposta(m); break
     }
   }
 
-  /** caca-ret que vale ler: ilha/estado sempre; sombras só com a captura ligada; o pirata ativo só com a base "ativo". */
+  /** caca-ret que vale ler: ilha/estado sempre; sombras só com a captura ligada; o pirata ativo só com a base "ativo"
+   *  ou na party (lá cada um luta com o pirata selecionado). */
   function cacaRetInteressa(d) {
     if (d.indexOf('"ilha"') >= 0 || d.indexOf('"est"') >= 0) return true
     if ((cfg.selar || cfg.avisoSombra !== 'desligado') && (d.indexOf('"c":[[') >= 0 || d.indexOf('"cr":') >= 0 || d.indexOf('"cheio":') >= 0 || d.indexOf('"selo"') >= 0)) return true
-    return cfg.base === 'ativo' && d.indexOf('"ativo"') >= 0
+    return (cfg.base === 'ativo' || st.grupo) && d.indexOf('"ativo"') >= 0
   }
 
-  const TIPOS = new Set(['estado', 'estado-delta', 'caca-ret', 'ola', 'grupo', 'wb-inicio', 'wb-sala', 'wb-fim', 'wbsair', 'wb-sala-fim', 'cmd-ok', 'cmd-recusa'])
+  const TIPOS = new Set(['estado', 'estado-delta', 'caca-ret', 'ola', 'grupo', 'grupo-estado', 'wb-inicio', 'wb-sala', 'wb-fim', 'wbsair', 'wb-sala-fim', 'cmd-ok', 'cmd-recusa'])
   /** Filtra pelo texto antes do JSON.parse: o caca-ret chega várias vezes por segundo e quase sempre não interessa. */
   function aoMensagem(e) {
     const d = e && e.data
@@ -315,11 +341,28 @@
     const mx = s.ilhaMax ? ilhasL.findIndex((x) => x.id === s.ilhaMax) : -1
     return mx >= i
   }
+  /** Na party só o líder escolhe a ilha; os membros seguem pelo próprio jogo (seguirIlhaLider). */
+  const souLider = (s) => !!(s.grupo && s.eu && s.lider === s.eu)
+  /** Nível da party (só para o líder): o menor entre o seu pirata selecionado e o dos membros. Cada membro só segue o
+   *  líder se o pirata selecionado dele tiver o mínimo da ilha (podeCampo do jogo); o seu de nível máximo não conta. */
+  function nivelGrupo(s) {
+    if (!souLider(s)) return 0
+    const lvls = [nivelRef(s, 'ativo')]
+    for (const [id, n] of Object.entries(s.membros)) if (id !== s.eu && n > 0) lvls.push(n)
+    const v = lvls.filter((n) => n > 0)
+    return v.length ? Math.min(...v) : 0
+  }
+  /** Nível que a ilha pode pedir (null = sem saber). Na party todos precisam lutar nela: a margem só desce. */
+  function alvoNivel(s, c) {
+    const n = s.grupo ? nivelGrupo(s) : nivelRef(s, c.base)
+    if (!n) return null
+    const m = c.margem || 0
+    return n + (s.grupo ? Math.min(0, m) : m)
+  }
   /** Regra do jogo (ilhaSugerida): a última ilha liberada com mínimo <= nível de referência + margem. */
   function ilhaSugerida(s, ilhasL, c) {
-    const n = nivelRef(s, c.base)
-    if (!n) return -1
-    const alvo = n + (c.margem || 0)
+    const alvo = alvoNivel(s, c)
+    if (alvo == null) return -1
     let melhor = -1
     ilhasL.forEach((z, i) => { if (z.min <= alvo && liberada(i, ilhasL, s)) melhor = i })
     return melhor
@@ -327,16 +370,19 @@
 
   /** x = { local: 'porto' | 'caca' | null, portoDesde, agora, modal, ultimoZarpar }. */
   function decidirZarpar(s, ilhasL, c, x) {
-    if (!c.zarpar || !s.pronto || s.grupo || s.wb || x.modal) return null
+    if (!c.zarpar || !s.pronto || s.wb || x.modal) return null
+    if (s.grupo && !souLider(s)) return null
     if (x.agora - x.ultimoZarpar < INTERVALO_ZARPAR_MS) return null
     const i = ilhaSugerida(s, ilhasL, c)
     if (i < 0) return null
     if (x.local === 'porto') {
       if (x.agora - x.portoDesde < ESPERA_PORTO_MS) return null
     } else if (x.local === 'caca') {
-      // Só sobe de ilha: uma ilha mais difícil escolhida à mão continua valendo.
       const atual = s.ilha ? ilhasL.findIndex((z) => z.id === s.ilha) : -1
-      if (atual < 0 || atual >= i) return null
+      if (atual < 0 || atual === i) return null
+      // Sozinho, só sobe: uma ilha mais difícil escolhida à mão continua valendo. Na party, desce quando alguém
+      // (você incluído, com o pirata selecionado) não tem o nível da ilha atual: senão ele fica de fora da caçada.
+      if (atual > i && (!s.grupo || ilhasL[atual].min <= alvoNivel(s, c))) return null
     } else return null
     return { ilha: ilhasL[i].id, nome: ilhasL[i].n }
   }
@@ -515,7 +561,10 @@
       for (const [n, q] of Object.entries(st.itens)) if (nomes.has(n)) itens[n] = q
       const i = ilhaSugerida(st, ilhas, cfg)
       const ilha = st.ilha ? ilhas.find((z) => z.id === st.ilha) : null
-      const e = { berries: st.berries, nivel: nivelRef(st, cfg.base), itens, local: l || undefined,
+      // Na party: o papel (o líder escolhe a ilha) e o nível da party no lugar do da tripulação.
+      const grupo = st.grupo && st.eu ? (souLider(st) ? 'lider' : 'membro') : undefined
+      const nivel = st.grupo ? nivelGrupo(st) || undefined : nivelRef(st, cfg.base)
+      const e = { berries: st.berries, nivel, grupo, itens, local: l || undefined,
         ilha: l === 'caca' && ilha ? ilha.n : undefined, sugerida: i >= 0 ? ilhas[i].n : undefined, msg: ultimaMsg || undefined }
       const txt = JSON.stringify(e)
       if (txt === ultimoEstado || t - estadoEm < FREIO_ESTADO_MS) return
@@ -536,6 +585,7 @@
         localAntes = l
       }
       economia(l)
+      garantirEu(t)
       if (!aguardando) {
         const c = proximaCompra(st, cfg, loja, bloqueados, t)
         if (c) comprar(c)
@@ -659,6 +709,24 @@
     return G.fetch(API_JOGO + rota, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
       .then((r) => (r && r.ok ? r.json() : null)).catch(() => null)
   }
+  const tokenJogo = () => { try { return G.localStorage.getItem(CHAVE_SESSAO) } catch { return null } }
+  /** id (minúsculo, como o SRV.id do jogo) e nick da conta, lidos uma vez; o id também diz se você é o líder da party. */
+  async function lerConta(token) {
+    if (!conta) {
+      const eu = await api('/api/eu', token)
+      if (eu && typeof eu.usuario === 'string' && eu.usuario) conta = { id: eu.usuario.toLowerCase(), nick: String(eu.nick || eu.usuario) }
+    }
+    if (conta) st.eu = conta.id
+    return conta
+  }
+  /** Na party, sem saber quem você é, o auto-zarpar não decide: pergunta à API do jogo (de novo a cada minuto se falhar). */
+  let euTentadoEm = -1e12
+  function garantirEu(t) {
+    if (!st.grupo || st.eu || t - euTentadoEm < TENTAR_EU_MS) return
+    euTentadoEm = t
+    const token = tokenJogo()
+    if (token) lerConta(token).catch(() => {})
+  }
   function situacaoVoto(s) {
     if (!ehObjeto(s)) return undefined
     const proximo = Number(s.proximo)
@@ -668,14 +736,9 @@
   }
   /** id da conta (vai no playerIdentifier do TopIdle), nick e a situação dos dois sites; null sem sessão no jogo. */
   async function lerVoto() {
-    let token = null
-    try { token = G.localStorage.getItem(CHAVE_SESSAO) } catch { /* sem localStorage */ }
+    const token = tokenJogo()
     if (!token) return null
-    if (!conta) {
-      const eu = await api('/api/eu', token)
-      if (eu && typeof eu.usuario === 'string' && eu.usuario) conta = { id: eu.usuario.toLowerCase(), nick: String(eu.nick || eu.usuario) }
-    }
-    if (!conta) return null
+    if (!(await lerConta(token))) return null
     const [ti, ih] = await Promise.all([api('/api/topidle', token), api('/api/idlehub', token)])
     const info = { id: conta.id, nick: conta.nick }
     const t = situacaoVoto(ti), h = situacaoVoto(ih)
@@ -759,7 +822,7 @@
 
   G.__bogoOP = {
     _interno: {
-      st, ILHAS_PADRAO, LOJA_PADRAO, estadoVazio, nivelRef, liberada, ilhaSugerida, decidirZarpar, proximaCompra,
+      st, ILHAS_PADRAO, LOJA_PADRAO, estadoVazio, nivelRef, nivelGrupo, liberada, ilhaSugerida, decidirZarpar, proximaCompra,
       extrairIlhas, extrairLoja, ciclo, checarVoto, esperaVoto, proximaSombra, passoSelo, passoEntrar,
       deveAvisarSombra, extrairNomes, itensSemBerries, pulso,
       cfg: () => cfg, ultimaMsg: () => ultimaMsg, desligouEco: () => { ecoPausado = true }

@@ -135,7 +135,7 @@ describe('onepiece/auto.js: espelho do estado pelo WebSocket', () => {
     ws.receber({ t: 'caca-ret', ilha: null })
     expect(interno.st.ilha).toBeNull()
   })
-  it('party e World Boss ficam marcados (o auto-zarpar não mexe neles)', () => {
+  it('party e World Boss ficam marcados', () => {
     const { ws, interno } = carregar()
     ws.receber({ t: 'ola', grupo: { id: 'g', lider: 'x', membros: [] } })
     expect(interno.st.grupo).toBe(true)
@@ -145,6 +145,24 @@ describe('onepiece/auto.js: espelho do estado pelo WebSocket', () => {
     expect(interno.st.wb).toBe(true)
     ws.receber({ t: 'wb-fim' })
     expect(interno.st.wb).toBe(false)
+  })
+  it('party: o líder e o nível do pirata de cada membro (do grupo e dos pulsos grupo-estado)', () => {
+    const { ws, interno } = carregar()
+    ws.receber({ t: 'ola', grupo: { id: 'g', lider: 'Eu', membros: [
+      { id: 'eu', nome: 'Eu', est: { k: 'luffy', lvl: 30 } }, { id: 'ana', nome: 'Ana', est: { k: 'zoro', lvl: 25 } }, { id: 'bia', nome: 'Bia' }] } })
+    expect(interno.st.lider).toBe('eu')
+    expect(interno.st.membros).toEqual({ eu: 30, ana: 25, bia: 0 })
+    ws.receber({ t: 'grupo-estado', id: 'bia', est: { k: 'nami', lvl: 18, modo: 'hunt', ilha: 'orange' } })
+    expect(interno.st.membros.bia).toBe(18)
+    ws.receber({ t: 'grupo-estado', id: 'estranho', est: { lvl: 5 } })
+    expect(interno.st.membros).not.toHaveProperty('estranho')
+    // Grupo atualizado sem o est de um membro: guarda o nível que já sabia.
+    ws.receber({ t: 'grupo', grupo: { id: 'g', lider: 'ana', membros: [{ id: 'eu' }, { id: 'ana' }, { id: 'bia' }] } })
+    expect(interno.st.lider).toBe('ana')
+    expect(interno.st.membros).toEqual({ eu: 30, ana: 25, bia: 18 })
+    ws.receber({ t: 'grupo', grupo: null })
+    expect(interno.st.lider).toBeNull()
+    expect(interno.st.membros).toEqual({})
   })
   it('estado com a chave "t" no fim da mensagem também é lido', () => {
     const { ws, interno } = carregar()
@@ -181,6 +199,19 @@ describe('onepiece/auto.js: escolha da ilha', () => {
     // 19: Foosha(1), Shells(8), Orange(14) servem; Syrup pede 20.
     expect(ILHAS[interno.ilhaSugerida(st({ piratas, trip: ['a', 'b'] }), ILHAS, { base: 'menor', margem: 0 })].id).toBe('orange')
     expect(ILHAS[interno.ilhaSugerida(st({ piratas, trip: ['a', 'b'] }), ILHAS, { base: 'menor', margem: 2 })].id).toBe('syrup')
+  })
+  it('party com você de líder: o menor nível entre o seu pirata selecionado e os dos membros (não o seu de nível máximo)', () => {
+    // Seu pirata de nível máximo é o c (40), mas o selecionado é o a (22); Ana (30) e Bia (sem notícias) na party.
+    const grupo = { grupo: true, eu: 'eu', lider: 'eu', membros: { eu: 40, ana: 30, bia: 0 }, piratas, trip: ['a', 'b'], ativo: 'a' }
+    expect(interno.nivelGrupo(st(grupo))).toBe(22)
+    expect(interno.nivelGrupo(st({ ...grupo, membros: { eu: 40, ana: 16 } }))).toBe(16)
+    // Na party todos precisam lutar na ilha: margem positiva não sobe; negativa desce.
+    expect(ILHAS[interno.ilhaSugerida(st(grupo), ILHAS, { base: 'maior', margem: 2 })].id).toBe('syrup')
+    expect(ILHAS[interno.ilhaSugerida(st(grupo), ILHAS, { base: 'menor', margem: -3 })].id).toBe('orange')
+    // Membro (outro líder) ou sem saber quem você é: quem escolhe a ilha é o líder.
+    expect(interno.nivelGrupo(st({ ...grupo, lider: 'ana' }))).toBe(0)
+    expect(interno.ilhaSugerida(st({ ...grupo, lider: 'ana' }), ILHAS, { base: 'menor', margem: 0 })).toBe(-1)
+    expect(interno.ilhaSugerida(st({ ...grupo, eu: null }), ILHAS, { base: 'menor', margem: 0 })).toBe(-1)
   })
   it('ilha liberada: a primeira, a de mínimo <= maior nível de todos os piratas, ou até a ilhaMax da conta', () => {
     expect(interno.liberada(0, ILHAS, st({}))).toBe(true)
@@ -253,7 +284,23 @@ describe('onepiece/auto.js: quando zarpar', () => {
     expect(interno.decidirZarpar(st({ ilha: 'syrup' }), ILHAS, cfg, ctx({ local: 'caca' }))).toBeNull()
     expect(interno.decidirZarpar(st({ ilha: 'baratie' }), ILHAS, cfg, ctx({ local: 'caca' }))).toBeNull()
   })
-  it('não mexe: desligado, party, World Boss, janela do jogo aberta, ilha desconhecida ou tentativa recente', () => {
+  it('party com você de líder: leva a party para a ilha do nível dela, subindo ou descendo', () => {
+    const lider = { grupo: true, eu: 'eu', lider: 'eu', membros: { ana: 30 }, piratas: { a: { lvl: 22 }, c: { lvl: 40 } }, trip: ['a', 'c'], ativo: 'a' }
+    expect(interno.decidirZarpar(st(lider), ILHAS, cfg, ctx({}))).toEqual({ ilha: 'syrup', nome: 'Syrup Village' })
+    expect(interno.decidirZarpar(st({ ...lider, ilha: 'shells' }), ILHAS, cfg, ctx({ local: 'caca' }))).toEqual({ ilha: 'syrup', nome: 'Syrup Village' })
+    expect(interno.decidirZarpar(st({ ...lider, ilha: 'syrup' }), ILHAS, cfg, ctx({ local: 'caca' }))).toBeNull()
+    // Baratie pede 26: o seu pirata selecionado (22) não luta lá, então a party desce.
+    expect(interno.decidirZarpar(st({ ...lider, ilha: 'baratie' }), ILHAS, cfg, ctx({ local: 'caca' }))).toEqual({ ilha: 'syrup', nome: 'Syrup Village' })
+    // Trocou para o pirata 40 e a Ana chegou ao 45: sobe com todo mundo.
+    const forte = { ...lider, ativo: 'c', membros: { ana: 45 }, ilha: 'syrup' }
+    expect(interno.decidirZarpar(st(forte), ILHAS, cfg, ctx({ local: 'caca' }))).toEqual({ ilha: 'logue', nome: 'Loguetown' })
+  })
+  it('party em que você não é o líder: não mexe (o jogo segue a ilha do líder)', () => {
+    const membro = { grupo: true, eu: 'eu', lider: 'ana', membros: { ana: 30 }, ativo: 'a' }
+    expect(interno.decidirZarpar(st(membro), ILHAS, cfg, ctx({}))).toBeNull()
+    expect(interno.decidirZarpar(st({ ...membro, ilha: 'shells' }), ILHAS, cfg, ctx({ local: 'caca' }))).toBeNull()
+  })
+  it('não mexe: desligado, party sem saber quem é o líder, World Boss, janela do jogo aberta, ilha desconhecida ou tentativa recente', () => {
     expect(interno.decidirZarpar(st(), ILHAS, { ...cfg, zarpar: false }, ctx({}))).toBeNull()
     expect(interno.decidirZarpar(st({ grupo: true }), ILHAS, cfg, ctx({}))).toBeNull()
     expect(interno.decidirZarpar(st({ wb: true }), ILHAS, cfg, ctx({}))).toBeNull()
@@ -314,6 +361,37 @@ describe('onepiece/auto.js: ciclo com o jogo', () => {
     for (const f of ouvintes) f({ hub_op_auto: { newValue: { zarpar: true, margem: 2 } } })
     expect(interno.cfg()).toMatchObject({ zarpar: true, margem: 2 })
   })
+  it('party com você de líder: descobre quem você é (/api/eu) e zarpa com a party para a ilha do nível dela', async () => {
+    let agora = 0
+    const { ws, enviados, interno, storage, pedidos } = carregar({ cfg: { zarpar: true }, agora: () => agora, token: 'tok', api: { '/api/eu': { usuario: 'Eu', nick: 'Capitão' } } })
+    await tick()
+    ws.receber({ ...ESTADO, conta: { ...ESTADO.conta, ativo: 'a' } })
+    ws.receber({ t: 'ola', grupo: { id: 'g', lider: 'eu', membros: [{ id: 'eu', est: { lvl: 22 } }, { id: 'ana', est: { lvl: 30 } }] } })
+    interno.ciclo()
+    expect(pedidos.map((p) => p.url)).toEqual(['https://api.oneidlepiece.com/api/eu'])
+    await tick()
+    expect(interno.st.eu).toBe('eu')
+    agora = 60_000
+    interno.ciclo()
+    expect(enviados).toEqual([{ t: 'cmd', id: expect.any(String), op: 'caca-entrar', ilha: 'syrup' }])
+    await tick()
+    expect(storage.hub_op_estado).toMatchObject({ grupo: 'lider', nivel: 22, sugerida: 'Syrup Village' })
+  })
+  it('party em que você é membro: não zarpa e o editor mostra que quem escolhe é o líder', async () => {
+    let agora = 0
+    const { ws, enviados, interno, storage } = carregar({ cfg: { zarpar: true }, agora: () => agora, token: 'tok', api: { '/api/eu': { usuario: 'eu' } } })
+    await tick()
+    ws.receber(ESTADO)
+    ws.receber({ t: 'grupo', grupo: { id: 'g', lider: 'ana', membros: [{ id: 'eu' }, { id: 'ana', est: { lvl: 30 } }] } })
+    interno.ciclo()
+    await tick()
+    agora = 60_000
+    interno.ciclo()
+    expect(enviados).toEqual([])
+    await tick()
+    expect(storage.hub_op_estado).toMatchObject({ grupo: 'membro' })
+    expect((storage.hub_op_estado as { sugerida?: string }).sugerida).toBeUndefined()
+  })
   it('publica a loja e o estado para o editor do Hub', async () => {
     const { ws, interno, storage } = carregar({ cfg: { comprar: true } })
     await tick()
@@ -338,6 +416,15 @@ describe('onepiece/auto.js: pirata selecionado (base "ativo")', () => {
     // O jogo manda {t:'cmd', op:'ativo', pirata} quando o jogador troca de pirata.
     ws.send(JSON.stringify({ t: 'cmd', id: 'x1', op: 'ativo', pirata: 'b' }))
     expect(interno.st.ativo).toBe('b')
+  })
+  it('na party o ativo da caçada é lido mesmo com outra base (cada membro luta com o pirata selecionado)', async () => {
+    const { ws, interno } = carregar({ cfg: { zarpar: true, base: 'menor' } })
+    await tick()
+    ws.receber({ t: 'caca-ret', ativo: 'a' })
+    expect(interno.st.ativo).toBeNull()
+    ws.receber({ t: 'grupo', grupo: { id: 'g', lider: 'eu', membros: [] } })
+    ws.receber({ t: 'caca-ret', ativo: 'a' })
+    expect(interno.st.ativo).toBe('a')
   })
 })
 

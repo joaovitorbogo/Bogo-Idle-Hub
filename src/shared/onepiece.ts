@@ -78,6 +78,8 @@ export const LOJA_OP_PADRAO: readonly ItemLojaOp[] = [
 export interface EstadoOp {
   berries?: number
   nivel?: number
+  /** Na party: 'lider' (o auto-zarpar leva a party para a ilha do nível dela) ou 'membro' (segue o líder). */
+  grupo?: 'lider' | 'membro'
   itens: Record<string, number>
   local?: string
   ilha?: string
@@ -151,5 +153,6 @@ export function estadoOpDe(v: unknown): EstadoOp {
   const out: EstadoOp = { itens }
   for (const k of ['berries', 'nivel', 'em'] as const) { const n = numero(o[k]); if (n !== undefined) out[k] = n }
   for (const k of ['local', 'ilha', 'sugerida', 'msg'] as const) { const s = texto(o[k], 200); if (s) out[k] = s }
+  if (o.grupo === 'lider' || o.grupo === 'membro') out.grupo = o.grupo
   return out
 }

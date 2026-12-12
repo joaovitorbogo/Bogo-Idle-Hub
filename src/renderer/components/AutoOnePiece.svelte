@@ -63,6 +63,7 @@
     {#if estado.em}
       <p class="agora">
         {#if local}<span>{local}</span>{/if}
+        {#if estado.grupo === 'lider'}<span>{$t('op.grupo_lider')}</span>{:else if estado.grupo === 'membro'}<span>{$t('op.grupo_membro')}</span>{/if}
         {#if estado.nivel}<span>{$t('op.nivel', { n: estado.nivel })}</span>{/if}
         {#if estado.sugerida}<span>{$t('op.sugerida', { ilha: estado.sugerida })}</span>{/if}
         {#if estado.berries !== undefined}<span>฿ {fmt(estado.berries)}</span>{/if}
