@@ -508,16 +508,30 @@
       if (pct) restaurarAntes(); // PATCH Hub: o evento devolve o arremesso e o pokémon de antes do Pokédex
     }
     // PATCH Hub: no evento a busca é em qualquer região (`regiao: 'todas'`), ignorando a aba salva no painel.
-    // `soLiberadas`: o servidor recusa hunt acima do nível do treinador.
-    const r = await PIH.analisarAtivo?.(pct ? { soLiberadas: true, ordem: 'xp', regiao: 'todas' } : { soLiberadas: true });
+    // Fora dele, o ranking é sempre por XP/h (não pela ordem salva no painel); com Só Outland, só as hunts de
+    // Outland, de onde `escolherTopo` tira a de mais abates/h. `soLiberadas`: o servidor recusa hunt acima do nível.
+    const r = await PIH.analisarAtivo?.(pct ? { soLiberadas: true, ordem: 'xp', regiao: 'todas' }
+      : cfg.soOutland ? { soLiberadas: true, ordem: 'xp', regiao: 'outland' }
+        : { soLiberadas: true, ordem: 'xp' });
     const topo = escolherTopoComEvento(r?.linhas, cfg, pct);
     huntDesejada = topo && !topo.inviavel && topo.slug !== huntAtual ? topo.slug : null;
   }
 
-  /** O topo do ranking; com `soOutland`, a primeira hunt de Outland viável (nenhuma: undefined, não troca). */
+  /**
+   * O topo do ranking; com `soOutland`, a hunt de Outland viável com mais abates/h (empate: mais XP/h; nenhuma:
+   * undefined, não troca). PATCH Hub: antes era a primeira de Outland na ordem do ranking (XP/h).
+   */
   function escolherTopo(linhas, soOutland) {
     if (!linhas) return undefined;
-    return soOutland ? linhas.find((l) => l.regiao === 'outland' && !l.inviavel) : linhas[0];
+    if (!soOutland) return linhas[0];
+    let melhor;
+    for (const l of linhas) {
+      if (l.regiao !== 'outland' || l.inviavel) continue;
+      const k = Number(l.kph) || 0;
+      const mk = Number(melhor?.kph) || 0;
+      if (!melhor || k > mk || (k === mk && (Number(l.xpPokemonH) || 0) > (Number(melhor.xpPokemonH) || 0))) melhor = l;
+    }
+    return melhor;
   }
 
   /**
@@ -696,7 +710,7 @@
           title="${configAberta ? 'Recolher' : 'Configurar compras'}">${CHEVRON}</button>
       </div>
       <label class="auto-linha"><input type="checkbox" data-auto="trocarHunt" ${cfg.trocarHunt ? 'checked' : ''}> Trocar de hunt sozinho</label>
-      <label class="auto-linha"><input type="checkbox" data-auto="soOutland" ${cfg.soOutland ? 'checked' : ''}> Só Outland</label>
+      <label class="auto-linha"><input type="checkbox" data-auto="soOutland" ${cfg.soOutland ? 'checked' : ''}> Só Outland (mais abates/h)</label>
       <label class="auto-linha"><input type="checkbox" data-auto="reporEstoque" ${cfg.reporEstoque ? 'checked' : ''}> Repor o estoque sozinho</label>
       ${blocoModo()}
       <div class="pih-auto-config" ${configAberta ? '' : 'hidden'}>

@@ -158,3 +158,12 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
 - `auto.js`: a cada estado, `vigiarTipoDoDia` compara o tipo com o último visto; mudou, reavalia a hunt na hora
   (`reavaliarJa`, sem esperar o ciclo de 30 s; no meio de uma avaliação, roda outra quando ela acaba) e, com a
   troca de hunt ligada, avisa o Hub: "o tipo do dia mudou (DARK → FIRE), reavaliando a hunt".
+
+## Patch: Só Outland por abates/h, hunt normal por XP/h — `auto-capture/src/auto.js`
+
+- `escolherTopo`: com `soOutland`, vai à hunt de Outland viável com mais abates/h (`kph`, já com o tempo parado
+  para curar); empate, a de mais XP/h do pokémon. Antes era a primeira de Outland na ordem do ranking (XP/h).
+- `decidirHunt`: fora do evento de XP, o ranking é pedido sempre com `ordem: 'xp'` (não segue mais a ordem salva no
+  painel, Ouro/h ou Shiny/h); com `soOutland`, também `regiao: 'outland'`, para a aba de região salva no painel não
+  esconder as hunts de Outland. No evento, nada muda (XP/h em todas as regiões).
+- O rótulo do bloco no jogo passa a ser "Só Outland (mais abates/h)".

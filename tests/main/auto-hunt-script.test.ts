@@ -60,6 +60,40 @@ describe('auto.js: escolha do topo', () => {
   it('com soOutland e nenhuma de Outland, nada (não troca)', () => {
     expect(carregar().interno.escolherTopo([{ slug: 'k', regiao: 'kanto' }], true)).toBeUndefined()
   })
+  it('com soOutland, a de Outland viável com mais abates/h (não a de mais XP/h)', () => {
+    const l = [
+      { slug: 'kanto-a', regiao: 'kanto', kph: 9000, xpPokemonH: 9e6 },
+      { slug: 'outland-xp', regiao: 'outland', kph: 400, xpPokemonH: 5e6 },
+      { slug: 'outland-inv', regiao: 'outland', inviavel: true, kph: 0, xpPokemonH: 0 },
+      { slug: 'outland-kills', regiao: 'outland', kph: 1200, xpPokemonH: 2e6 }
+    ]
+    expect(carregar().interno.escolherTopo(l, true).slug).toBe('outland-kills')
+  })
+  it('com soOutland e abates/h empatados, a de mais XP/h', () => {
+    const l = [
+      { slug: 'outland-a', regiao: 'outland', kph: 800, xpPokemonH: 1e6 },
+      { slug: 'outland-b', regiao: 'outland', kph: 800, xpPokemonH: 3e6 }
+    ]
+    expect(carregar().interno.escolherTopo(l, true).slug).toBe('outland-b')
+  })
+})
+
+describe('auto.js: o ranking pedido para a hunt normal e para o Só Outland', () => {
+  async function pedidoCom(cfg: Record<string, unknown>) {
+    const pedidos: unknown[] = []
+    const t = carregar({ storage: { hub_auto_hunt: { trocarHunt: true, ...cfg } } })
+    await tick(); await tick()
+    ;(t.pih as any).analisarAtivo = async (extra: unknown) => { pedidos.push(extra); return { linhas: [] } }
+    t.handlers.estado({ huntSlug: 'kanto-a' })
+    await t.interno.decidirHunt()
+    return pedidos.at(-1)
+  }
+  it('hunt normal: sempre por XP/h, seja qual for a ordem salva no painel', async () => {
+    expect(await pedidoCom({ soOutland: false })).toEqual({ soLiberadas: true, ordem: 'xp' })
+  })
+  it('Só Outland: só as hunts de Outland, qualquer que seja a aba salva no painel', async () => {
+    expect(await pedidoCom({ soOutland: true })).toEqual({ soLiberadas: true, ordem: 'xp', regiao: 'outland' })
+  })
 })
 
 describe('auto.js: config no storage do perfil', () => {
@@ -376,7 +410,7 @@ describe('auto.js: Auto Hunt inteligente (evento de XP)', () => {
     await t.interno.decidirHunt()
     t.handlers.estado({ huntSlug: 'kanto-a', evento: null })
     await t.interno.decidirHunt()
-    expect(pedidos.at(-1)).toEqual({ soLiberadas: true })
+    expect(pedidos.at(-1)).toEqual({ soLiberadas: true, ordem: 'xp', regiao: 'outland' })
     expect(t.interno.modoEvento()).toBe(0)
     expect(t.reports.map((r: any) => r.texto)).toEqual([
       'Auto Hunt: evento de +100% XP, indo para a melhor hunt de XP',
