@@ -3,6 +3,8 @@
 // amostras da última hora e o painel/relatório mostram total, média por hora e ritmo da última hora.
 // O One Piece Idle guarda a dele em `oip-ana-<id>` ({ ses, pausada }); sanearSessao converte para as mesmas métricas.
 
+import type { ValorDrops } from './valor-drops'
+
 export type GrupoMetrica = 'principal' | 'shiny' | 'drop' | 'estrela'
 /** De que jogo veio a sessão (muda os rótulos e o que o cartão mostra). */
 export type FormatoSessao = 'pokeidle' | 'onepiece'
@@ -47,6 +49,8 @@ export type Ritmos = Record<string, Ritmo>
 export interface ResumoSessao {
   nick: string; ms: number; atualizadoEm: number; ritmos: Ritmos; formato?: FormatoSessao
   nivel?: number; niveisSessao?: number
+  /** Gemas/h e US$/h dos drops pelo menor preço do Mercado (PokeIdle; ver shared/valor-drops.ts). */
+  valor?: ValorDrops
 }
 
 /**

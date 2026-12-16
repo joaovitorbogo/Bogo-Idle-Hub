@@ -4,12 +4,16 @@
 import { EventEmitter } from 'node:events'
 import { escolherSessao, nivelDoTexto, reiniciou, ritmos, type Amostra, type FormatoSessao, type ResumoSessao } from '../shared/sessao-jogo'
 import type { DadosPlataformas } from '../shared/buffs'
+import { CHAVE_PRECOS_DROPS, sanearPrecos, valorDosDrops, type PrecosDrops } from '../shared/valor-drops'
 
 const PASSO = 60_000
 const GUARDAR = 70 * 60_000
 
-/** `nivel`: o último nível lido; `nivelBase`: o do começo da sessão (o menor visto desde então). */
-interface Conta { nick: string; amostras: Amostra[]; formato: FormatoSessao; nivel?: number; nivelBase?: number }
+/**
+ * `nivel`: o último nível lido; `nivelBase`: o do começo da sessão (o menor visto desde então); `precos`: os últimos
+ * preços dos drops que a página gravou (shared/valor-drops.ts).
+ */
+interface Conta { nick: string; amostras: Amostra[]; formato: FormatoSessao; nivel?: number; nivelBase?: number; precos?: PrecosDrops }
 
 /** Eventos: 'mudou' (sessão de hunt) e 'plataformas' (buffs e parceiros da Twitch/Kick). */
 export class EstatisticasJogo extends EventEmitter {
@@ -39,6 +43,8 @@ export class EstatisticasJogo extends EventEmitter {
     }
     c.nick = achou.nick
     c.formato = achou.formato
+    const precos = sanearPrecos(entradas.find((e) => e.chave === CHAVE_PRECOS_DROPS)?.valor)
+    if (precos) c.precos = precos
     const ultima = c.amostras.at(-1)
     // A última amostra a menos de 1 min da penúltima é "provisória": a nova toma o lugar dela. Assim a lista fica
     // com uma amostra por minuto e a última é sempre a mais fresca.
@@ -93,6 +99,8 @@ export class EstatisticasJogo extends EventEmitter {
       if (!ultima) continue
       r[id] = { nick: c.nick, ms: ultima.s.ms, atualizadoEm: ultima.ts, ritmos: ritmos(c.amostras, agora), formato: c.formato }
       if (c.nivel !== undefined) { r[id].nivel = c.nivel; r[id].niveisSessao = c.nivel - (c.nivelBase ?? c.nivel) }
+      const valor = c.precos ? valorDosDrops(r[id].ritmos, c.precos) : null
+      if (valor) r[id].valor = valor
     }
     return r
   }

@@ -128,4 +128,28 @@ describe('EstatisticasJogo: nível da conta', () => {
     expect(e.resumo().p1.niveisSessao).toBe(0)
     e.zerar('nenhum') // conta desconhecida: nada
   })
+
+  it('valor dos drops: usa os preços gravados pela página (hub-precos-drops) sobre a média/h da sessão', () => {
+    const e = new EstatisticasJogo(() => 0)
+    const sessao = { chave: 'sessao-hunt:bogo', valor: JSON.stringify({ ms: 120 * M, bossTokens: 4, ossoSacrificio: 2 }) }
+    const precos = { chave: 'hub-precos-drops', valor: JSON.stringify({ ts: 77, usdPorGema: 0.01, gemas: { bossTokens: 30 } }) }
+    e.registrar('p1', 'sessao-hunt:', [sessao, precos], 'Bogo')
+    const v = e.resumo().p1.valor!
+    expect(v.gemasH).toBeCloseTo(60) // 2 Boss Tokens/h × 30
+    expect(v.usdH).toBeCloseTo(0.6)
+    expect(v.semPreco).toEqual(['ossoSacrificio'])
+    expect(v.precosEm).toBe(77)
+  })
+  it('sem preços gravados (ou sem drops): resumo sem valor; preços antigos continuam valendo até chegarem outros', () => {
+    const e = new EstatisticasJogo(() => 0)
+    const sessao = (b: number) => ({ chave: 'sessao-hunt:bogo', valor: JSON.stringify({ ms: 60 * M, bossTokens: b }) })
+    e.registrar('p1', 'sessao-hunt:', [sessao(1)])
+    expect(e.resumo().p1.valor).toBeUndefined()
+    e.registrar('p1', 'sessao-hunt:', [sessao(1), { chave: 'hub-precos-drops', valor: JSON.stringify({ ts: 1, gemas: { bossTokens: 10 } }) }])
+    expect(e.resumo().p1.valor?.gemasTotal).toBe(10)
+    e.registrar('p1', 'sessao-hunt:', [sessao(2)])
+    expect(e.resumo().p1.valor?.gemasTotal).toBe(20)
+    e.registrar('p1', 'sessao-hunt:', [sessao(0)])
+    expect(e.resumo().p1.valor).toBeUndefined()
+  })
 })

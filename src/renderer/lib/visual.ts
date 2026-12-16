@@ -46,6 +46,12 @@ export function compacto(n: number | null | undefined, idioma = 'pt-BR'): string
   return f.format(n)
 }
 
+/** Valor em dólar (a cotação de saque das gemas do PokeIdle é em USDT): 2 casas; abaixo de US$ 1, até 3. */
+export function dolar(n: number | null | undefined, idioma = 'pt-BR'): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '—'
+  return new Intl.NumberFormat(idioma, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: Math.abs(n) < 1 ? 3 : 2 }).format(n)
+}
+
 /** Action Svelte: chama `cb` com o retângulo do nó (pixels da janela) a cada mudança de tamanho/posição. */
 export function medirArea(no: HTMLElement, cb: (r: Ret) => void): { update(c: (r: Ret) => void): void; destroy(): void } {
   let atual = cb

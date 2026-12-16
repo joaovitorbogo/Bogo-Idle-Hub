@@ -17,8 +17,8 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
     expect(cssDoPerfil(RAIZ, {})).toEqual([])
   })
 
-  it('ondeCacar = base + ui + auto, na ordem do manifest, todos em start', () => {
-    expect(lista({ ondeCacar: true })).toEqual([...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start'])
+  it('ondeCacar = base + ui + auto + preços dos drops, na ordem do manifest, todos em start', () => {
+    expect(lista({ ondeCacar: true })).toEqual([...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start', 'precos-drops/precos-drops.js@start'])
     expect(cssDoPerfil(RAIZ, { ondeCacar: true }).map(rel)).toEqual(['auto-capture/src/ui.css'])
   })
 
@@ -42,7 +42,7 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
 
   it('comparador com o Onde caçar: depois do ui.js e do auto.js, sem repetir a base', () => {
     expect(lista({ comparador: true, ondeCacar: true })).toEqual([
-      ...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start',
+      ...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start', 'precos-drops/precos-drops.js@start',
       'comparador/motor.js@start', 'comparador/comparador.js@start'
     ])
   })
@@ -56,7 +56,7 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
 
   it('treinador com o Onde caçar e o Comparador: por último entre os start, sem repetir a base', () => {
     expect(lista({ treinador: true, ondeCacar: true, comparador: true })).toEqual([
-      ...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start',
+      ...BASE, 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start', 'precos-drops/precos-drops.js@start',
       'comparador/motor.js@start', 'comparador/comparador.js@start', 'treinador/treinador.js@start'
     ])
   })
@@ -86,7 +86,7 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
     expect(lista(tudo)).toEqual([
       'auto-capture/src/hook.js@start', 'auto-capture/src/segundo-plano.js@start', 'auto-capture/src/captura-oculta.js@start',
       'auto-capture/src/game.js@start', 'auto-capture/src/ritmo.js@start', 'auto-capture/src/engine.js@start',
-      'auto-capture/src/geo.js@start', 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start',
+      'auto-capture/src/geo.js@start', 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start', 'precos-drops/precos-drops.js@start',
       'comparador/motor.js@start', 'comparador/comparador.js@start', 'treinador/treinador.js@start',
       'content_script.js@start', 'items_db.js@start', 'injected.js@start',
       'auto-capture/content.js@idle', 'potencial/content.js@idle', 'rate/rate.js@idle', 'rate/mercado.js@idle',

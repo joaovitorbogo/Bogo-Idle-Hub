@@ -5,6 +5,7 @@ import { criarChromeShim } from './chrome-shim'
 import { instalarLimitadorFps } from '../shared/limitador-fps'
 import { instalarObservadorPlataformas } from '../shared/observador-plataformas'
 import { compactarSessao } from '../shared/sessao-jogo'
+import { CHAVE_PRECOS_DROPS } from '../shared/valor-drops'
 // Limitador de fps no mundo da página (rAF e animações CSS infinitas): fps controlado pelo main.
 contextBridge.executeInMainWorld({ func: instalarLimitadorFps })
 ipcRenderer.on('perf:fps', (_e, fps: number) => {
@@ -54,12 +55,15 @@ if (sessao) {
   const ler = () => {
     try {
       const entradas: DadosSessaoView['entradas'] = []
-      for (let i = 0; i < localStorage.length && entradas.length < 20; i++) {
+      for (let i = 0; i < localStorage.length && entradas.length < 19; i++) {
         const chave = localStorage.key(i)
         if (!chave?.startsWith(sessao.prefixo)) continue
         const valor = localStorage.getItem(chave)
         entradas.push({ chave, valor: valor === null ? null : compactarSessao(valor) })
       }
+      // Preços dos drops que o precos-drops.js grava (PokeIdle): o main tira deles o valor da sessão em gemas e US$.
+      const precos = entradas.length ? localStorage.getItem(CHAVE_PRECOS_DROPS) : null
+      if (precos && precos.length <= 10_000) entradas.push({ chave: CHAVE_PRECOS_DROPS, valor: precos })
       if (entradas.length) {
         const texto = (sel?: string) => (sel ? document.querySelector(sel)?.textContent?.trim().slice(0, 64) || undefined : undefined)
         ipcRenderer.send(CANAL_SESSAO.dados, { nick: texto(sessao.seletorNick), nivel: texto(sessao.seletorNivel), entradas } satisfies DadosSessaoView)

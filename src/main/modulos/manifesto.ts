@@ -21,6 +21,8 @@ const SCRIPTS: { rel: string; quando: 'start' | 'idle'; se: (f: Flags) => boolea
   { rel: 'auto-capture/src/geo.js', quando: 'start', se: base },
   { rel: 'auto-capture/src/ui.js', quando: 'start', se: (f) => !!f.ondeCacar },
   { rel: 'auto-capture/src/auto.js', quando: 'start', se: (f) => !!f.ondeCacar },
+  // Preços dos drops da sessão (do Hub): menor anúncio em gemas e cotação, para o valor dos drops no Resumo.
+  { rel: 'precos-drops/precos-drops.js', quando: 'start', se: (f) => !!f.ondeCacar },
   // Comparador PvE (do Hub, não da extensão): motor e tela, depois do hook e do game.js de que dependem.
   { rel: 'comparador/motor.js', quando: 'start', se: (f) => !!f.comparador },
   { rel: 'comparador/comparador.js', quando: 'start', se: (f) => !!f.comparador },

@@ -3,7 +3,7 @@
   // Usado no relatório flutuante e na tela Início.
   import { METRICAS_SESSAO, metricasVisiveis, type ConfigRelatorio, type ResumoSessao } from '../../shared/sessao-jogo'
   import { idioma, t } from '../lib/i18n'
-  import { compacto } from '../lib/visual'
+  import { compacto, dolar, horaLocal } from '../lib/visual'
 
   let { resumo, cfg }: { resumo: ResumoSessao | undefined; cfg: ConfigRelatorio } = $props()
 
@@ -17,6 +17,19 @@
   // No One Piece as mesmas métricas têm outro nome (XP da conta, berries, sombras seladas, cromas).
   const ROTULOS_OP = ['xpTreinador', 'xpPokemon', 'gold', 'capturas', 'shiniesVistos', 'shinies']
   const rotulo = (k: string) => $t((op && ROTULOS_OP.includes(k) ? 'met.op.' : 'met.') + k)
+  // Valor dos drops (PokeIdle): gemas/h pelo menor anúncio em gemas do Mercado e US$/h pela cotação de saque.
+  const valor = $derived(!op && cfg.metricas.includes('drops') ? resumo?.valor : undefined)
+  const dicaValor = $derived.by(() => {
+    const v = valor
+    if (!v) return ''
+    const l = [$t('val.sessao', { g: n(v.gemasTotal), v: dolar(v.usdTotal, $idioma) })]
+    for (const i of v.porItem) {
+      l.push(i.preco !== null ? $t('val.item', { nome: rotulo(i.chave), n: n(i.total), p: n(i.preco) }) : $t('val.sem_preco', { nome: rotulo(i.chave), n: n(i.total) }))
+    }
+    if (v.precosEm) l.push($t('val.precos_em', { h: horaLocal(v.precosEm) }))
+    l.push(v.usdPorGema !== null ? $t('val.cotacao', { v: dolar(v.usdPorGema * 1000, $idioma) }) : $t('val.sem_cotacao'))
+    return l.join('\n')
+  })
 </script>
 
 {#if !resumo}
@@ -37,6 +50,13 @@
           {#if op && k === 'shinies' && r?.total}✨ {/if}<b>{n(r?.total)}</b> {rotulo(k)}
         </span>
       {/each}
+    </div>
+  {/if}
+  {#if valor}
+    <div class="valor" title={dicaValor}>
+      💎 {$t('val.drops')} <b>≈ {valor.gemasH !== null ? `${n(valor.gemasH)} ${$t('val.gemas')}${$t('rel.por_hora')}` : '—'}</b>
+      {#if valor.usdH !== null}<span class="usd">≈ {dolar(valor.usdH, $idioma)}{$t('rel.por_hora')}</span>{/if}
+      {#if valor.semPreco.length}<span class="sem">· {$t('val.n_sem_preco', { n: valor.semPreco.length })}</span>{/if}
     </div>
   {/if}
   {#if estrelas.length}
@@ -73,6 +93,10 @@
   .chip.shiny b { color: #f5c542; }
   .chip.zero { opacity: 0.55; }
   .chip.pegou { border-color: #f5c542; background: color-mix(in srgb, #f5c542 14%, var(--campo)); }
+  .valor { margin-top: 4px; font-size: 12px; color: var(--texto2); font-variant-numeric: tabular-nums; cursor: help; }
+  .valor b { color: #e879f9; font-weight: 600; }
+  .valor .usd { color: var(--ok); margin-left: 4px; }
+  .valor .sem { margin-left: 4px; color: var(--aviso); }
   .estrelas { margin-top: 4px; align-items: center; }
   .estrelas .rot { font-size: 12px; margin-right: 2px; }
   .linhas { display: grid; grid-template-columns: 1fr auto auto auto; gap: 2px 10px; align-items: baseline; font-size: 12px; margin-top: 4px; }

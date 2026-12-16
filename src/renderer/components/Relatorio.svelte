@@ -4,9 +4,10 @@
   import { dados, estados, estadosStream, estatisticas, jogos, perf, resumo } from '../lib/stores'
   import { relatorioAcao } from '../lib/api'
   import { idioma, t } from '../lib/i18n'
-  import { compacto, corEstadoConta, corEstadoStream, duracao, numero } from '../lib/visual'
+  import { compacto, corEstadoConta, corEstadoStream, dolar, duracao, numero } from '../lib/visual'
   import { OPCOES_METRICAS, RELATORIO_PADRAO, somarRitmos, type ConfigRelatorio, type RitmoRelatorio } from '../../shared/sessao-jogo'
   import type { EstadoStream } from '../../shared/types'
+  import { somarValores } from '../../shared/valor-drops'
   import IconeStream from './IconeStream.svelte'
   import CartaoSessao from './CartaoSessao.svelte'
   import ZerarSessao from './ZerarSessao.svelte'
@@ -37,6 +38,8 @@
   }).filter((x) => x.contas > 0))
 
   const total = $derived(somarRitmos(ligados.map((p) => $estatisticas[p.id]?.ritmos).filter((r) => !!r)))
+  // Valor dos drops de todas as contas (média da sessão de cada uma).
+  const totalValor = $derived(somarValores(ligados.map((p) => $estatisticas[p.id]?.valor).filter((v) => !!v)))
   const porHora = (k: string) => {
     const r = total[k]
     const v = cfg.ritmo === 'recente' ? r?.recenteH : r?.mediaH
@@ -96,7 +99,7 @@
           </div>
         {/each}
         {#if Object.keys(total).length}
-          <div class="tot">{$t('rel.total_contas')}: XP <b>{porHora('xpTreinador')}</b> · {$t('met.gold')} <b>{porHora('gold')}</b> · {$t('met.abates')} <b>{porHora('abates')}</b></div>
+          <div class="tot">{$t('rel.total_contas')}: XP <b>{porHora('xpTreinador')}</b> · {$t('met.gold')} <b>{porHora('gold')}</b> · {$t('met.abates')} <b>{porHora('abates')}</b>{#if totalValor.gemasH !== null && cfg.metricas.includes('drops')} · 💎 {$t('val.total')} <b>≈ {compacto(totalValor.gemasH, $idioma)} {$t('val.gemas')}{$t('rel.por_hora')}</b>{#if totalValor.usdH !== null} ≈ <b>{dolar(totalValor.usdH, $idioma)}{$t('rel.por_hora')}</b>{/if}{/if}</div>
         {/if}
       </section>
 

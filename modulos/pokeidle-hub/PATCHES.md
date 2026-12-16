@@ -96,10 +96,10 @@ com a troca de hunt ou a reposição ligada; `semJogoDesde` = desde quando a pá
 a conta quando o pulso para ou o jogo não volta em 10 min, e avisa se continuar depois de recarregar. A chave fica só
 na memória do Hub (não vai para o disco). Marcado com `PATCH Hub`.
 
-## Arquivos do Hub (não vêm da extensão): `comparador/` e `treinador/`
+## Arquivos do Hub (não vêm da extensão): `comparador/`, `treinador/` e `precos-drops/`
 
 O **Comparador PvE** e o **Treinador de XP** são do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por
-causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `comparador/` e `treinador/` como estão.
+causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `comparador/`, `treinador/` e `precos-drops/` como estão.
 
 - `comparador/motor.js` — porte fiel do motor do "Comparador de melhoria PvE" (`comparador.html`: `PokeIdlePvePower`,
   `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. Do Hub, sem par no
@@ -128,6 +128,12 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   A trava de saída da hunt (`saidaLivre`, o campo pelos pacotes `campo.init`/`campo` e o `desvio` do relógio do
   servidor) é copiada do `auto-capture/src/auto.js`, sem mudar o arquivo da extensão.
   Ao trazer uma versão nova da extensão, mantenha a pasta `treinador/` como está.
+- `precos-drops/precos-drops.js` — preços dos drops da sessão de hunt (spec
+  `docs/superpowers/specs/2026-12-15-valor-drops-design.md`), carregado com o "Onde caçar?" depois do `auto.js`. Ouve o
+  socket do jogo (`PIH.socket` do hook.js) e pede `market.itens` e `orbs.painel` 30 s depois de carregar e a cada 10 min.
+  Grava em `localStorage['hub-precos-drops']` o menor anúncio em gemas (`minOrb`) de cada drop de `DROPS_SESSAO`
+  (importado do `sessao-hunt.mjs` do jogo) e a cotação de saque das gemas (`precos.saque`). Só leitura; o Hub calcula
+  gemas/h e US$/h dos drops em `src/shared/valor-drops.ts`.
 
 ## Patch: Auto Hunt inteligente (eventos de XP) — `auto-capture/src/auto.js`
 
