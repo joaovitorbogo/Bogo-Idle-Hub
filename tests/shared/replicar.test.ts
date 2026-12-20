@@ -45,8 +45,8 @@ describe('planoReplicacao ("Replicar para todas as outras contas")', () => {
 })
 
 describe('chavesModulosReplicadas (config que vive no storage dos módulos)', () => {
-  it('PokeIdle: Auto Hunt e Treinador de XP (com a rotação da equipe)', () => {
-    expect(chavesModulosReplicadas('pokeidle')).toEqual(['hub_auto_hunt', 'hub_treinador'])
+  it('PokeIdle: Auto Hunt, Treinador de XP (com a rotação da equipe) e os ovos da Chocadeira automática', () => {
+    expect(chavesModulosReplicadas('pokeidle')).toEqual(['hub_auto_hunt', 'hub_treinador', 'hub_chocadeira'])
   })
   it('One Piece: a automação', () => {
     expect(chavesModulosReplicadas('oneidlepiece')).toEqual(['hub_op_auto'])

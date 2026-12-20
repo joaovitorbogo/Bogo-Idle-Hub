@@ -128,6 +128,15 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   A trava de saída da hunt (`saidaLivre`, o campo pelos pacotes `campo.init`/`campo` e o `desvio` do relógio do
   servidor) é copiada do `auto-capture/src/auto.js`, sem mudar o arquivo da extensão.
   Ao trazer uma versão nova da extensão, mantenha a pasta `treinador/` como está.
+- `chocadeira/chocadeira.js` — a **Chocadeira automática**: com o módulo `chocadeira` ligado (`hub_chocadeira_ativo`),
+  põe os ovos da Bolsa (`eu.items`) nas chocadeiras livres (`eu.chocadeira`, lida como o `normalizarChocadeira` do
+  `shared/chocadeira.mjs` do jogo) com o mesmo comando do botão "Chocar aqui" (`chocadeira.colocar` `{ slot, ovo }`),
+  na ordem Shiny → P4 → P3 → P2 e só os tipos marcados na config `hub_chocadeira`. O servidor choca sozinho quando o
+  tempo acaba e manda `ovoChocou` dentro de um pacote `batalha`; o script escuta o socket (`PIH.socket` do hook.js, sem
+  mudar o hook), registra no Histórico (`idleHub.report`; shiny = `conquista`) e, com `fecharAviso`, clica no `#rc-ok`
+  do aviso `#recompensa` cujo `#rc-nome` termina no nome do pokémon (até 10 min, se o aviso estiver na fila). Freios:
+  3 s entre comandos, 30 por hora, espera o estado confirmar (15 s) e recua 5 s → 5 min em recusa (`erro`
+  `chocadeira.*`). Publica `hub_chocadeira_estado` para o editor do Hub.
 - `precos-drops/precos-drops.js` — preços dos drops da sessão de hunt (spec
   `docs/superpowers/specs/2026-12-15-valor-drops-design.md`), carregado com o "Onde caçar?" depois do `auto.js`. Ouve o
   socket do jogo (`PIH.socket` do hook.js) e pede `market.itens` e `orbs.painel` 30 s depois de carregar e a cada 10 min.

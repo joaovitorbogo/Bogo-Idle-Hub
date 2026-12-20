@@ -12,7 +12,7 @@ export interface ScriptModulo { arquivo: string; quando: 'start' | 'idle' }
  */
 const SCRIPTS: { rel: string; quando: 'start' | 'idle'; se: (f: Flags) => boolean }[] = [
   // 1. auto-capture/src/*.js — MAIN, document_start
-  { rel: 'auto-capture/src/hook.js', quando: 'start', se: nucleo },
+  { rel: 'auto-capture/src/hook.js', quando: 'start', se: (f) => nucleo(f) || !!f.chocadeira },
   { rel: 'auto-capture/src/segundo-plano.js', quando: 'start', se: (f) => !!f.antiThrottle },
   { rel: 'auto-capture/src/captura-oculta.js', quando: 'start', se: (f) => !!f.autoCaptura },
   { rel: 'auto-capture/src/game.js', quando: 'start', se: nucleo },
@@ -28,6 +28,8 @@ const SCRIPTS: { rel: string; quando: 'start' | 'idle'; se: (f: Flags) => boolea
   { rel: 'comparador/comparador.js', quando: 'start', se: (f) => !!f.comparador },
   // Treinador de XP (do Hub): só precisa do hook (estado) e do game.js (espécies para a nota e os nomes).
   { rel: 'treinador/treinador.js', quando: 'start', se: (f) => !!f.treinador },
+  // Chocadeira automática (do Hub): só precisa do hook (estado da conta, PIH.socket e PIH.enviar).
+  { rel: 'chocadeira/chocadeira.js', quando: 'start', se: (f) => !!f.chocadeira },
   // 3. content_script.js (ponte do Rotom Sniper) — document_start; depois catálogo e motor
   { rel: 'content_script.js', quando: 'start', se: (f) => !!f.rotomSniper },
   { rel: 'items_db.js', quando: 'start', se: (f) => !!f.rotomSniper },

@@ -6,6 +6,7 @@
 //   que vive no storage dos módulos, o editor copia à parte com `perfisMesmoJogo` e `chavesModulosReplicadas`).
 import type { Plataforma, Profile, StreamAccount } from './types'
 import { CHAVE_AUTO_HUNT } from './auto-hunt'
+import { CHAVE_CHOCADEIRA } from './chocadeira'
 import { CHAVE_OP_AUTO, JOGO_ONEPIECE } from './onepiece'
 import { CHAVE_TREINADOR } from './treinador'
 import { JOGO_POKEIDLE } from './modulos'
@@ -15,7 +16,7 @@ import { JOGO_POKEIDLE } from './modulos'
  * Só config feita no editor: nunca o estado publicado pela página, nem o liga/desliga (esse vem de `Profile.modulos`).
  */
 export function chavesModulosReplicadas(gameId: string): string[] {
-  if (gameId === JOGO_POKEIDLE) return [CHAVE_AUTO_HUNT, CHAVE_TREINADOR]
+  if (gameId === JOGO_POKEIDLE) return [CHAVE_AUTO_HUNT, CHAVE_TREINADOR, CHAVE_CHOCADEIRA]
   if (gameId === JOGO_ONEPIECE) return [CHAVE_OP_AUTO]
   return []
 }

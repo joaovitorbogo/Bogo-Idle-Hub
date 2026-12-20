@@ -14,6 +14,7 @@
   import StatusModulos from './StatusModulos.svelte'
   import AutoHunt from './AutoHunt.svelte'
   import TreinadorXp from './TreinadorXp.svelte'
+  import ChocadeiraAuto from './ChocadeiraAuto.svelte'
   import AutoOnePiece from './AutoOnePiece.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
   import Secao from './Secao.svelte'
@@ -339,6 +340,9 @@
           {/if}
           {#if m.id === 'treinador' && flags.treinador && !extPokeIdle}
             {#if existente}<TreinadorXp perfilId={existente.id} />{:else}<span class="mudo">{$t('treinador.novo')}</span>{/if}
+          {/if}
+          {#if m.id === 'chocadeira' && flags.chocadeira && !extPokeIdle}
+            {#if existente}<ChocadeiraAuto perfilId={existente.id} />{:else}<span class="mudo">{$t('chocadeira.novo')}</span>{/if}
           {/if}
         {/each}
         <label>{$t('modulos.intervalo')}
