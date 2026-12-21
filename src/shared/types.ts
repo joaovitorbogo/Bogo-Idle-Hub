@@ -39,7 +39,8 @@ export interface Profile {
   modulos?: Partial<Record<ModuloPokeIdle, boolean>>
 }
 
-export interface CanalFarm { slug: string; ativo: boolean }
+/** parceiro: entrou (ou foi reconhecido) pela sincronização com os parceiros do PokeIdle; sai quando deixar de ser. */
+export interface CanalFarm { slug: string; ativo: boolean; parceiro?: boolean }
 
 export interface RegraTroca {
   id: string
@@ -65,6 +66,8 @@ export interface StreamAccount {
   partition: string // "persist:twitch-<uuid>" | "persist:kick-<uuid>"
   canais: CanalFarm[] // ordem = prioridade
   regras: RegraTroca[]
+  /** Mantém os canais em dia com os parceiros do PokeIdle (lidos do jogo): entra quem virou parceiro, sai quem deixou. */
+  seguirParceiros?: boolean
 }
 
 export type EstadoConta = 'desligada' | 'conectada' | 'sem_conexao' | 'recarregando' | 'voltou_sozinha' | 'precisa_atencao'

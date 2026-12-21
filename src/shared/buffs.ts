@@ -125,3 +125,40 @@ export function parceirosNovos(parceiros: Parceiro[], canais: CanalFarm[]): Parc
   const tem = new Set(canais.map((c) => c.slug.toLowerCase()))
   return parceiros.filter((p) => p.ativo && !tem.has(p.canal))
 }
+
+/** Parceiros da leitura mais recente da plataforma que trouxe algum (a lista é a mesma para todo jogador). */
+export function parceirosMaisRecentes(leituras: DadosPlataformas[], p: Plataforma): Parceiro[] {
+  let melhor: { lidoEm: number; lista: Parceiro[] } | undefined
+  for (const l of leituras) {
+    const x = l[p]
+    if (x?.parceiros.length && (!melhor || l.lidoEm > melhor.lidoEm)) melhor = { lidoEm: l.lidoEm, lista: x.parceiros }
+  }
+  return melhor?.lista ?? []
+}
+
+/**
+ * "Atualizar com os parceiros": os parceiros com recompensas ativas que faltam entram no fim (ligados), o canal que
+ * já estava e é parceiro ganha a marca (posição e ligado/desligado ficam), e os marcados que saíram da lista ou
+ * desligaram as recompensas saem. Os canais da pessoa não são tocados. Sem leitura de parceiros (lista vazia) não
+ * mexe em nada; sem mudança devolve a mesma lista (quem chama não regrava).
+ */
+export function sincronizarParceiros(canais: CanalFarm[], parceiros: Parceiro[]): CanalFarm[] {
+  if (!parceiros.length) return canais
+  const ativos = new Set(parceiros.filter((p) => p.ativo).map((p) => p.canal))
+  let mudou = false
+  const nova: CanalFarm[] = []
+  for (const c of canais) {
+    const eh = ativos.has(c.slug.toLowerCase())
+    if (eh && !c.parceiro) { nova.push({ ...c, parceiro: true }); mudou = true }
+    else if (!eh && c.parceiro) mudou = true
+    else nova.push(c)
+  }
+  const tem = new Set(nova.map((c) => c.slug.toLowerCase()))
+  for (const p of parceiros) {
+    if (!p.ativo || tem.has(p.canal)) continue
+    tem.add(p.canal)
+    nova.push({ slug: p.canal, ativo: true, parceiro: true })
+    mudou = true
+  }
+  return mudou ? nova : canais
+}

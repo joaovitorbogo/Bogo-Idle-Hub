@@ -20,7 +20,7 @@ import { PerfGovernor } from './perf/perf-governor'
 import { registrarHandlers } from './ipc-handlers'
 import { EstatisticasJogo } from './estatisticas'
 import { zerarSessoes } from './zerar-sessao'
-import { buffsDaConta } from '../shared/buffs'
+import { buffsDaConta, parceirosMaisRecentes, sincronizarParceiros } from '../shared/buffs'
 import { xpAtePorConta } from '../shared/evento-xp'
 import { autoDoVoto, marcarAuto, objetivosPadrao } from '../shared/objetivos'
 import { KickBridge } from './kick/kick-bridge'
@@ -351,9 +351,24 @@ function iniciar(): App {
       farm.enviar({ t: 'buffs', contaId: c.id, buffs })
     }
   }
+  // "Atualizar com os parceiros do PokeIdle" (conta de stream): os canais seguem os parceiros lidos do jogo, mesmo
+  // com o editor fechado. Adiado: roda fora do 'mudou' da store e junta várias leituras seguidas numa gravação.
+  let timerParceiros: NodeJS.Timeout | null = null
+  const sincronizarCanaisParceiros = () => {
+    timerParceiros ??= setTimeout(() => {
+      timerParceiros = null
+      const leituras = Object.values(estatisticas.plataformas())
+      for (const c of [...store.dados.contas]) {
+        if (!c.seguirParceiros) continue
+        const canais = sincronizarParceiros(c.canais, parceirosMaisRecentes(leituras, c.plataforma))
+        if (canais !== c.canais) store.salvarConta({ ...c, canais }) // 'mudou' reenvia a config ao farm
+      }
+    }, 1000)
+  }
   let envioPlataformas: NodeJS.Timeout | null = null
   estatisticas.on('plataformas', () => {
     enviarBuffs()
+    sincronizarCanaisParceiros()
     envioPlataformas ??= setTimeout(() => { envioPlataformas = null; enviar(IPC.plataformas, estatisticas.plataformas()) }, 2000)
   })
   // AutoBoost ligado/desligado ou % mudada no editor: o alvo do buff de XP muda junto.
@@ -595,6 +610,7 @@ function iniciar(): App {
   store.on('mudou', (dados) => {
     estatisticas.manter(store.dados.perfis.filter((p) => p.ligado).map((p) => p.id))
     enviarBuffs() // o vínculo conta de jogo ↔ conta de stream pode ter mudado
+    sincronizarCanaisParceiros() // a opção pode ter sido ligada agora
     filtroNotif.atualizar(dados.config.notificacoes)
     if (dados.config.iniciarComWindows !== autostart) {
       autostart = dados.config.iniciarComWindows

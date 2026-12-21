@@ -1,6 +1,6 @@
 // tests/shared/buffs.test.ts
 import { describe, it, expect } from 'vitest'
-import { buffDoTitulo, buffsDaConta, parceirosNovos, plataformaDaConta, restanteMs, sanearPlataformas, textoDuracao, VALIDADE_BUFF_MS } from '../../src/shared/buffs'
+import { buffDoTitulo, buffsDaConta, parceirosMaisRecentes, parceirosNovos, plataformaDaConta, restanteMs, sanearPlataformas, sincronizarParceiros, textoDuracao, VALIDADE_BUFF_MS } from '../../src/shared/buffs'
 
 const H = 3_600_000
 const AGORA = 1_800_000_000_000
@@ -102,5 +102,38 @@ describe('parceirosNovos', () => {
       { canal: 'c', nome: 'C', aoVivo: true, espectadores: 9, ativo: false }
     ]
     expect(parceirosNovos(ps, [{ slug: 'A', ativo: true }]).map((p) => p.canal)).toEqual(['b'])
+  })
+})
+
+describe('sincronizarParceiros', () => {
+  const p = (canal: string, ativo = true) => ({ canal, nome: canal.toUpperCase(), aoVivo: false, espectadores: 0, ativo })
+  it('acrescenta no fim os parceiros ativos que faltam, marcados como parceiro', () => {
+    const l = [{ slug: 'meu', ativo: true }]
+    expect(sincronizarParceiros(l, [p('a'), p('b', false)])).toEqual([{ slug: 'meu', ativo: true }, { slug: 'a', ativo: true, parceiro: true }])
+  })
+  it('marca o canal que já estava e é parceiro, mantendo a posição e o ligado/desligado', () => {
+    const l = [{ slug: 'a', ativo: false }, { slug: 'meu', ativo: true }]
+    expect(sincronizarParceiros(l, [p('a')])).toEqual([{ slug: 'a', ativo: false, parceiro: true }, { slug: 'meu', ativo: true }])
+  })
+  it('tira os que vieram dos parceiros e saíram da lista (ou desligaram as recompensas); os da pessoa ficam', () => {
+    const l = [{ slug: 'x', ativo: true, parceiro: true }, { slug: 'meu', ativo: true }, { slug: 'y', ativo: true, parceiro: true }, { slug: 'a', ativo: true, parceiro: true }]
+    expect(sincronizarParceiros(l, [p('a'), p('y', false)])).toEqual([{ slug: 'meu', ativo: true }, { slug: 'a', ativo: true, parceiro: true }])
+  })
+  it('sem leitura de parceiros não mexe; nada mudou → a mesma lista (não regrava)', () => {
+    const l = [{ slug: 'x', ativo: true, parceiro: true }]
+    expect(sincronizarParceiros(l, [])).toBe(l)
+    const ok = [{ slug: 'a', ativo: true, parceiro: true }]
+    expect(sincronizarParceiros(ok, [p('a'), p('b', false)])).toBe(ok)
+  })
+  it('compara sem diferenciar maiúsculas', () => {
+    expect(sincronizarParceiros([{ slug: 'A', ativo: true }], [p('a')])).toEqual([{ slug: 'A', ativo: true, parceiro: true }])
+  })
+})
+
+describe('parceirosMaisRecentes', () => {
+  it('a lista não vazia da leitura mais recente da plataforma (a lista é a mesma para todo jogador)', () => {
+    const lido = (lidoEm: number, canais: string[]) => ({ lidoEm, kick: { fim: {}, minutos: 60, parceiros: canais.map((canal) => ({ canal, nome: canal, aoVivo: false, espectadores: 0, ativo: true })) } })
+    expect(parceirosMaisRecentes([lido(10, ['a']), lido(30, []), lido(20, ['b'])], 'kick').map((x) => x.canal)).toEqual(['b'])
+    expect(parceirosMaisRecentes([lido(10, ['a'])], 'twitch')).toEqual([])
   })
 })
