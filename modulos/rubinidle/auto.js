@@ -4,14 +4,15 @@
 // Este script lê a visão do jogo (RI.jogo.v) e manda os mesmos comandos dos botões, um por vez:
 // - pega o que aparece na faixa e some em segundos (baú perdido, brilho azul, altar, ladrão, monstro raro), entra na
 //   Raid e usa a Fúria;
-// - abre bags e baús, recebe as missões, veste o melhor, passa o tier adiante e vende ou desmancha o que sobra;
-// - gasta os pontos (árvore e Legacy), monta o grupo, sorteia status, sobe tier e compra o que ajuda;
+// - abre bags e baús, recebe as missões, veste o melhor e vende ou desmancha o que sobra;
+// - gasta os pontos (árvore e Legacy), monta o grupo e compra o que ajuda;
 // - busca o Baú do boss recarregado e mantém ligado o "avançar sozinho" do jogo;
+// - evolui os itens (status, Lucky Stone, tier), só se o usuário marcar: gasta recurso que não volta;
 // - pega o Baú da live. A Palavra da live (só aparece no vídeo) e a pergunta "Ainda está aí?" vão para o usuário;
 // - quando a sessão do jogo cai, entra de novo pelo botão da Twitch (só em conta que já tinha entrado antes);
 // - grava um pulso por minuto (hub_pulso) para o Hub perceber quando a automação parou (src/shared/pulso.ts);
 // - soma XP, moedas, abates e Legendary da sessão para o Resumo do Hub, mesmo com a automação desligada.
-// Tudo nasce ligado (src/shared/rubinidle.ts). Só setTimeout (nada de requestAnimationFrame): conta oculta não tem quadros.
+// O resto nasce ligado (src/shared/rubinidle.ts). Só setTimeout (nada de requestAnimationFrame): conta oculta não tem quadros.
 ;(function () {
   'use strict'
   const G = globalThis
@@ -76,8 +77,8 @@
   /** Itens por comando de vender ou desmanchar. */
   const LISTA_MAX = 60
 
-  const PARTES = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'melhorar', 'comprar', 'bencaos', 'bags', 'bauBoss',
-    'avancar', 'bauLive', 'raid', 'avisoLive']
+  const PARTES = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags', 'bauBoss', 'avancar',
+    'bauLive', 'raid', 'avisoLive']
   const RAMOS = {
     Knight: ['lamina', 'muralha', 'furia'], Paladin: ['mira', 'saraivada', 'cacador'], Sorcerer: ['fogo', 'energia', 'gelo'],
     Druid: ['companheiro', 'cura', 'terra'], Monk: ['punhos', 'vento', 'espirito']
@@ -99,11 +100,12 @@
   const umDe = (v, lista, padrao) => (lista.includes(v) ? v : padrao)
   const grau = (g) => GRADES.indexOf(g)
 
-  /** Mesma validação de src/shared/rubinidle.ts (normalizarRiAuto): só o `false` desliga. */
+  /** Mesma validação de src/shared/rubinidle.ts (normalizarRiAuto): só o `false` desliga, e evoluir só liga com `true`. */
   function normalizar(v) {
     const o = ehObjeto(v) ? v : {}
     const c = {}
     for (const k of PARTES) c[k] = o[k] !== false
+    c.evoluir = o.evoluir === true
     const reserva = Math.round(Number(o.reserva))
     const pedido = Array.isArray(o.trio) ? o.trio.filter((x) => VOCACOES.includes(x)) : []
     const ramo = ehObjeto(o.ramo) ? o.ramo : {}
@@ -223,15 +225,16 @@
     missoes: (x) => (x.v.missoes && x.v.missoes.a_receber > 0 ? { tipo: 'receber_missoes' } : null),
     /**
      * A missão do dia que ia ficar aberta e custar o bônus de fechar todas (o jogo deixa trocar uma por dia): a de
-     * desmanchar, quando nenhuma raridade escolhida vira pó (Epic e Legendary caem pouco demais para ela), e a de vestir
-     * algo melhor, quando é a única que falta.
+     * desmanchar, quando nenhuma raridade escolhida vira pó (Epic e Legendary caem pouco demais para ela), a de sortear um
+     * status, quando evoluir os itens está desligado, e a de vestir algo melhor, quando é a única que falta.
      */
     trocaMissao(x) {
       const m = x.v.missoes
       if (!m || !m.troca || !m.troca.pode || num(m.troca.preco) > FATIA * livre(x)) return null
       const abertas = lista(m.diarias).filter((q) => !q.fechada)
       const desmancha = ['comum', 'incomum', 'raro'].some((g) => x.cfg.sobra[g] === 'auto' || x.cfg.sobra[g] === 'desmanchar')
-      const presa = abertas.find((q) => (q.tarefa === 'desmanchar' && !desmancha) || (q.tarefa === 'equipar' && abertas.length === 1))
+      const presa = abertas.find((q) => (q.tarefa === 'desmanchar' && !desmancha) || (q.tarefa === 'sortear' && !x.cfg.evoluir) ||
+        (q.tarefa === 'equipar' && abertas.length === 1))
       return presa ? { tipo: 'trocar_missao', id: presa.id } : null
     },
 
@@ -297,7 +300,7 @@
     valiosos: (x) => (lista(x.v.valiosos).length ? { tipo: 'vender_valiosos' } : null),
     /** Cada item que sobra sai (ou fica) como o usuário escolheu para a raridade dele. */
     resto(x) {
-      const faltaPo = x.cfg.melhorar && num(x.v.conta.po) < poDoSlotVazio(x.v)
+      const faltaPo = x.cfg.evoluir && num(x.v.conta.po) < poDoSlotVazio(x.v)
       const auto = faltaPo || missaoAberta(x.v, 'desmanchar') ? 'desmanchar' : 'vender'
       const ids = { vender: [], desmanchar: [] }
       for (const i of x.v.bolsa) {
@@ -442,9 +445,9 @@
   /** A opção do editor que liga cada parte (a fúria e a bolsa têm escolha própria). */
   const OPCAO = {
     raid: 'raid', chao: 'chao', raro: 'chao', aberturaDoJogo: 'abrir', bau: 'abrir', bauSub: 'abrir', bags: 'abrir', missoes: 'missoes', trocaMissao: 'missoes',
-    espacoHeroi: 'grupo', heroi: 'grupo', ordem: 'grupo', pontos: 'pontos', legacy: 'pontos', vestir: 'equipar', levarTier: 'equipar', vestirOutfit: 'equipar',
-    pendente: 'melhorar', pedra: 'melhorar', transformar: 'melhorar', tier: 'melhorar', slot: 'melhorar', fraco: 'melhorar', linha: 'comprar', loja: 'comprar',
-    raidLoja: 'comprar', bencao: 'bencaos', bagLoja: 'bags', bauBoss: 'bauBoss', avancar: 'avancar'
+    espacoHeroi: 'grupo', heroi: 'grupo', ordem: 'grupo', pontos: 'pontos', legacy: 'pontos', vestir: 'equipar', vestirOutfit: 'equipar',
+    levarTier: 'evoluir', soTier: 'evoluir', pendente: 'evoluir', pedra: 'evoluir', transformar: 'evoluir', tier: 'evoluir', slot: 'evoluir', fraco: 'evoluir',
+    linha: 'comprar', loja: 'comprar', raidLoja: 'comprar', bencao: 'bencaos', bagLoja: 'bags', bauBoss: 'bauBoss', avancar: 'avancar'
   }
   const ORDEM = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'espacoHeroi', 'heroi', 'pontos', 'vestir', 'levarTier', 'bau', 'bauSub',
     'bags', 'missoes', 'valiosos', 'resto', 'soTier', 'linha', 'legacy', 'ordem', 'pendente', 'pedra', 'transformar', 'tier', 'slot', 'fraco', 'vestirOutfit',

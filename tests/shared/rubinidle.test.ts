@@ -3,14 +3,14 @@ import {
   AVISOS_ITEM_RI, estadoRiDe, GRADES_RI, normalizarRiAuto, ordemDosRamosRi, RAMOS_RI, SOBRAS_RI, TRIO_RI_PADRAO, URL_RUBINIDLE, VOCACOES_RI
 } from '../../src/shared/rubinidle'
 
-const LIGADOS = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'melhorar', 'comprar', 'bencaos', 'bags',
+const LIGADOS = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags',
   'bauBoss', 'avancar', 'bauLive', 'raid', 'avisoLive'] as const
 
 describe('normalizarRiAuto', () => {
-  it('sem nada: tudo ligado (conta nova já joga sozinha), sem reserva, fúria no boss e o que sobra decidido pela automação', () => {
+  it('sem nada: conta nova já joga sozinha (tudo ligado, menos evoluir os itens) e decide o que sobra', () => {
     const c = normalizarRiAuto(undefined)
     for (const k of LIGADOS) expect(c[k], k).toBe(true)
-    expect(c).toMatchObject({ furia: 'boss', reserva: 0, avisoItem: 'dourado', trio: ['Knight', 'Sorcerer', 'Druid'] })
+    expect(c).toMatchObject({ evoluir: false, furia: 'boss', reserva: 0, avisoItem: 'dourado', trio: ['Knight', 'Sorcerer', 'Druid'] })
     expect(c.sobra).toEqual({ comum: 'auto', incomum: 'auto', raro: 'auto', epico: 'auto', dourado: 'auto' })
     expect(c.ramo).toEqual({ Knight: 'lamina', Paladin: 'mira', Sorcerer: 'fogo', Druid: 'companheiro', Monk: 'punhos' })
   })
@@ -18,6 +18,11 @@ describe('normalizarRiAuto', () => {
     const c = normalizarRiAuto({ raid: false, abrir: 0, chao: 'não', missoes: null })
     expect(c.raid).toBe(false)
     expect(c.abrir && c.chao && c.missoes).toBe(true)
+  })
+  it('evoluir os itens gasta pó, moedas e Lucky Stone: só liga marcado, e a opção antiga (nascia ligada) não vale mais', () => {
+    expect(normalizarRiAuto({ evoluir: true }).evoluir).toBe(true)
+    for (const v of [{ evoluir: false }, { evoluir: 1 }, { evoluir: 'sim' }, { melhorar: true }]) expect(normalizarRiAuto(v).evoluir).toBe(false)
+    expect(normalizarRiAuto({ melhorar: true })).not.toHaveProperty('melhorar')
   })
   it('escolhas desconhecidas voltam para o padrão; reserva é inteira e nunca negativa', () => {
     expect(normalizarRiAuto({ furia: 'x', avisoItem: 'raro', reserva: -5 })).toMatchObject({ furia: 'boss', avisoItem: 'dourado', reserva: 0 })

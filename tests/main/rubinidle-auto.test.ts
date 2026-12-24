@@ -43,6 +43,8 @@ const conta = (over: Obj = {}): Obj => ({ ...visao().conta, ...over })
 
 /** Nada sai da bolsa. */
 const GUARDA = Object.fromEntries(GRADES_RI.map((g) => [g, 'guardar']))
+/** Evoluir os itens vem desmarcado: os testes dessa parte marcam. */
+const evolui = { cfg: { evoluir: true } }
 
 interface Opcoes {
   cfg?: Obj; v?: Obj; e?: Obj; modo?: string; live?: Obj | null; semSorteio?: boolean; local?: Record<string, string>; pagina?: string; nick?: string
@@ -149,7 +151,8 @@ describe('rubinidle/auto.js: a cópia da config no script', () => {
   it('valida igual a src/shared/rubinidle.ts (o script não importa nada)', async () => {
     const { interno } = await carregar()
     const casos = [undefined, null, {}, { ligado: false, raid: false, sobra: { comum: 'desmanchar', epico: 'guardar', sanguine: 'vender' }, furia: 'sempre', avisoItem: 'epico', reserva: 900.6 },
-      { reserva: -1, trio: ['Monk', 'x', 'Monk'], ramo: { Druid: 'cura', Knight: 'gelo' }, sobra: 1 }]
+      { reserva: -1, trio: ['Monk', 'x', 'Monk'], ramo: { Druid: 'cura', Knight: 'gelo' }, sobra: 1 },
+      { evoluir: true }, { evoluir: 1, melhorar: true, avancar: false }]
     for (const c of casos) expect(JSON.parse(JSON.stringify(interno.normalizar(c)))).toEqual(normalizarRiAuto(c))
     for (const voc of VOCACOES_RI) for (const r of ['lamina', 'vento', 'gelo', 'x']) expect([...interno.ordemDosRamos(voc, r)]).toEqual(ordemDosRamosRi(voc, r))
   })
@@ -202,7 +205,7 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
   it('missão do dia que ia ficar aberta: troca por outra, com até 25% das moedas livres', async () => {
     const dia = (abertas: string[], troca: Obj = { pode: true, preco: 100, restam: 1 }) => ({
       conta: conta({ moedas: 1000 }),
-      missoes: { a_receber: 0, troca, diarias: ['bosses', 'desmanchar', 'equipar'].map((t) => ({ id: 'dia-' + t, tarefa: t, fechada: !abertas.includes(t) })) }
+      missoes: { a_receber: 0, troca, diarias: ['bosses', 'desmanchar', 'equipar', 'sortear'].map((t) => ({ id: 'dia-' + t, tarefa: t, fechada: !abertas.includes(t) })) }
     })
     const troca = (t: string) => ({ tipo: 'trocar_missao', id: 'dia-' + t })
     // Vestir algo melhor depende da sorte: troca só quando é a única que falta.
@@ -213,25 +216,26 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
     expect(await decide(dia(['bosses', 'desmanchar']), { cfg: { sobra: GUARDA } })).toEqual(troca('desmanchar'))
     expect(await decide(dia(['bosses', 'desmanchar']), { cfg: { sobra: { ...GUARDA, dourado: 'desmanchar' } } })).toEqual(troca('desmanchar')) // cai pouco demais
     expect(await decide(dia(['bosses', 'desmanchar']), { cfg: { sobra: { ...GUARDA, incomum: 'desmanchar' } } })).toBeNull()
+    // Sortear um status fica presa quando evoluir os itens está desligado.
+    expect(await decide(dia(['bosses', 'sortear']))).toEqual(troca('sortear'))
+    expect(await decide(dia(['bosses', 'sortear']), { cfg: { evoluir: true } })).toBeNull()
     expect(await decide(dia(['equipar'], { pode: false, preco: 100, restam: 0 }))).toBeNull()
     expect(await decide(dia(['equipar'], { pode: true, preco: 300, restam: 1 }))).toBeNull()
     expect(await decide(dia(['equipar']), { cfg: { missoes: false } })).toBeNull()
   })
-  it('veste o melhor quando o jogo diz que há algo melhor, e leva o tier para o item novo', async () => {
+  it('veste o melhor quando o jogo diz que há algo melhor', async () => {
     expect(await decide({ vestir: { todos: null } })).toEqual({ tipo: 'vestir_o_melhor' })
-    const velho = item(7, { tier: 3, transferencias: [{ para: 9, heroi: null, preco: 1 }, { para: 8, heroi: 'Knight', tier: 3, preco: 400 }] })
-    expect(await decide({ bolsa: [velho], conta: conta({ moedas: 500 }) })).toEqual({ tipo: 'transferir_tier', de: 7, para: 8 })
-    expect(await decide({ bolsa: [velho], conta: conta({ moedas: 500 }) }, { cfg: { reserva: 200, sobra: GUARDA } })).toBeNull()
+    expect(await decide({ vestir: { todos: null } }, { cfg: { equipar: false } })).toBeNull()
   })
   const pedePo = { missoes: { diarias: [{ tarefa: 'desmanchar', fechada: false }], a_receber: 0 } }
-  it('o que sobra, no automático: vende; falta pó para um slot vazio, as raridades acima de Common viram pó; a missão pede, todas', async () => {
+  it('o que sobra, no automático: vende; falta pó para evoluir, as raridades acima de Common viram pó; a missão pede, todas', async () => {
     const sobra = { bolsa: [item(1), item(2, { raridade: 'comum' })] }
     const vende = { tipo: 'vender_lista', ids: [1, 2] }
     expect(await decide(sobra)).toEqual(vende)
     const slotVazio = { herois: { Knight: heroi({ equip: [{ espaco: 'arma', item: item(9, { status: [null], custo_do_sorteio: 30 }) }] }) } }
-    expect(await decide({ ...sobra, ...slotVazio })).toEqual({ tipo: 'desmanchar_lista', ids: [1] })
-    expect(await decide({ bolsa: [sobra.bolsa[1]], ...slotVazio })).toEqual({ tipo: 'vender_lista', ids: [2] })
-    expect(await decide({ ...sobra, ...slotVazio, conta: conta({ po: 30 }) }, { cfg: { melhorar: false } })).toEqual(vende)
+    expect(await decide({ ...sobra, ...slotVazio })).toEqual(vende) // sem evoluir os itens, a automação não usa pó
+    expect(await decide({ ...sobra, ...slotVazio }, evolui)).toEqual({ tipo: 'desmanchar_lista', ids: [1] })
+    expect(await decide({ bolsa: [sobra.bolsa[1]], ...slotVazio }, evolui)).toEqual({ tipo: 'vender_lista', ids: [2] })
     expect(await decide({ ...sobra, ...pedePo })).toEqual({ tipo: 'desmanchar_lista', ids: [1, 2] })
   })
   it('o que sobra, por raridade: cada item sai (ou fica) como foi escolhido para a raridade dele', async () => {
@@ -287,13 +291,6 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
       expect(await decide({ bolsa: [item(1, over)] }, { cfg: tudo })).toBeNull()
     }
   })
-  it('bolsa apertada: desmancha o item com tier que não serve para ninguém', async () => {
-    const v = { bolsa: [item(1, { tier: 2, guardado_pelo_tier: true })], espaco: { ...visao().espaco, livres: 10 } }
-    expect(await decide(v)).toEqual({ tipo: 'desmanchar', id: 1 })
-    expect(await decide(v, { cfg: { sobra: { raro: 'vender' } } })).toEqual({ tipo: 'vender', id: 1 })
-    expect(await decide(v, { cfg: { sobra: GUARDA } })).toBeNull()
-    expect(await decide({ ...v, espaco: { ...visao().espaco, livres: 30 } })).toBeNull()
-  })
 })
 
 describe('rubinidle/auto.js: crescer', () => {
@@ -324,27 +321,64 @@ describe('rubinidle/auto.js: crescer', () => {
     expect(await decide(g(1100))).toEqual({ tipo: 'trocar_lugar', a: 0, b: 1 })
     expect(await decide(g(1000.5))).toBeNull()
   })
+})
+
+describe('rubinidle/auto.js: evoluir os itens (só quando marcado)', () => {
+  /** Dá para evoluir tudo: sorteio esperando a escolha, Lucky Stone, slot vazio, status fraco, tier, Sanguine pronto e tier parado na bolsa. */
+  const daParaEvoluir = (): Obj => ({
+    conta: conta({ moedas: 1e6, po: 5000, lucky_stones: 3 }), espaco: { ...visao().espaco, livres: 5 },
+    herois: { Knight: heroi({ equip: [
+      { item: item(1, { raridade: 'dourado', pode_abrir_slot: true, pode_subir_tier: true, status: [{ stat: 'dano', bonus: 0.01 }, null] }) },
+      { item: item(2, { raridade: 'sanguine', tier: 10, pode_transformar: true }) }
+    ] }) },
+    bolsa: [item(3, { tier: 3, guardado_pelo_tier: true, transferencias: [{ para: 1, heroi: 'Knight', tier: 3, preco: 10 }] }), item(4, { tier: 1, guardado_pelo_tier: true })],
+    missoes: { a_receber: 0, diarias: [{ id: 'dia-1', tarefa: 'sortear', fechada: false }] },
+    sorteio_pendente: { id: 1, slot: 0, antigo: { stat: 'dano', bonus: 0.04 }, novo: { stat: 'dano', bonus: 0.07 } }
+  })
+  it('vem desmarcado: não gasta pó, moedas nem Lucky Stone com item nenhum, nem na conta com a config da 0.3.19 gravada', async () => {
+    for (const cfg of [undefined, {}, { ligado: true, equipar: true, melhorar: true }, { evoluir: false }]) {
+      const c = await carregar({ v: daParaEvoluir(), cfg })
+      await c.passar(12 * 60_000)
+      expect(c.comandos).toEqual([])
+    }
+    const c = await carregar({ v: daParaEvoluir(), cfg: { evoluir: true } })
+    await c.passar(12 * 60_000)
+    expect([...new Set(c.comandos.map((x) => x.tipo))].sort())
+      .toEqual(['desmanchar', 'escolher_status', 'sortear_status', 'subir_tier', 'transferir_tier', 'transformar_sanguine', 'usar_lucky_stone'])
+  })
+  it('leva o tier para o item novo, sem mexer na reserva de moedas', async () => {
+    const velho = item(7, { tier: 3, guardado_pelo_tier: true, transferencias: [{ para: 9, heroi: null, preco: 1 }, { para: 8, heroi: 'Knight', tier: 3, preco: 400 }] })
+    const v = { bolsa: [velho], conta: conta({ moedas: 500 }) }
+    expect(await decide(v, evolui)).toEqual({ tipo: 'transferir_tier', de: 7, para: 8 })
+    expect(await decide(v, { cfg: { evoluir: true, reserva: 200 } })).toBeNull()
+  })
+  it('bolsa apertada: desmancha o item com tier que não serve para ninguém', async () => {
+    const v = { bolsa: [item(1, { tier: 2, guardado_pelo_tier: true })], espaco: { ...visao().espaco, livres: 10 } }
+    expect(await decide(v, evolui)).toEqual({ tipo: 'desmanchar', id: 1 })
+    expect(await decide(v, { cfg: { evoluir: true, sobra: { raro: 'vender' } } })).toEqual({ tipo: 'vender', id: 1 })
+    expect(await decide(v, { cfg: { evoluir: true, sobra: GUARDA } })).toBeNull()
+    expect(await decide({ ...v, espaco: { ...visao().espaco, livres: 30 } }, evolui)).toBeNull()
+  })
   it('sorteio: fica com o melhor, abre slot com Lucky Stone nos Legendary, enche o slot vazio e troca o status fraco', async () => {
     const vestido = (over: Obj) => ({ herois: { Knight: heroi({ equip: [{ espaco: 'arma', item: item(4, over) }, { espaco: 'elmo', item: null }] }) } })
     const s = (bonus: number) => ({ stat: 'dano', bonus })
-    expect(await decide({ sorteio_pendente: { id: 4, slot: 0, antigo: s(0.04), novo: s(0.07) } })).toEqual({ tipo: 'escolher_status', fica: 'novo' })
-    expect(await decide({ sorteio_pendente: { id: 4, slot: 0, antigo: s(0.08), novo: s(0.07) } })).toEqual({ tipo: 'escolher_status', fica: 'antigo' })
-    expect(await decide({ ...vestido({ raridade: 'dourado', pode_abrir_slot: true }), conta: conta({ lucky_stones: 1 }) })).toEqual({ tipo: 'usar_lucky_stone', id: 4 })
-    expect(await decide({ ...vestido({ raridade: 'epico', pode_abrir_slot: true }), conta: conta({ lucky_stones: 1 }) })).toBeNull()
-    expect(await decide({ ...vestido({ status: [s(0.09), null] }), conta: conta({ po: 5 }) })).toEqual({ tipo: 'sortear_status', id: 4, slot: 1 })
-    expect(await decide({ ...vestido({ status: [s(0.03)] }), conta: conta({ po: 5 }) })).toEqual({ tipo: 'sortear_status', id: 4, slot: 0 })
-    expect(await decide({ ...vestido({ status: [s(0.09)] }), conta: conta({ po: 5 }) })).toBeNull()
+    expect(await decide({ sorteio_pendente: { id: 4, slot: 0, antigo: s(0.04), novo: s(0.07) } }, evolui)).toEqual({ tipo: 'escolher_status', fica: 'novo' })
+    expect(await decide({ sorteio_pendente: { id: 4, slot: 0, antigo: s(0.08), novo: s(0.07) } }, evolui)).toEqual({ tipo: 'escolher_status', fica: 'antigo' })
+    expect(await decide({ ...vestido({ raridade: 'dourado', pode_abrir_slot: true }), conta: conta({ lucky_stones: 1 }) }, evolui)).toEqual({ tipo: 'usar_lucky_stone', id: 4 })
+    expect(await decide({ ...vestido({ raridade: 'epico', pode_abrir_slot: true }), conta: conta({ lucky_stones: 1 }) }, evolui)).toBeNull()
+    expect(await decide({ ...vestido({ status: [s(0.09), null] }), conta: conta({ po: 5 }) }, evolui)).toEqual({ tipo: 'sortear_status', id: 4, slot: 1 })
+    expect(await decide({ ...vestido({ status: [s(0.03)] }), conta: conta({ po: 5 }) }, evolui)).toEqual({ tipo: 'sortear_status', id: 4, slot: 0 })
+    expect(await decide({ ...vestido({ status: [s(0.09)] }), conta: conta({ po: 5 }) }, evolui)).toBeNull()
     // Com a missão de sortear aberta, sorteia mesmo com o status bom (e fica com o melhor dos dois).
-    expect(await decide({ ...vestido({ status: [s(0.09)] }), conta: conta({ po: 5 }), missoes: { diarias: [{ tarefa: 'sortear', fechada: false }], a_receber: 0 } }))
+    expect(await decide({ ...vestido({ status: [s(0.09)] }), conta: conta({ po: 5 }), missoes: { diarias: [{ tarefa: 'sortear', fechada: false }], a_receber: 0 } }, evolui))
       .toEqual({ tipo: 'sortear_status', id: 4, slot: 0 })
   })
   it('Grand Sanguine: transforma o Sanguine vestido assim que o jogo deixa, e avisa', async () => {
     const v = (over: Obj) => ({ herois: { Knight: heroi({ equip: [{ item: item(3, { raridade: 'sanguine', tier: 10, ...over }) }] }) } })
     const transforma = { tipo: 'transformar_sanguine', id: 3 }
-    expect(await decide(v({ pode_transformar: true }))).toEqual(transforma)
-    expect(await decide(v({ pode_transformar: false, falta_para_transformar: ['peca'] }))).toBeNull()
-    expect(await decide(v({ pode_transformar: true }), { cfg: { melhorar: false } })).toBeNull()
-    const c = await carregar({ v: v({ pode_transformar: true }), responde: (_x, jogo) => { jogo.v.herois.Knight.equip = [] } })
+    expect(await decide(v({ pode_transformar: true }), evolui)).toEqual(transforma)
+    expect(await decide(v({ pode_transformar: false, falta_para_transformar: ['peca'] }), evolui)).toBeNull()
+    const c = await carregar({ ...evolui, v: v({ pode_transformar: true }), responde: (_x, jogo) => { jogo.v.herois.Knight.equip = [] } })
     await c.passar(2000)
     expect(c.comandos).toEqual([transforma])
     expect(c.reports).toEqual([{ tipo: 'alerta', texto: 'Rubinidle: transformei um Sanguine em Grand Sanguine' }])
@@ -352,8 +386,8 @@ describe('rubinidle/auto.js: crescer', () => {
   it('sobe o tier com até 30% das moedas livres, no item que rende mais por pó', async () => {
     const equip = [{ item: item(1, { pode_subir_tier: true, forca: 100, custo_do_tier: { po: 50, moedas: 100 } }) }, { item: item(2, { pode_subir_tier: true, forca: 90, custo_do_tier: { po: 10, moedas: 100 } }) }]
     const v = (moedas: number) => ({ herois: { Knight: heroi({ equip }) }, conta: conta({ moedas }) })
-    expect(await decide(v(1000))).toEqual({ tipo: 'subir_tier', id: 2 })
-    expect(await decide(v(300))).toBeNull()
+    expect(await decide(v(1000), evolui)).toEqual({ tipo: 'subir_tier', id: 2 })
+    expect(await decide(v(300), evolui)).toBeNull()
   })
 })
 

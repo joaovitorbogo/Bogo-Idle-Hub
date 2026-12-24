@@ -15,7 +15,8 @@ describe('i18n', () => {
 describe('textos montados em tempo de execução', () => {
   it('Rubinidle: cada parte, raridade, escolha, ramo e contador do editor tem texto', () => {
     const chaves = [
-      ...PARTES_RI.flatMap((k) => [`ri.${k}`, `ri.${k}_dica`]), ...GRADES_RI.map((g) => `ri.grade_${g}`), ...SOBRAS_RI.map((s) => `ri.sobra_${s}`),
+      ...[...PARTES_RI, 'evoluir'].flatMap((k) => [`ri.${k}`, `ri.${k}_dica`]),
+      ...GRADES_RI.map((g) => `ri.grade_${g}`), ...SOBRAS_RI.map((s) => `ri.sobra_${s}`),
       ...AVISOS_ITEM_RI.map((a) => `ri.aviso_${a}`), ...FURIAS_RI.map((f) => `ri.furia_${f}`), ...FEITOS_RI.map((f) => `ri.feito_${f}`),
       ...Object.values(RAMOS_RI).flat().map((r) => `ri.ramo_${r}`)
     ]

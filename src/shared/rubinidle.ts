@@ -1,6 +1,7 @@
 // Automação do Rubinidle (modulos/rubinidle/auto.js): config por conta no storage dos módulos e o estado que a página
 // publica para o editor. O script lê `hub_ri_auto` ao vivo (chrome.storage.onChanged).
-// Ao contrário dos outros jogos, aqui tudo nasce LIGADO: conta nova já joga sozinha, e o editor serve para desligar partes.
+// Ao contrário dos outros jogos, aqui as partes nascem LIGADAS: conta nova já joga sozinha, e o editor serve para desligar.
+// A exceção é evoluir os itens: gasta Mystic Dust, moedas e Lucky Stones, então só liga quando o usuário marca.
 
 export const JOGO_RUBINIDLE = 'rubinidle'
 /** Páginas que recebem o script: só o site do jogo. */
@@ -35,21 +36,23 @@ export type AvisoItemRi = 'desligado' | 'epico' | 'dourado' | 'sanguine'
 export const AVISOS_ITEM_RI: readonly AvisoItemRi[] = ['desligado', 'epico', 'dourado', 'sanguine']
 
 /** As partes que são só liga/desliga, todas ligadas por padrão. */
-export const PARTES_RI = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'melhorar', 'comprar', 'bencaos',
-  'bags', 'bauBoss', 'avancar', 'bauLive', 'raid', 'avisoLive'] as const
+export const PARTES_RI = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags',
+  'bauBoss', 'avancar', 'bauLive', 'raid', 'avisoLive'] as const
 export type ParteRi = (typeof PARTES_RI)[number]
 
 /**
  * - ligado: a automação inteira; entrar: voltar pela Twitch quando a sessão do jogo cai
  * - chao: pegar o que aparece na faixa (baú perdido, brilho azul, altar, ladrão) e clicar no monstro raro
- * - abrir: bags e baús; equipar: vestir o melhor e levar o tier para o item novo
+ * - abrir: bags e baús; equipar: vestir o melhor item e a melhor outfit
  * - missoes: receber as missões e trocar a do dia que ia ficar aberta
  * - pontos: árvore dos heróis e Legacy; grupo: comprar espaço de herói, preencher e arrumar a ordem
- * - melhorar: sorteio de status, Lucky Stone, tier e Grand Sanguine; comprar: outfits, addons, melhorias e linhas da bolsa
- * - bencaos / bags: bênçãos e bags da loja (moedas); bauBoss: buscar o Baú do boss recarregado
- * - avancar: manter o "avançar sozinho" do jogo ligado; bauLive / raid: Baú da live e Raid; avisoLive: Palavra, "Ainda está aí?" e live no ar
+ * - comprar: outfits, addons, melhorias e linhas da bolsa; bencaos / bags: bênçãos e bags da loja (moedas)
+ * - bauBoss: buscar o Baú do boss recarregado; avancar: manter o "avançar sozinho" do jogo ligado
+ * - bauLive / raid: Baú da live e Raid; avisoLive: Palavra, "Ainda está aí?" e live no ar
  */
 export interface RiAutoCfg extends Record<ParteRi, boolean> {
+  /** Sorteio de status, Lucky Stone, tier (subir e passar para o item novo) e Grand Sanguine. Desligado por padrão. */
+  evoluir: boolean
   /** O destino do que sobra na bolsa, por raridade. */
   sobra: Record<GradeRi, SobraRi>
   furia: FuriaRi
@@ -100,6 +103,8 @@ export function normalizarRiAuto(v: unknown): RiAutoCfg {
   const reserva = Math.round(Number(o.reserva))
   return {
     ...partes,
+    // Nome novo de propósito: a opção antiga (`melhorar`) nascia ligada e ficou gravada assim nas contas.
+    evoluir: o.evoluir === true,
     sobra: Object.fromEntries(GRADES_RI.map((g) => [g, umDe(sobra[g], SOBRAS_RI, 'auto')])) as Record<GradeRi, SobraRi>,
     furia: umDe(o.furia, FURIAS_RI, 'boss'),
     avisoItem: umDe(o.avisoItem, AVISOS_ITEM_RI, 'dourado'),

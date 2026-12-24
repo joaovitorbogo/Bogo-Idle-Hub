@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Automação do Rubinidle (modulos/rubinidle/auto.js). Tudo nasce ligado: aqui se desliga o que não quiser e se escolhe,
-  // por raridade, o que fazer com o que sobra na bolsa. Grava a config inteira em `hub_ri_auto` (só o editor escreve
-  // nela); a página publica o estado.
+  // Automação do Rubinidle (modulos/rubinidle/auto.js). Tudo nasce ligado, menos evoluir os itens: aqui se desliga o que
+  // não quiser e se escolhe, por raridade, o que fazer com o que sobra na bolsa. Grava a config inteira em `hub_ri_auto`
+  // (só o editor escreve nela); a página publica o estado.
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
   import { AVISOS_ITEM_RI, CHAVE_RI_AUTO, CHAVE_RI_ESTADO, FEITOS_RI, FURIAS_RI, GRADES_RI, RAMOS_RI, SOBRAS_RI, VOCACOES_RI, estadoRiDe, normalizarRiAuto, type AvisoItemRi, type EstadoRi, type FuriaRi, type GradeRi, type ParteRi, type RiAutoCfg, type SobraRi, type VocacaoRi } from '../../shared/rubinidle'
@@ -21,7 +21,7 @@
   const feitos = $derived(FEITOS_RI.filter((k) => estado.feito[k]))
 
   const COLETA: ParteRi[] = ['chao', 'abrir', 'missoes']
-  const HEROIS: ParteRi[] = ['pontos', 'grupo', 'melhorar']
+  const HEROIS: ParteRi[] = ['pontos', 'grupo']
   const COMPRAS: ParteRi[] = ['comprar', 'bencaos', 'bags']
   const FASES: ParteRi[] = ['avancar', 'bauBoss']
   const LIVE: ParteRi[] = ['bauLive', 'raid', 'avisoLive', 'entrar']
@@ -64,7 +64,7 @@
   }
 </script>
 
-{#snippet chave(k: ParteRi)}
+{#snippet chave(k: ParteRi | 'evoluir')}
   <label class="check"><input type="checkbox" role="switch" checked={cfg[k]} onchange={(e) => salvar({ [k]: e.currentTarget.checked })} />
     <span><strong>{$t(`ri.${k}`)}</strong><span class="mudo">{$t(`ri.${k}_dica`)}</span></span></label>
 {/snippet}
@@ -98,6 +98,7 @@
     {#if cfg.ligado}
       <Secao titulo={$t('ri.g_itens')} chave="ri.itens" nivel={2}>
         {@render chave('equipar')}
+        {@render chave('evoluir')}
         <strong class="titulo">{$t('ri.sobra')}</strong>
         <span class="mudo">{$t('ri.sobra_dica')}</span>
         <div class="grades lista">
@@ -129,7 +130,6 @@
           <select value={cfg.furia} onchange={(e) => salvar({ furia: e.currentTarget.value as FuriaRi })}>
             {#each FURIAS_RI as f (f)}<option value={f}>{$t(`ri.furia_${f}`)}</option>{/each}
           </select></label>
-        {@render chave('melhorar')}
         {@render chave('grupo')}
         {#if cfg.grupo}
           <div class="sub">

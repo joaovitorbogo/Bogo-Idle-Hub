@@ -123,7 +123,9 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   fora da tela; no editor, "do chão" e "monstros raros" sobem.
 - [ ] Bags e baús abrem sem animação, as missões prontas são recebidas e o melhor item é vestido; o "Desfazer" do jogo
   continua mostrando o que foi vendido.
-- [ ] Editor → Itens da bolsa: pôr Common em "Desmanchar" e Epic em "Guardar"; na próxima bag os Common viram Mystic Dust e os
+- [ ] Editor → Itens: "Evoluir os itens" vem desmarcado, também em conta que já existia. Deixar rodar uma hora: o Mystic Dust só
+  sobe, nenhum item muda de tier e nenhum status é sorteado. Marcar: em minutos a "última ação" fala de tier ou de status.
+- [ ] Editor → Itens: pôr Common em "Desmanchar" e Epic em "Guardar"; na próxima bag os Common viram Mystic Dust e os
   Epic que não melhoram ninguém ficam na bolsa. Item com cadeado, único ou Sanguine nunca sai. O "Vender sozinho" da Bolsa do
   jogo passa a "Desligado" (de fábrica ele vende todo Common que chega) e volta a "até Common" com Common em "Vender".
 - [ ] Clicar em algum lugar do jogo: por 20 s a automação não veste, não vende e não compra (a coleta continua).
