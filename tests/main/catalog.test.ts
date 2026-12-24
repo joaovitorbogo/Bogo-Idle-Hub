@@ -7,8 +7,13 @@ import { join, resolve } from 'node:path'
 describe('catálogo', () => {
   it('carrega os jogos do repositório', () => {
     const jogos = carregarCatalogo(resolve('games'))
-    expect(jogos.map((j) => j.id).sort()).toEqual(['oneidlepiece', 'pokeidle'])
+    expect(jogos.map((j) => j.id).sort()).toEqual(['oneidlepiece', 'pokeidle', 'rubinidle'])
     expect(jogos.every((j) => j.url.startsWith('https://'))).toBe(true)
+  })
+
+  it('Rubinidle abre direto na página do jogo (a /jogos/ do site só a embute num iframe, onde os scripts do Hub não rodam)', () => {
+    const ri = carregarCatalogo(resolve('games')).find((j) => j.id === 'rubinidle')
+    expect(ri?.url).toBe('https://rubini.live/jogo/jogo.html?tela=cheia')
   })
 
   it('ignora JSON inválido, sem id/nome ou com url não https, avisando no console', () => {

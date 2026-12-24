@@ -51,11 +51,14 @@ describe('chavesModulosReplicadas (config que vive no storage dos módulos)', ()
   it('One Piece: a automação', () => {
     expect(chavesModulosReplicadas('oneidlepiece')).toEqual(['hub_op_auto'])
   })
+  it('Rubinidle: a automação', () => {
+    expect(chavesModulosReplicadas('rubinidle')).toEqual(['hub_ri_auto'])
+  })
   it('outro jogo: nada', () => {
     expect(chavesModulosReplicadas('outro')).toEqual([])
   })
   it('nunca leva o estado publicado pela página nem o liga/desliga do módulo', () => {
-    const todas = [...chavesModulosReplicadas('pokeidle'), ...chavesModulosReplicadas('oneidlepiece')]
+    const todas = [...chavesModulosReplicadas('pokeidle'), ...chavesModulosReplicadas('oneidlepiece'), ...chavesModulosReplicadas('rubinidle')]
     expect(todas.some((c) => /estado|ativo|viagem|loja|pulso/.test(c))).toBe(false)
   })
 })

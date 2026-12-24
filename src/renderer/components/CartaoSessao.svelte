@@ -1,7 +1,7 @@
 <script lang="ts">
   // Estatísticas da sessão de hunt de uma conta: chips de shiny/drops e linhas "total · média/h · última h".
   // Usado no relatório flutuante e na tela Início.
-  import { METRICAS_SESSAO, metricasVisiveis, type ConfigRelatorio, type ResumoSessao } from '../../shared/sessao-jogo'
+  import { METRICAS_SESSAO, metricasVisiveis, type ConfigRelatorio, type FormatoSessao, type ResumoSessao } from '../../shared/sessao-jogo'
   import { idioma, t } from '../lib/i18n'
   import { compacto, dolar, horaLocal } from '../lib/visual'
 
@@ -14,9 +14,15 @@
   const estrelas = $derived(visiveis.filter((k) => grupo(k) === 'estrela'))
   const linhas = $derived(visiveis.filter((k) => grupo(k) === 'principal'))
   const n = (v: number | null | undefined) => compacto(v, $idioma)
-  // No One Piece as mesmas métricas têm outro nome (XP da conta, berries, sombras seladas, cromas).
-  const ROTULOS_OP = ['xpTreinador', 'xpPokemon', 'gold', 'capturas', 'shiniesVistos', 'shinies']
-  const rotulo = (k: string) => $t((op && ROTULOS_OP.includes(k) ? 'met.op.' : 'met.') + k)
+  // As mesmas métricas têm outro nome em cada jogo (berries, sombras seladas, cromas, XP dos heróis, Legendary).
+  const ROTULOS: Partial<Record<FormatoSessao, { prefixo: string; chaves: string[] }>> = {
+    onepiece: { prefixo: 'met.op.', chaves: ['xpTreinador', 'xpPokemon', 'gold', 'capturas', 'shiniesVistos', 'shinies'] },
+    rubinidle: { prefixo: 'met.ri.', chaves: ['xpTreinador', 'gold', 'shinies'] }
+  }
+  const rotulos = $derived(resumo?.formato ? ROTULOS[resumo.formato] : undefined)
+  const rotulo = (k: string) => $t((rotulos?.chaves.includes(k) ? rotulos.prefixo : 'met.') + k)
+  /** Fora do PokeIdle, o achado raro (croma selado, item Legendary) ganha destaque no cartão. */
+  const pegou = (k: string) => k === 'shinies' && !!rotulos && !!resumo?.ritmos[k]?.total
   // Valor dos drops (PokeIdle): gemas/h pelo menor anúncio em gemas do Mercado e US$/h pela cotação de saque.
   const valor = $derived(!op && cfg.metricas.includes('drops') ? resumo?.valor : undefined)
   const dicaValor = $derived.by(() => {
@@ -45,9 +51,9 @@
     <div class="chips">
       {#each chips as k (k)}
         {@const r = resumo.ritmos[k]}
-        <span class="chip" class:shiny={grupo(k) === 'shiny'} class:zero={!r?.total} class:pegou={op && k === 'shinies' && !!r?.total}
+        <span class="chip" class:shiny={grupo(k) === 'shiny'} class:zero={!r?.total} class:pegou={pegou(k)}
           title={r?.mediaH != null ? `${n(r.mediaH)}${$t('rel.por_hora')}` : undefined}>
-          {#if op && k === 'shinies' && r?.total}✨ {/if}<b>{n(r?.total)}</b> {rotulo(k)}
+          {#if pegou(k)}✨ {/if}<b>{n(r?.total)}</b> {rotulo(k)}
         </span>
       {/each}
     </div>

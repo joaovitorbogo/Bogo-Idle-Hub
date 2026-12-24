@@ -144,6 +144,26 @@ describe('sessão do One Piece Idle', () => {
   })
 })
 
+describe('sessão do Rubinidle (o jogo não guarda uma: quem grava é o auto.js do Hub)', () => {
+  const bruta = { ri: 1, em: 5, ms: H, xpTreinador: 5000, gold: 800, abates: 700, shinies: 2, nick: 'Fulano', nivel: 225 }
+  const escolhe = (o: object) => escolherSessao([{ chave: 'hub-ri-sessao', valor: JSON.stringify(o) }], 'hub-ri-sessao')
+  it('já vem nas métricas do Hub, com o nick e o level da conta dentro dela', () => {
+    expect(escolhe(bruta)).toMatchObject({ nick: 'Fulano', formato: 'rubinidle', nivel: 225 })
+    expect(escolhe(bruta)?.sessao).toMatchObject({ ms: H, xpTreinador: 5000, gold: 800, abates: 700, shinies: 2, capturas: 0 })
+  })
+  it('sem nick nem level, ou com valores estranhos: nick vazio e sem level', () => {
+    for (const over of [{ nick: undefined, nivel: undefined }, { nick: 7, nivel: 'x' }, { nick: 'a'.repeat(65), nivel: 0 }, { nivel: 1e9, nick: null }]) {
+      const r = escolhe({ ...bruta, ...over })
+      expect(r?.nick).toBe('')
+      expect(r?.nivel).toBeUndefined()
+    }
+  })
+  it('o cartão mostra só o que o jogo tem, das métricas escolhidas', () => {
+    expect(metricasVisiveis(OPCOES_METRICAS, {}, 'rubinidle')).toEqual(['xpTreinador', 'gold', 'abates', 'shinies'])
+    expect(metricasVisiveis(['gold', 'capturas'], {}, 'rubinidle')).toEqual(['gold'])
+  })
+})
+
 describe('compactarSessao (preload, antes do limite de 50 KB do main)', () => {
   it('One Piece: fica só com o que o Resumo usa, mesmo com 300 capturas e 300 falhas na sessão', () => {
     const lista = Array.from({ length: 300 }, (_, i) => ({ k: 'pir_' + i, tier: 'comum', sh: false, iv: [1, 2, 3, 4, 5, 6], lvl: 30, f: 'Frasco de Sombra', ch: 0.5, h: 1e12 + i }))

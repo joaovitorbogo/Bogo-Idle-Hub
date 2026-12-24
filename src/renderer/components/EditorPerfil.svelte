@@ -9,6 +9,7 @@
   import { JOGO_POKEIDLE, MODULOS_POKEIDLE, flagsEfetivas, jogosNaOrdem, temExtensaoPokeIdle, type ModuloPokeIdle } from '../../shared/modulos'
   import { CHAVE_AUTO_HUNT, mesclarAutoHunt, type AutoHuntCfg } from '../../shared/auto-hunt'
   import { CHAVE_OP_AUTO, JOGO_ONEPIECE, type OpAutoCfg } from '../../shared/onepiece'
+  import { CHAVE_RI_AUTO, JOGO_RUBINIDLE, type RiAutoCfg } from '../../shared/rubinidle'
   import { t } from '../lib/i18n'
   import Modal from './Modal.svelte'
   import StatusModulos from './StatusModulos.svelte'
@@ -16,6 +17,7 @@
   import TreinadorXp from './TreinadorXp.svelte'
   import ChocadeiraAuto from './ChocadeiraAuto.svelte'
   import AutoOnePiece from './AutoOnePiece.svelte'
+  import AutoRubinidle from './AutoRubinidle.svelte'
   import RegrasTroca from './RegrasTroca.svelte'
   import Secao from './Secao.svelte'
   import CanaisConta from './CanaisConta.svelte'
@@ -163,6 +165,7 @@
       // Perfil novo: o Auto Hunt configurado no rascunho só vai para o storage agora, junto com o perfil.
       if (novo && final.gameId === JOGO_POKEIDLE && autoHuntPendente) await gravarModulos(final.id, { [CHAVE_AUTO_HUNT]: autoHuntPendente })
       if (novo && final.gameId === JOGO_ONEPIECE && opPendente) await gravarModulos(final.id, { [CHAVE_OP_AUTO]: opPendente })
+      if (novo && final.gameId === JOGO_RUBINIDLE && riPendente) await gravarModulos(final.id, { [CHAVE_RI_AUTO]: riPendente })
       salvo = true; onfechar()
     } catch (e) { erro = (e as Error).message }
   }
@@ -173,8 +176,10 @@
   // Módulos PokeIdle: liga/desliga por conta (Profile.modulos) e o intervalo do auto capturar (storage dos módulos).
   const ehPokeIdle = $derived(rascunho.gameId === JOGO_POKEIDLE)
   const ehOnePiece = $derived(rascunho.gameId === JOGO_ONEPIECE)
-  // Perfil novo do One Piece: a automação configurada no rascunho só vai para o storage ao salvar.
+  const ehRubinidle = $derived(rascunho.gameId === JOGO_RUBINIDLE)
+  // Perfil novo do One Piece ou do Rubinidle: a automação configurada no rascunho só vai para o storage ao salvar.
   let opPendente: OpAutoCfg | null = null
+  let riPendente: RiAutoCfg | null = null
   const flags = $derived(flagsEfetivas(rascunho.modulos))
   const extPokeIdle = $derived(temExtensaoPokeIdle(rascunho, $dados?.extensoes ?? []))
   const INTERVALO_PADRAO = 800
@@ -325,6 +330,12 @@
     {#if ehOnePiece}
       <Secao titulo={$t('op.titulo')} chave="onepiece">
         {#if existente}<AutoOnePiece perfilId={existente.id} />{:else}<AutoOnePiece perfilId={rascunho.id} onrascunho={(c) => { opPendente = c }} />{/if}
+      </Secao>
+    {/if}
+
+    {#if ehRubinidle}
+      <Secao titulo={$t('ri.titulo')} chave="rubinidle">
+        {#if existente}<AutoRubinidle perfilId={existente.id} />{:else}<AutoRubinidle perfilId={rascunho.id} onrascunho={(c) => { riPendente = c }} />{/if}
       </Secao>
     {/if}
 

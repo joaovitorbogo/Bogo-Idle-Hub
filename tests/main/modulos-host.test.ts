@@ -82,6 +82,56 @@ describe('ModulosHost.sincronizar', () => {
   })
 })
 
+describe('ModulosHost: automação do Rubinidle', () => {
+  let store: ProfileStore
+  let gvm: GvmFalso
+  let host: ModulosHost
+  let ri: Profile
+  let op: Profile
+  let modulos: StoreModulos
+  const JOGO = 'https://rubini.live/jogo/jogo.html?tela=cheia'
+
+  const carregar = (perfilId: string, url: string) => {
+    const e = { sender: gvm.views.get(perfilId)!.webContents, returnValue: undefined as unknown }
+    ipc.on.get(CANAL_MODULOS.scripts)!(e, url)
+    return e.returnValue as { scripts: { codigo: string; quando: string }[] } | null
+  }
+
+  beforeEach(() => {
+    ipc.on.clear(); ipc.handle.clear()
+    const dir = mkdtempSync(join(tmpdir(), 'mh-ri-'))
+    store = new ProfileStore(join(dir, 'profiles.json')); store.carregar()
+    ri = store.novoPerfil('rubinidle', 'RI'); op = store.novoPerfil('oneidlepiece', 'OP')
+    store.salvarPerfil(ri); store.salvarPerfil(op)
+    gvm = new GvmFalso()
+    gvm.views.set(ri.id, { webContents: wcFalso() })
+    gvm.views.set(op.id, { webContents: wcFalso() })
+    modulos = new StoreModulos(join(dir, 'modulos'))
+    host = new ModulosHost({ store, gvm: gvm as any, modulos, raiz: resolve('modulos/pokeidle-hub') })
+  })
+
+  it('conta do Rubinidle no site do jogo recebe só o auto.js dele, no document_start, e conta como automação (pulso)', () => {
+    const r = carregar(ri.id, JOGO)
+    expect(r?.scripts).toHaveLength(1)
+    expect(r!.scripts[0].quando).toBe('start')
+    expect(r!.scripts[0].codigo).toContain('__bogoRI')
+    expect(r!.scripts[0].codigo).toContain('bogo-modulos://rubinidle/auto.js')
+    expect(host.comAutomacao(ri.id)).toBe(true)
+  })
+  it('na tela da Twitch, ou em conta de outro jogo: nada', () => {
+    expect(carregar(ri.id, 'https://id.twitch.tv/oauth2/authorize?x=1')).toBeNull()
+    expect(host.comAutomacao(ri.id)).toBe(false)
+    expect(carregar(op.id, JOGO)).toBeNull()
+    expect(carregar(ri.id, 'https://oneidlepiece.com/jogar')).toBeNull()
+  })
+  it('usa o storage da própria conta', async () => {
+    carregar(ri.id, JOGO)
+    await ipc.handle.get(CANAL_MODULOS.storageSet)!({ sender: gvm.views.get(ri.id)!.webContents }, { hub_ri_estado: { fase: 7 } })
+    expect(modulos.get(ri.id, 'hub_ri_estado')).toEqual({ hub_ri_estado: { fase: 7 } })
+    expect(modulos.get(op.id, 'hub_ri_estado')).toEqual({})
+  })
+})
+
 describe('ModulosHost: automação do One Piece Idle', () => {
   let store: ProfileStore
   let gvm: GvmFalso

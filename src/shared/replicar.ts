@@ -8,6 +8,7 @@ import type { Plataforma, Profile, StreamAccount } from './types'
 import { CHAVE_AUTO_HUNT } from './auto-hunt'
 import { CHAVE_CHOCADEIRA } from './chocadeira'
 import { CHAVE_OP_AUTO, JOGO_ONEPIECE } from './onepiece'
+import { CHAVE_RI_AUTO, JOGO_RUBINIDLE } from './rubinidle'
 import { CHAVE_TREINADOR } from './treinador'
 import { JOGO_POKEIDLE } from './modulos'
 
@@ -18,6 +19,7 @@ import { JOGO_POKEIDLE } from './modulos'
 export function chavesModulosReplicadas(gameId: string): string[] {
   if (gameId === JOGO_POKEIDLE) return [CHAVE_AUTO_HUNT, CHAVE_TREINADOR, CHAVE_CHOCADEIRA]
   if (gameId === JOGO_ONEPIECE) return [CHAVE_OP_AUTO]
+  if (gameId === JOGO_RUBINIDLE) return [CHAVE_RI_AUTO]
   return []
 }
 

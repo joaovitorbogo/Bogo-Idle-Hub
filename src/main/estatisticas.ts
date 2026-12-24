@@ -31,7 +31,7 @@ export class EstatisticasJogo extends EventEmitter {
     if (!achou) return
     const ts = this.agora()
     const c: Conta = this.contas.get(perfilId) ?? { nick: achou.nick, amostras: [], formato: achou.formato }
-    const nivel = nivelDoTexto(nivelTexto) ?? undefined
+    const nivel = nivelDoTexto(nivelTexto) ?? achou.nivel
     const anterior = c.amostras.at(-1)
     if (c.nick !== achou.nick || (anterior && reiniciou(anterior.s, achou.sessao))) {
       // Outro personagem ou sessão zerada no jogo: os níveis da sessão contam de novo a partir de agora.

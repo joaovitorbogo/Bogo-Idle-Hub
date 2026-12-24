@@ -115,9 +115,29 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Objetivos do One Piece: as diárias "Votar no TopIdle" e "Votar no IdleHub" aparecem e se marcam sozinhas quando
   o voto automático de cada site dá certo.
 
-## Automação parada (os dois jogos)
+## Rubinidle
 
-- [ ] Com o Auto Hunt (PokeIdle) ou alguma automação do One Piece ligada, matar a conexão do jogo (DevTools da conta →
+- [ ] Conta nova: o jogo abre direto (sem o site em volta) na tela "Entre com a Twitch". Em 3 min parada ali, o Histórico
+  avisa que a conta está na tela de login. Depois de entrar, tudo começa sozinho, sem ligar nada no editor.
+- [ ] O que cai no chão (baú perdido, brilho azul, altar, ladrão) e o monstro raro são pegos sozinhos, com a conta à vista e
+  fora da tela; no editor, "do chão" e "monstros raros" sobem.
+- [ ] Bags e baús abrem sem animação, as missões prontas são recebidas e o melhor item é vestido; o "Desfazer" do jogo
+  continua mostrando o que foi vendido.
+- [ ] Editor → Itens da bolsa: pôr Common em "Desmanchar" e Epic em "Guardar"; na próxima bag os Common viram Mystic Dust e os
+  Epic que não melhoram ninguém ficam na bolsa. Item com cadeado, único ou Sanguine nunca sai. O "Vender sozinho" da Bolsa do
+  jogo passa a "Desligado" (de fábrica ele vende todo Common que chega) e volta a "até Common" com Common em "Vender".
+- [ ] Clicar em algum lugar do jogo: por 20 s a automação não veste, não vende e não compra (a coleta continua).
+- [ ] Durante a live: o Baú da live é pego sozinho (o Histórico mostra os pontos), e a conta entra na Raid e usa a Fúria na luta;
+  no fim, o Histórico mostra o resultado.
+- [ ] A Palavra da live e o "Ainda está aí?" só geram aviso; nada é respondido sozinho.
+- [ ] Sessão do jogo caída (apagar os cookies de rubini.live, com a Twitch ainda logada na conta): o Hub clica em "Entrar com
+  a Twitch" e volta ao jogo; se não voltar em 10 min, avisa.
+- [ ] Desligar "Jogar sozinho" para tudo na hora; ligar de novo volta em segundos, sem recarregar a conta.
+- [ ] Replicar para as outras contas leva as opções do Rubinidle para as outras contas dele.
+
+## Automação parada (os três jogos)
+
+- [ ] Com o Auto Hunt (PokeIdle), o Rubinidle ou alguma automação do One Piece ligada, matar a conexão do jogo (DevTools da conta →
   Network → Offline) por mais de 10 min: o Hub registra "Automação parada (… sem o servidor do jogo): recarregando" e
   recarrega a conta; se continuar parada mais 10 min, registra "A automação continua parada…" (precisa de atenção).
 
@@ -131,7 +151,8 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Aviso de teste mostra o resultado por canal, sem expor o segredo.
 - [ ] Atividade: os pontos ganhos por assistir e os bônus da Twitch/Kick ficam só na aba "Pontos da Twitch/Kick"; a aba
   "Avisos" mostra o resto, e o filtro de tipo mostra só os tipos da aba aberta.
-- [ ] Resumo (Início e Relatório): cada conta mostra "Nível N" e "+M nesta sessão"; no One Piece, o nível do capitão.
+- [ ] Resumo (Início e Relatório): cada conta mostra "Nível N" e "+M nesta sessão"; no One Piece, o nível do capitão; no
+  Rubinidle, a soma dos levels dos heróis, com XP, moedas, abates e Legendary encontrados por hora.
   Subir um nível no jogo aumenta o "+M" em até 20 s; zerar a sessão no jogo volta para +0.
 
 ## Dados

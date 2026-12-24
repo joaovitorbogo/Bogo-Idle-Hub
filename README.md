@@ -1,6 +1,6 @@
 # Bogo-Idle-Hub
 
-Várias contas de jogos idle (PokeIdle, One Idle Piece e outros) numa janela só, com farm de pontos de canal da Twitch e da Kick e troca automática de recompensas. Tudo roda no seu PC, no Windows 10/11.
+Várias contas de jogos idle (PokeIdle, One Idle Piece, Rubinidle e outros) numa janela só, com farm de pontos de canal da Twitch e da Kick e troca automática de recompensas. Tudo roda no seu PC, no Windows 10/11.
 
 > Prints: `docs/prints/` (adicionados na publicação).
 

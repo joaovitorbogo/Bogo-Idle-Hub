@@ -30,6 +30,12 @@ describe('EstatisticasJogo', () => {
     expect(e.resumo().p2.ritmos.selados4.total).toBe(2)
     expect(e.resumo().p2.ritmos.shinies.total).toBe(1)
   })
+  it('Rubinidle: o level da conta vem dentro da sessão, e os levels ganhos contam desde a primeira leitura', () => {
+    const e = new EstatisticasJogo(() => 0)
+    const le = (nivel: number, ms: number) => e.registrar('p1', 'hub-ri-sessao', [{ chave: 'hub-ri-sessao', valor: JSON.stringify({ ri: 1, ms, gold: 1, nivel, nick: 'Fulano' }) }])
+    le(225, M); le(231, 2 * M)
+    expect(e.resumo().p1).toMatchObject({ formato: 'rubinidle', nick: 'Fulano', nivel: 231, niveisSessao: 6 })
+  })
   it('no máximo uma amostra por minuto (a mais nova substitui) e só os últimos 70 min', () => {
     let agora = 0
     const e = new EstatisticasJogo(() => agora)

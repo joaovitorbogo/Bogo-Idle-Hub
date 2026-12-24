@@ -24,6 +24,13 @@ describe('StoreModulos', () => {
     expect(s.get('a', ['x', 'z', 'nao'])).toEqual({ x: 1, z: { w: 3 } })
   })
 
+  it('o estado publicado pelo Rubinidle também só fica na memória (muda a cada poucos segundos)', () => {
+    s.set('a', { hub_ri_estado: { fase: 3 } })
+    expect(existsSync(join(dir, 'a.json'))).toBe(false)
+    s.set('a', { hub_ri_auto: { raid: false } })
+    expect(JSON.parse(readFileSync(join(dir, 'a.json'), 'utf8'))).toEqual({ hub_ri_auto: { raid: false } })
+    expect(s.get('a', 'hub_ri_estado')).toEqual({ hub_ri_estado: { fase: 3 } })
+  })
   it('hub_pulso fica só na memória: um set só dele não grava em disco, mas avisa e é lido', () => {
     const mudou: Mudanca[] = []
     s.on('mudou', (_id: string, m: Mudanca) => mudou.push(m))

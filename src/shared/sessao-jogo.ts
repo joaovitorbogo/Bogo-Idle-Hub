@@ -2,12 +2,13 @@
 // regravada a cada 2 s pelo cliente do jogo: contadores + `ms` de duração). O preload da conta lê, o main guarda as
 // amostras da última hora e o painel/relatório mostram total, média por hora e ritmo da última hora.
 // O One Piece Idle guarda a dele em `oip-ana-<id>` ({ ses, pausada }); sanearSessao converte para as mesmas métricas.
+// O Rubinidle não guarda nenhuma: o modulos/rubinidle/auto.js soma e grava uma pronta em `hub-ri-sessao` ({ ri: 1, … }).
 
 import type { ValorDrops } from './valor-drops'
 
 export type GrupoMetrica = 'principal' | 'shiny' | 'drop' | 'estrela'
 /** De que jogo veio a sessão (muda os rótulos e o que o cartão mostra). */
-export type FormatoSessao = 'pokeidle' | 'onepiece'
+export type FormatoSessao = 'pokeidle' | 'onepiece' | 'rubinidle'
 export interface MetricaSessao { chave: string; grupo: GrupoMetrica }
 
 /** As métricas da sessão, na ordem em que aparecem (a mesma do jogo: `sessaoNova` + `DROPS_SESSAO`). */
@@ -35,6 +36,7 @@ export const METRICAS_SESSAO: readonly MetricaSessao[] = [
   ...[1, 2, 3, 4, 5, 6, 7].map((n) => ({ chave: `selados${n}`, grupo: 'estrela' as const }))
 ]
 const CHAVES = METRICAS_SESSAO.map((m) => m.chave)
+const METRICAS_RI = ['xpTreinador', 'gold', 'abates', 'shinies']
 
 /** Contadores da sessão (uma chave por métrica) + `ms` de duração. */
 export type SessaoJogo = Record<string, number> & { ms: number }
@@ -127,8 +129,8 @@ export function compactarSessao(valor: string): string {
   return JSON.stringify({ ses: enxuta(o.ses), pausada: enxuta(o.pausada) })
 }
 
-/** O formato da sessão crua: a do One Piece é um objeto com `ses`. */
-function formatoDe(o: Record<string, unknown>): FormatoSessao { return objeto(o.ses) ? 'onepiece' : 'pokeidle' }
+/** O formato da sessão crua: a do Rubinidle tem `ri`, a do One Piece é um objeto com `ses`. */
+function formatoDe(o: Record<string, unknown>): FormatoSessao { return o.ri === 1 ? 'rubinidle' : objeto(o.ses) ? 'onepiece' : 'pokeidle' }
 
 /** Só as métricas conhecidas, números finitos >= 0; null se não for um objeto. */
 export function sanearSessao(bruto: unknown): SessaoJogo | null {
@@ -141,15 +143,23 @@ export function sanearSessao(bruto: unknown): SessaoJogo | null {
   return s
 }
 
+/** `nivel`: só no Rubinidle, que leva o level da conta (e o nick) dentro da sessão. */
+export interface SessaoEscolhida { nick: string; sessao: SessaoJogo; formato: FormatoSessao; nivel?: number }
+
 /** Entre as sessões guardadas (uma por nick que já jogou nesta conta), a do nick atual; senão a de maior duração. */
-export function escolherSessao(entradas: { chave: string; valor: string | null }[], prefixo: string, nick?: string): { nick: string; sessao: SessaoJogo; formato: FormatoSessao } | null {
-  const validas: { nick: string; sessao: SessaoJogo; formato: FormatoSessao }[] = []
+export function escolherSessao(entradas: { chave: string; valor: string | null }[], prefixo: string, nick?: string): SessaoEscolhida | null {
+  const validas: SessaoEscolhida[] = []
   for (const e of entradas) {
     if (!e.chave.startsWith(prefixo) || !e.valor) continue
     let j: unknown
     try { j = JSON.parse(e.valor) } catch { continue }
     const s = sanearSessao(j)
-    if (s) validas.push({ nick: e.chave.slice(prefixo.length), sessao: s, formato: formatoDe(j as Record<string, unknown>) })
+    if (!s) continue
+    const o = j as Record<string, unknown>
+    const formato = formatoDe(o)
+    if (formato !== 'rubinidle') { validas.push({ nick: e.chave.slice(prefixo.length), sessao: s, formato }); continue }
+    const nivel = typeof o.nivel === 'number' ? nivelDoTexto(String(o.nivel)) : null
+    validas.push({ nick: typeof o.nick === 'string' && o.nick.length <= 64 ? o.nick : '', sessao: s, formato, ...(nivel ? { nivel } : {}) })
   }
   if (!validas.length) return null
   const alvo = nick?.trim().toLowerCase()
@@ -201,8 +211,10 @@ export function somarRitmos(lista: readonly Ritmos[]): Ritmos {
 /**
  * As métricas que o relatório mostra, na ordem do jogo; `'drops'` expande para os drops com valor.
  * No One Piece os cromas selados e as sombras por estrela (1★ a 7★) aparecem sempre; fora dele, nunca as estrelas.
+ * No Rubinidle, só as que o jogo tem (shinies = itens Legendary encontrados).
  */
 export function metricasVisiveis(escolhidas: readonly string[], r: Ritmos, formato: FormatoSessao = 'pokeidle'): string[] {
+  if (formato === 'rubinidle') return METRICAS_RI.filter((k) => escolhidas.includes(k))
   const drops = escolhidas.includes('drops')
   const op = formato === 'onepiece'
   return METRICAS_SESSAO

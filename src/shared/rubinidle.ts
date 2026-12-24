@@ -1,0 +1,124 @@
+// Automação do Rubinidle (modulos/rubinidle/auto.js): config por conta no storage dos módulos e o estado que a página
+// publica para o editor. O script lê `hub_ri_auto` ao vivo (chrome.storage.onChanged).
+// Ao contrário dos outros jogos, aqui tudo nasce LIGADO: conta nova já joga sozinha, e o editor serve para desligar partes.
+
+export const JOGO_RUBINIDLE = 'rubinidle'
+/** Páginas que recebem o script: só o site do jogo. */
+export const URL_RUBINIDLE = /^https:\/\/rubini\.live\//
+export const CHAVE_RI_AUTO = 'hub_ri_auto'
+/** `EstadoRi` publicado pela página, com freio de alguns segundos; fica só na memória do Hub (StoreModulos). */
+export const CHAVE_RI_ESTADO = 'hub_ri_estado'
+
+export type VocacaoRi = 'Knight' | 'Paladin' | 'Sorcerer' | 'Druid' | 'Monk'
+/** Os três ramos da árvore de cada vocação, na ordem padrão em que a automação gasta os pontos. */
+export const RAMOS_RI: Readonly<Record<VocacaoRi, readonly string[]>> = {
+  Knight: ['lamina', 'muralha', 'furia'],
+  Paladin: ['mira', 'saraivada', 'cacador'],
+  Sorcerer: ['fogo', 'energia', 'gelo'],
+  Druid: ['companheiro', 'cura', 'terra'],
+  Monk: ['punhos', 'vento', 'espirito']
+}
+export const VOCACOES_RI = Object.keys(RAMOS_RI) as VocacaoRi[]
+/** O grupo padrão (o jogo tem três espaços de herói): preenche os espaços vazios nesta ordem. */
+export const TRIO_RI_PADRAO: readonly VocacaoRi[] = ['Knight', 'Sorcerer', 'Druid']
+
+/** As raridades que a automação pode tirar da bolsa (dourado aparece como Legendary); as secretas nunca saem sozinhas. */
+export const GRADES_RI = ['comum', 'incomum', 'raro', 'epico', 'dourado'] as const
+export type GradeRi = (typeof GRADES_RI)[number]
+/** O que fazer com o item que não serve para ninguém: auto = moedas, ou pó quando falta pó (menos os Common) ou a missão pede. */
+export type SobraRi = 'auto' | 'vender' | 'desmanchar' | 'guardar'
+export const SOBRAS_RI: readonly SobraRi[] = ['auto', 'vender', 'desmanchar', 'guardar']
+export type FuriaRi = 'boss' | 'sempre' | 'desligada'
+export const FURIAS_RI: readonly FuriaRi[] = ['boss', 'sempre', 'desligada']
+/** Avisar quando cai um item desta grade para cima (dourado = Legendary; sanguine = as grades secretas). */
+export type AvisoItemRi = 'desligado' | 'epico' | 'dourado' | 'sanguine'
+export const AVISOS_ITEM_RI: readonly AvisoItemRi[] = ['desligado', 'epico', 'dourado', 'sanguine']
+
+/** As partes que são só liga/desliga, todas ligadas por padrão. */
+export const PARTES_RI = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'melhorar', 'comprar', 'bencaos',
+  'bags', 'bauBoss', 'avancar', 'bauLive', 'raid', 'avisoLive'] as const
+export type ParteRi = (typeof PARTES_RI)[number]
+
+/**
+ * - ligado: a automação inteira; entrar: voltar pela Twitch quando a sessão do jogo cai
+ * - chao: pegar o que aparece na faixa (baú perdido, brilho azul, altar, ladrão) e clicar no monstro raro
+ * - abrir: bags e baús; equipar: vestir o melhor e levar o tier para o item novo
+ * - missoes: receber as missões e trocar a do dia que ia ficar aberta
+ * - pontos: árvore dos heróis e Legacy; grupo: comprar espaço de herói, preencher e arrumar a ordem
+ * - melhorar: sorteio de status, Lucky Stone, tier e Grand Sanguine; comprar: outfits, addons, melhorias e linhas da bolsa
+ * - bencaos / bags: bênçãos e bags da loja (moedas); bauBoss: buscar o Baú do boss recarregado
+ * - avancar: manter o "avançar sozinho" do jogo ligado; bauLive / raid: Baú da live e Raid; avisoLive: Palavra, "Ainda está aí?" e live no ar
+ */
+export interface RiAutoCfg extends Record<ParteRi, boolean> {
+  /** O destino do que sobra na bolsa, por raridade. */
+  sobra: Record<GradeRi, SobraRi>
+  furia: FuriaRi
+  avisoItem: AvisoItemRi
+  /** Moedas que as compras nunca gastam. */
+  reserva: number
+  trio: VocacaoRi[]
+  /** Ramo da árvore em que cada vocação gasta os pontos primeiro. */
+  ramo: Record<VocacaoRi, string>
+}
+
+/** chao = o que caiu na faixa; raros = cliques no monstro raro; abertos = vezes que abriu bags ou baús; live = Baús da live. */
+export const FEITOS_RI = ['chao', 'raros', 'abertos', 'vendidos', 'desmanchados', 'missoes', 'raids', 'live'] as const
+export type FeitoRi = (typeof FEITOS_RI)[number]
+
+/** jogando = no servidor do jogo; login = na tela de entrar com a Twitch; espera = o servidor do jogo não respondeu. */
+export type SituacaoRi = 'jogando' | 'login' | 'espera'
+export interface EstadoRi {
+  situacao?: SituacaoRi
+  fase?: number
+  faseMaxima?: number
+  power?: number
+  level?: number
+  moedas?: number
+  po?: number
+  live: boolean
+  /** Quantas vezes a automação fez cada coisa desde que a página abriu. */
+  feito: Partial<Record<FeitoRi, number>>
+  /** Última coisa que a automação fez. */
+  msg?: string
+  em?: number
+}
+
+const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const umDe = <T extends string>(v: unknown, lista: readonly T[], padrao: T): T => (lista.includes(v as T) ? (v as T) : padrao)
+
+/** O ramo escolhido primeiro e os outros dois na ordem padrão. */
+export function ordemDosRamosRi(voc: VocacaoRi, primeiro: string): string[] {
+  const r = RAMOS_RI[voc]
+  return r.includes(primeiro) ? [primeiro, ...r.filter((x) => x !== primeiro)] : [...r]
+}
+
+export function normalizarRiAuto(v: unknown): RiAutoCfg {
+  const o = objeto(v)
+  const partes = Object.fromEntries(PARTES_RI.map((k) => [k, o[k] !== false])) as Record<ParteRi, boolean>
+  const ramo = objeto(o.ramo), sobra = objeto(o.sobra)
+  const pedido = Array.isArray(o.trio) ? o.trio.filter((x): x is VocacaoRi => VOCACOES_RI.includes(x as VocacaoRi)) : []
+  const reserva = Math.round(Number(o.reserva))
+  return {
+    ...partes,
+    sobra: Object.fromEntries(GRADES_RI.map((g) => [g, umDe(sobra[g], SOBRAS_RI, 'auto')])) as Record<GradeRi, SobraRi>,
+    furia: umDe(o.furia, FURIAS_RI, 'boss'),
+    avisoItem: umDe(o.avisoItem, AVISOS_ITEM_RI, 'dourado'),
+    reserva: Number.isFinite(reserva) && reserva > 0 ? reserva : 0,
+    trio: [...new Set([...pedido, ...TRIO_RI_PADRAO])].slice(0, 3),
+    ramo: Object.fromEntries(VOCACOES_RI.map((voc) => [voc, umDe(ramo[voc], RAMOS_RI[voc], RAMOS_RI[voc][0])])) as Record<VocacaoRi, string>
+  }
+}
+
+export function estadoRiDe(v: unknown): EstadoRi {
+  const o = objeto(v)
+  const out: EstadoRi = { live: !!o.live, feito: {} }
+  const feito = objeto(o.feito)
+  for (const k of FEITOS_RI) { const n = feito[k]; if (typeof n === 'number' && Number.isFinite(n) && n > 0) out.feito[k] = n }
+  if (o.situacao === 'jogando' || o.situacao === 'login' || o.situacao === 'espera') out.situacao = o.situacao
+  for (const k of ['fase', 'faseMaxima', 'power', 'level', 'moedas', 'po', 'em'] as const) {
+    const n = o[k]
+    if (typeof n === 'number' && Number.isFinite(n)) out[k] = n
+  }
+  if (typeof o.msg === 'string' && o.msg && o.msg.length <= 200) out.msg = o.msg
+  return out
+}

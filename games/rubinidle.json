@@ -1,0 +1,3 @@
+{ "id": "rubinidle", "nome": "Rubinidle", "url": "https://rubini.live/jogo/jogo.html?tela=cheia", "icone": "https://rubini.live/assets/logos-e-marca/rubini/logo-svg/flat_symbol_orange.svg",
+  "heartbeat": { "urlPattern": "*://rubini.live/*", "maxSilencioMin": 10 },
+  "sessao": { "prefixo": "hub-ri-sessao" } }

@@ -1,5 +1,6 @@
 import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA } from '../shared/auto-hunt'
 import { CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, CHAVE_OP_VOTO } from '../shared/onepiece'
+import { CHAVE_RI_AUTO, CHAVE_RI_ESTADO } from '../shared/rubinidle'
 import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, powerSaveBlocker, session } from 'electron'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -57,7 +58,7 @@ const SMOKE_TIMEOUT_MS = 20_000
 const SMOKE_EXT = process.argv.includes('--smoke-ext')
 const SMOKE_EXT_TIMEOUT_MS = 90_000
 const SMOKE_MODULOS = process.argv.includes('--smoke-modulos')
-const SMOKE_MODULOS_TIMEOUT_MS = 60_000
+const SMOKE_MODULOS_TIMEOUT_MS = 90_000
 const SMOKE_COCKPIT = process.argv.includes('--smoke-cockpit')
 const SMOKE_COCKPIT_TIMEOUT_MS = 60_000
 const DEMO = process.argv.includes('--demo')
@@ -230,8 +231,9 @@ function iniciar(): App {
   gvm.on('destruida', (perfilId: string) => ext.soltar(perfilId))
   // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
   const storeModulos = new StoreModulos(dirModulos())
-  // O editor do Hub acompanha o Auto Hunt (config e loja) e a automação do One Piece (loja e estado) que o jogo grava.
-  const chavesDoEditor = new Set([CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_ESTADO, CHAVE_OP_VOTO])
+  // O editor do Hub acompanha o que o jogo grava: Auto Hunt (config e loja) e as automações do One Piece e do Rubinidle.
+  const chavesDoEditor = new Set([CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_ESTADO, CHAVE_OP_VOTO,
+    CHAVE_RI_AUTO, CHAVE_RI_ESTADO])
   storeModulos.on('mudou', (perfilId: string, changes: Record<string, unknown>) => {
     const c = Object.fromEntries(Object.entries(changes).filter(([k]) => chavesDoEditor.has(k)))
     if (Object.keys(c).length) enviar(IPC.modulosMudou, { perfilId, changes: c })
@@ -239,7 +241,7 @@ function iniciar(): App {
 
   const modulos = new ModulosHost({ store, gvm, modulos: storeModulos, raiz: raizModulosPokeIdle(),
     urlAceita: SMOKE_MODULOS || SMOKE_COCKPIT ? (u) => u.startsWith('data:') : undefined,
-    urlAceitaOnePiece: SMOKE_MODULOS ? (u) => u.startsWith('data:') : undefined })
+    urlAceitaAutomacao: SMOKE_MODULOS ? (u) => u.startsWith('data:') : undefined })
   const cockpit = new Cockpit(modulos, { store, raiz: raizModulosPokeIdle(), preload: join(aqui, '../preload/cockpit.cjs'), mostrar: !(SMOKE || SMOKE_EXT || SMOKE_MODULOS || SMOKE_COCKPIT || BENCH),
     pastaDownloads: SMOKE_COCKPIT ? () => dirDados() : undefined })
   // Voto automático no IdleHub: nos modos de fumaça a janela de voto nunca aparece.
@@ -844,7 +846,7 @@ if (!app.requestSingleInstanceLock()) {
     // O limite do smoke vale desde antes da inicialização: init que falha ou trava sai 1, não pendura.
     if (SMOKE) limiteSmoke = setTimeout(() => { console.error('SMOKE FALHOU: tempo esgotado (20 s)'); sairJa(1) }, SMOKE_TIMEOUT_MS)
     if (SMOKE_EXT) limiteSmoke = setTimeout(() => { console.error('EXT FALHOU: tempo esgotado (90 s)'); sairJa(1) }, SMOKE_EXT_TIMEOUT_MS)
-    if (SMOKE_MODULOS) limiteSmoke = setTimeout(() => { console.error('MODULOS FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_MODULOS_TIMEOUT_MS)
+    if (SMOKE_MODULOS) limiteSmoke = setTimeout(() => { console.error('MODULOS FALHOU: tempo esgotado (90 s)'); sairJa(1) }, SMOKE_MODULOS_TIMEOUT_MS)
     if (SMOKE_COCKPIT) limiteSmoke = setTimeout(() => { console.error('COCKPIT FALHOU: tempo esgotado (60 s)'); sairJa(1) }, SMOKE_COCKPIT_TIMEOUT_MS)
     const a = iniciar()
     if (SMOKE) void smoke(a)

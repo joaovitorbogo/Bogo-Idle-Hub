@@ -1,6 +1,6 @@
 # Bogo-Idle-Hub
 
-Many idle-game accounts (PokeIdle, One Idle Piece and more) in a single window, with Twitch and Kick channel-point farming and automatic reward redemption. Everything runs on your own PC, on Windows 10/11.
+Many idle-game accounts (PokeIdle, One Idle Piece, Rubinidle and more) in a single window, with Twitch and Kick channel-point farming and automatic reward redemption. Everything runs on your own PC, on Windows 10/11.
 
 > Screenshots: `docs/prints/` (added at publication time).
 

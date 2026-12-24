@@ -4,6 +4,7 @@ import type { WebContents } from 'electron'
 import type { Game, Profile } from '../shared/types'
 import { JOGO_POKEIDLE } from '../shared/modulos'
 import { CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_VOTO, JOGO_ONEPIECE, statusVotoOpDe } from '../shared/onepiece'
+import { CHAVE_RI_AUTO, CHAVE_RI_ESTADO, JOGO_RUBINIDLE, estadoRiDe } from '../shared/rubinidle'
 import type { ProfileStore } from './store/profile-store'
 import type { GameViewManager } from './views/game-view-manager'
 import type { ModulosHost } from './modulos/modulos-host'
@@ -34,9 +35,32 @@ const PAGINA_OP = '<!doctype html><html><head><meta charset="utf-8">' +
   `<script nonce="bogo">window.__eco = 0; document.getElementById('eco-ligar').addEventListener('click', function () { window.__eco++; document.body.classList.add('modo-eco') })</script>` +
   '</body></html>'
 
-/** Os jogos PokeIdle e One Piece do catálogo passam a abrir páginas locais (só no userData temporário do smoke). */
+/**
+ * Rubinidle: a página imita o jogo (RI.jogo) e o servidor dele (SITE.jogoNoServidor), com um baú perdido no chão e três
+ * itens na bolsa. Anota os comandos que o auto.js manda.
+ */
+const JOGO_RI = `(function () {
+  var cmds = window.__cmds = [];
+  var item = function (id, raridade) { return { id: id, raridade: raridade, tier: 0, status: [], transferencias: [] } };
+  var v = { conta: { moedas: 500, po: 3, monstros: 10, lucky_stones: 0 }, level_da_conta: 8, em_campo: ['Knight'], herois: { Knight: { level: 8, equip: [], nos: {} } },
+    bolsa: [item(1, 'comum'), item(2, 'raro'), item(3, 'epico')], eventos: { ligado: true, ativo: { id: 1, tipo: 'bau_perdido' }, vistos: 1, proximo_em_s: 200 },
+    espaco: { casas: 40, livres: 37 }, fase: { atual: 5, maxima: 5, por_regiao: 10, auto: true }, parede: { forca: 120 }, vestir: { todos: 'ja' }, golpe: {} };
+  window.RI = { jogo: { v: v, e: { elenco: ['Knight'], contadores: { tempo_de_jogo_s: 60 } }, N: {}, ui: {}, cmd: function (c) {
+    cmds.push(c);
+    if (c.tipo === 'clicar_evento') v.eventos.ativo = null;
+    if (c.ids) v.bolsa = v.bolsa.filter(function (i) { return c.ids.indexOf(i.id) < 0 });
+    return { ok: true, eventos: [] };
+  } } };
+  window.SITE = { jogoNoServidor: { modo: function () { return 'servidor' }, live: function () { return null }, _fila: function () { return [] } } };
+})()`
+const PAGINA_RI = '<!doctype html><html><head><meta charset="utf-8">' +
+  `<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-bogo'">` +
+  `<script nonce="bogo">window.__smoke = { ri: typeof globalThis.__bogoRI, estado: document.readyState }; ${JOGO_RI}</script>` +
+  '<title>smoke-rubinidle</title></head><body></body></html>'
+
+/** Os jogos com módulos do catálogo passam a abrir páginas locais (só no userData temporário do smoke). */
 export function prepararSmokeModulos(catalogo: Game[]): void {
-  for (const [id, pagina] of [[JOGO_POKEIDLE, PAGINA], [JOGO_ONEPIECE, PAGINA_OP]] as const) {
+  for (const [id, pagina] of [[JOGO_POKEIDLE, PAGINA], [JOGO_ONEPIECE, PAGINA_OP], [JOGO_RUBINIDLE, PAGINA_RI]] as const) {
     const i = catalogo.findIndex((g) => g.id === id)
     if (i < 0) throw new Error(`o jogo ${id} não está no catálogo`)
     catalogo[i] = { ...catalogo[i], url: 'data:text/html;charset=utf-8,' + encodeURIComponent(pagina), heartbeat: undefined }
@@ -272,6 +296,29 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
   if (a.voto.mostradas !== 0) throw new Error('a janela de voto do One Piece apareceu no smoke')
   a.store.removerPerfil(op.id)
 
+  // 6e. Rubinidle: auto.js antes da página, já ligado sem nada gravado (pega o que caiu no chão e vende o que sobra),
+  // a escolha por raridade valendo ao vivo e o estado publicado para o editor.
+  const ri = a.store.novoPerfil(JOGO_RUBINIDLE, 'Smoke Rubinidle')
+  a.store.salvarPerfil(ri)
+  const vri = a.gvm.view(ri.id)
+  if (!vri) throw new Error('a view do perfil Rubinidle não foi criada')
+  const wri = vri.webContents
+  await esperar(async () => !wri.isLoading() && (await js<string>(wri, 'document.readyState')) === 'complete', 15_000, () => 'a página do Rubinidle não carregou')
+  const sri = await js<Record<string, unknown>>(wri, 'window.__smoke')
+  if (sri?.ri !== 'object' || sri.estado !== 'loading') throw new Error(`auto.js do Rubinidle não rodou antes da página: ${JSON.stringify(sri)}`)
+  const cmds = () => js<{ tipo: string; ids?: number[] }[]>(wri, 'window.__cmds')
+  await esperar(async () => (await cmds()).length >= 2, 15_000, () => 'o Rubinidle não mandou nenhum comando')
+  const deFabrica = JSON.stringify(await cmds())
+  if (deFabrica !== JSON.stringify([{ tipo: 'clicar_evento' }, { tipo: 'vender_lista', ids: [1, 2, 3] }])) throw new Error(`o Rubinidle mandou ${deFabrica}`)
+  a.storeModulos.set(ri.id, { [CHAVE_RI_AUTO]: { sobra: { comum: 'desmanchar', raro: 'guardar', epico: 'vender' } } })
+  await js(wri, `window.RI.jogo.v.bolsa = [['comum', 11], ['raro', 12], ['epico', 13]].map(function (x) { return { id: x[1], raridade: x[0], tier: 0, status: [], transferencias: [] } })`)
+  await esperar(async () => (await cmds()).length >= 4, 15_000, () => 'a escolha por raridade não valeu ao vivo')
+  const porRaridade = JSON.stringify((await cmds()).slice(2))
+  if (porRaridade !== JSON.stringify([{ tipo: 'desmanchar_lista', ids: [11] }, { tipo: 'vender_lista', ids: [13] }])) throw new Error(`por raridade, o Rubinidle mandou ${porRaridade}`)
+  const eri = estadoRiDe(a.storeModulos.get(ri.id, CHAVE_RI_ESTADO)[CHAVE_RI_ESTADO])
+  if (eri.situacao !== 'jogando' || eri.fase !== 5) throw new Error(`o Rubinidle publicou ${JSON.stringify(eri)}`)
+  a.store.removerPerfil(ri.id)
+
   // 7. Remover o perfil: view fechada, storage apagado, PC liberado.
   a.store.removerPerfil(perfil.id)
   if (a.gvm.view(perfil.id)) throw new Error('a view do perfil removido continua aberta')
@@ -280,5 +327,6 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
 
   return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}, Treinador de XP, Chocadeira), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
     'Comparador PvE acima do Auto Hunt sem oscilar, com o poder do original e a lista da conta ordenada, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
-    'ao vivo ao desligar, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo, voto oculto no TopIdle e no IdleHub), powerSaveBlocker e limpeza'
+    'ao vivo ao desligar, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo, voto oculto no TopIdle e no IdleHub), ' +
+    'Rubinidle (auto.js antes da página, ligado de fábrica, bolsa por raridade ao vivo, estado publicado), powerSaveBlocker e limpeza'
 }

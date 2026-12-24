@@ -4,6 +4,7 @@ import { ipcMain, powerSaveBlocker, type IpcMainEvent, type IpcMainInvokeEvent, 
 import { CANAL_MODULOS, type RespostaDaView, type RespostaScriptsModulos } from '../../shared/ipc'
 import { flagsDoPerfil, nenhumModulo, planoDeMudanca, type FlagsModulos } from '../../shared/modulos'
 import { JOGO_ONEPIECE, URL_ONEPIECE } from '../../shared/onepiece'
+import { JOGO_RUBINIDLE, URL_RUBINIDLE } from '../../shared/rubinidle'
 import type { Profile } from '../../shared/types'
 import type { ProfileStore } from '../store/profile-store'
 import type { GameViewManager } from '../views/game-view-manager'
@@ -16,11 +17,20 @@ const ESPERA_RESPOSTA_MS = 30_000
 const NAO_IMPLEMENTADO = { ok: false, erro: 'não implementado' }
 
 /**
+ * Jogos com automação do próprio Hub: um script só (modulos/<pasta>/auto.js), sempre injetado no site do jogo. Ele lê a
+ * config da conta ao vivo no storage (hub_op_auto, hub_ri_auto) e não faz nada com tudo desligado: nunca recarrega a página.
+ */
+const AUTOMACOES: Readonly<Record<string, { pasta: string; url: RegExp }>> = {
+  [JOGO_ONEPIECE]: { pasta: 'onepiece', url: URL_ONEPIECE },
+  [JOGO_RUBINIDLE]: { pasta: 'rubinidle', url: URL_RUBINIDLE }
+}
+
+/**
  * O que a página atual do perfil recebeu (para o CSS no dom-ready, a energia e decidir recarregar).
  * aceita = a URL é do jogo (https://pokeidle.io/*); fora dele a página nunca é recarregada por causa dos módulos.
- * op = recebeu a automação do One Piece Idle (modulos/onepiece/auto.js), que lê a config ao vivo do storage.
+ * auto = recebeu a automação do jogo dela (AUTOMACOES), que lê a config ao vivo do storage.
  */
-interface Pagina { wc: WebContents; flags: FlagsModulos; css: string[]; aceita: boolean; op: boolean }
+interface Pagina { wc: WebContents; flags: FlagsModulos; css: string[]; aceita: boolean; auto: boolean }
 type Acao = (perfilId: string, msg: Record<string, unknown>) => unknown
 
 export interface DepsModulos {
@@ -31,10 +41,8 @@ export interface DepsModulos {
   raiz: string
   /** Páginas que recebem os módulos (o smoke usa data:). */
   urlAceita?: (url: string) => boolean
-  /** Pasta da automação do One Piece Idle (padrão: modulos/onepiece, ao lado da raiz). */
-  raizOnePiece?: string
-  /** Páginas do One Piece que recebem a automação (o smoke usa data:). */
-  urlAceitaOnePiece?: (url: string) => boolean
+  /** Páginas que recebem a automação do jogo delas (AUTOMACOES), no lugar do site do jogo (o smoke usa data:). */
+  urlAceitaAutomacao?: (url: string) => boolean
 }
 
 /**
@@ -53,13 +61,9 @@ export class ModulosHost {
   private seq = 0
   private bloqueio: number | undefined
   private readonly urlAceita: (url: string) => boolean
-  private readonly urlAceitaOP: (url: string) => boolean
-  private readonly raizOP: string
 
   constructor(private readonly d: DepsModulos) {
     this.urlAceita = d.urlAceita ?? ((u) => URL_POKEIDLE.test(u))
-    this.urlAceitaOP = d.urlAceitaOnePiece ?? ((u) => URL_ONEPIECE.test(u))
-    this.raizOP = d.raizOnePiece ?? join(dirname(d.raiz), 'onepiece')
     for (const p of d.store.dados.perfis) this.antes.set(p.id, this.flags(p))
     // Ação da Task 21 (Cockpit): por ora responde que não está pronta. O voto (Task 22) se registra por registrarAcao.
     for (const a of ['OPEN_COCKPIT']) {
@@ -126,11 +130,11 @@ export class ModulosHost {
     return [...this.paginas].filter(([, p]) => !p.wc.isDestroyed() && algumLigado(p.flags)).map(([perfilId, p]) => ({ perfilId, tabId: p.wc.id }))
   }
 
-  /** A página atual da conta recebeu uma automação que grava o pulso (auto.js do One Piece, Auto Hunt do PokeIdle). */
+  /** A página atual da conta recebeu uma automação que grava o pulso (auto.js de AUTOMACOES, Auto Hunt do PokeIdle). */
   comAutomacao(perfilId: string): boolean {
     const p = this.paginas.get(perfilId)
     if (!p || p.wc.isDestroyed() || this.d.gvm.view(perfilId)?.webContents !== p.wc) return false
-    return p.op || (p.aceita && p.flags.ondeCacar)
+    return p.auto || (p.aceita && p.flags.ondeCacar)
   }
 
   /** Entrega a mensagem no chrome.runtime.onMessage da view do perfil e devolve o sendResponse (undefined sem resposta). */
@@ -190,24 +194,24 @@ export class ModulosHost {
     if (!perfil) return null
     // Página nova: os pedidos de enviarParaView da anterior não vão ser respondidos.
     this.liberarPendentes(wc)
-    if (perfil.gameId === JOGO_ONEPIECE) return this.scriptsOnePiece(perfil.id, wc, url)
+    if (Object.hasOwn(AUTOMACOES, perfil.gameId)) return this.scriptAutomacao(perfil, wc, url)
     const aceita = this.urlAceita(url)
     const flags = aceita ? this.flags(perfil) : nenhumModulo()
     const scripts = scriptsDoPerfil(this.d.raiz, flags).map((s) => ({ codigo: this.ler(s.arquivo, true), quando: s.quando }))
-    this.paginas.set(perfil.id, { wc, flags, css: cssDoPerfil(this.d.raiz, flags), aceita, op: false })
+    this.paginas.set(perfil.id, { wc, flags, css: cssDoPerfil(this.d.raiz, flags), aceita, auto: false })
     this.atualizarEnergia()
     return scripts.length > 0 ? { scripts } : null
   }
 
-  /**
-   * One Piece Idle: um script só (auto.js), sempre injetado no site do jogo. Ele não faz nada enquanto a config da
-   * conta (hub_op_auto) estiver toda desligada e acompanha as mudanças sem recarregar a página.
-   */
-  private scriptsOnePiece(perfilId: string, wc: WebContents, url: string): RespostaScriptsModulos | null {
-    const op = this.urlAceitaOP(url)
-    this.paginas.set(perfilId, { wc, flags: nenhumModulo(), css: [], aceita: false, op })
+  /** O auto.js do jogo da conta (ver AUTOMACOES), só no site dele: na tela da Twitch ou do Google, nada. */
+  private scriptAutomacao(perfil: Profile, wc: WebContents, url: string): RespostaScriptsModulos | null {
+    const { pasta, url: site } = AUTOMACOES[perfil.gameId]
+    const auto = this.d.urlAceitaAutomacao ? this.d.urlAceitaAutomacao(url) : site.test(url)
+    this.paginas.set(perfil.id, { wc, flags: nenhumModulo(), css: [], aceita: false, auto })
     this.atualizarEnergia()
-    return op ? { scripts: [{ codigo: this.ler(join(this.raizOP, 'auto.js'), true, this.raizOP, 'onepiece/'), quando: 'start' }] } : null
+    if (!auto) return null
+    const raiz = join(dirname(this.d.raiz), pasta)
+    return { scripts: [{ codigo: this.ler(join(raiz, 'auto.js'), true, raiz, `${pasta}/`), quando: 'start' }] }
   }
 
   private inserirCss(perfilId: string, wc: WebContents): void {
@@ -252,5 +256,5 @@ export class ModulosHost {
 }
 
 function algumLigado(f: FlagsModulos): boolean { return Object.values(f).some(Boolean) }
-/** A página recebeu algum script do Hub (módulos PokeIdle ou a automação do One Piece). */
-function temModulos(p: Pagina): boolean { return p.op || algumLigado(p.flags) }
+/** A página recebeu algum script do Hub (módulos PokeIdle ou a automação do jogo). */
+function temModulos(p: Pagina): boolean { return p.auto || algumLigado(p.flags) }
