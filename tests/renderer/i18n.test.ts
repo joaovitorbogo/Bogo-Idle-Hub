@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { criarT } from '../../src/renderer/lib/i18n'
-import { AVISOS_ITEM_RI, FEITOS_RI, FURIAS_RI, GRADES_RI, PARTES_RI, RAMOS_RI, SOBRAS_RI } from '../../src/shared/rubinidle'
+import { AVISOS_ITEM_RI, FEITOS_RI, FURIAS_RI, GRADES_RI, HUNTS_RI, PARTES_RI, RAMOS_RI, SOBRAS_RI } from '../../src/shared/rubinidle'
 
 describe('i18n', () => {
   it('troca variáveis', () => {
@@ -15,7 +15,7 @@ describe('i18n', () => {
 describe('textos montados em tempo de execução', () => {
   it('Rubinidle: cada parte, raridade, escolha, ramo e contador do editor tem texto', () => {
     const chaves = [
-      ...[...PARTES_RI, 'evoluir'].flatMap((k) => [`ri.${k}`, `ri.${k}_dica`]),
+      ...[...PARTES_RI, 'evoluir', ...HUNTS_RI.map((h) => `hunt_${h}`)].flatMap((k) => [`ri.${k}`, `ri.${k}_dica`]),
       ...GRADES_RI.map((g) => `ri.grade_${g}`), ...SOBRAS_RI.map((s) => `ri.sobra_${s}`),
       ...AVISOS_ITEM_RI.map((a) => `ri.aviso_${a}`), ...FURIAS_RI.map((f) => `ri.furia_${f}`), ...FEITOS_RI.map((f) => `ri.feito_${f}`),
       ...Object.values(RAMOS_RI).flat().map((r) => `ri.ramo_${r}`)

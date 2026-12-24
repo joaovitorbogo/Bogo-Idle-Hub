@@ -125,6 +125,10 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   continua mostrando o que foi vendido.
 - [ ] Editor → Itens: "Evoluir os itens" vem desmarcado, também em conta que já existia. Deixar rodar uma hora: o Mystic Dust só
   sobe, nenhum item muda de tier e nenhum status é sorteado. Marcar: em minutos a "última ação" fala de tier ou de status.
+- [ ] Editor → Hunt em "Ficar na indicada pelo jogo": em segundos o grupo vai para a "Melhor fase para farmar" do Mapa do jogo e
+  fica nela (o "Avançar sozinho" do jogo desliga). Quando o jogo passa a indicar outra, o grupo vai junto. Se a indicada for a
+  última fase vencida, ele tenta a próxima e, se perder, volta. Em "Seguir automaticamente a mais forte" vai para a fase mais
+  alta e o "Avançar sozinho" liga de novo; em "Eu escolho no jogo", nada troca de fase.
 - [ ] Editor → Itens: pôr Common em "Desmanchar" e Epic em "Guardar"; na próxima bag os Common viram Mystic Dust e os
   Epic que não melhoram ninguém ficam na bolsa. Item com cadeado, único ou Sanguine nunca sai. O "Vender sozinho" da Bolsa do
   jogo passa a "Desligado" (de fábrica ele vende todo Common que chega) e volta a "até Common" com Common em "Vender".

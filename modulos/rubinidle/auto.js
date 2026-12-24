@@ -6,7 +6,7 @@
 //   Raid e usa a Fúria;
 // - abre bags e baús, recebe as missões, veste o melhor e vende ou desmancha o que sobra;
 // - gasta os pontos (árvore e Legacy), monta o grupo e compra o que ajuda;
-// - busca o Baú do boss recarregado e mantém ligado o "avançar sozinho" do jogo;
+// - caça na fase mais alta ou na que o jogo indica para farmar, e busca o Baú do boss recarregado;
 // - evolui os itens (status, Lucky Stone, tier), só se o usuário marcar: gasta recurso que não volta;
 // - pega o Baú da live. A Palavra da live (só aparece no vídeo) e a pergunta "Ainda está aí?" vão para o usuário;
 // - quando a sessão do jogo cai, entra de novo pelo botão da Twitch (só em conta que já tinha entrado antes);
@@ -43,6 +43,9 @@
   const FATIA_TIER = 0.3
   /** Status sorteado abaixo disso (5%) é fraco: sorteia de novo. */
   const STATUS_FRACO = 0.05
+  /** Hunt indicada: quem caiu ao abrir a fase nova tenta de novo tantas vezes mais forte, ou depois desse tempo. */
+  const ABRIR_FORCA = 1.05
+  const ABRIR_ESPERA_MS = 30 * MIN
   /** Baú do boss: prazo de cada ida e descanso entre uma e outra. */
   const VIAGEM_MAX_MS = 15 * MIN
   const VIAGEM_DESCANSO_MS = 30 * MIN
@@ -77,8 +80,9 @@
   /** Itens por comando de vender ou desmanchar. */
   const LISTA_MAX = 60
 
-  const PARTES = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags', 'bauBoss', 'avancar',
-    'bauLive', 'raid', 'avisoLive']
+  const PARTES = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags', 'bauBoss', 'bauLive',
+    'raid', 'avisoLive']
+  const HUNTS = ['forte', 'indicada', 'livre']
   const RAMOS = {
     Knight: ['lamina', 'muralha', 'furia'], Paladin: ['mira', 'saraivada', 'cacador'], Sorcerer: ['fogo', 'energia', 'gelo'],
     Druid: ['companheiro', 'cura', 'terra'], Monk: ['punhos', 'vento', 'espirito']
@@ -106,6 +110,7 @@
     const c = {}
     for (const k of PARTES) c[k] = o[k] !== false
     c.evoluir = o.evoluir === true
+    c.hunt = umDe(o.hunt, HUNTS, o.avancar === false ? 'livre' : 'forte')
     const reserva = Math.round(Number(o.reserva))
     const pedido = Array.isArray(o.trio) ? o.trio.filter((x) => VOCACOES.includes(x)) : []
     const ramo = ehObjeto(o.ramo) ? o.ramo : {}
@@ -133,7 +138,9 @@
     cheia: false, cheiaDesde: 0,
     furiaDesde: 0,
     /** Ida ao mapa do Baú do boss: { regiao, fase, volta, ate }; viagemEm = quando a última acabou. */
-    viagem: null, viagemEm: -Infinity
+    viagem: null, viagemEm: -Infinity,
+    /** A última queda ao tentar abrir uma fase nova, na hunt indicada: { fase, forca, em }. */
+    caiu: null
   })
   let mem = memVazia()
   let cfg = normalizar({})
@@ -418,6 +425,29 @@
 
     // ----- fases -----
     /**
+     * Seguir a mais forte: a fase mais alta, com o "avançar sozinho" ligado (o jogo já sabe avançar, recuar para farmar e
+     * tentar de novo). Ficar na indicada: a "melhor fase para farmar" do jogo, a que dá mais XP por minuto entre as que o
+     * grupo vence sem cair. O jogo só indica entre as já vencidas: quando ela é a última delas, o grupo tenta abrir a
+     * próxima e, se cair, volta e espera ficar mais forte. Ir para uma fase recomeça as ondas dela: nunca no meio de um boss.
+     */
+    hunt(x) {
+      const f = x.v.fase, p = x.v.parede || {}, l = x.e.luta, c = x.mem.caiu
+      if (!f || x.cfg.hunt === 'livre' || x.mem.viagem) return null
+      const noBoss = l && l.onda && l.onda.tipo === 'boss'
+      const naIndicada = x.cfg.hunt === 'indicada' && !!p.melhor_fase, indicada = p.melhor_fase
+      const recuou = f.auto && f.alvo
+      const cedo = c && c.fase === f.maxima && x.t - c.em < ABRIR_ESPERA_MS && num(p.forca) < c.forca * ABRIR_FORCA
+      if (naIndicada && (indicada < f.maxima - 1 || recuou || cedo)) {
+        const muda = recuou ? { caiu: { fase: f.maxima, forca: num(p.forca), em: x.t } } : {}
+        if (f.atual !== indicada) return noBoss ? null : { cmd: { tipo: 'ir_para_melhor_fase' }, mem: muda, diz: `fui para a hunt indicada (fase ${indicada})` }
+        return f.auto ? { cmd: { tipo: 'avancar_sozinho', ligado: false }, mem: muda, diz: `fiquei na hunt indicada (fase ${indicada})` } : null
+      }
+      if (f.auto !== false) return null
+      const diz = naIndicada ? `estou tentando abrir a fase ${f.maxima}` : `fui para a fase mais alta (${f.maxima})`
+      if (f.atual === f.maxima) return { cmd: { tipo: 'avancar_sozinho', ligado: true }, diz }
+      return noBoss ? null : { cmd: { tipo: 'ir_para_fase', fase: f.maxima }, diz }
+    },
+    /**
      * O boss do fim de cada mapa solta um baú garantido, que recarrega (uma carga a cada 4 h). Vai ao mapa mais alto que
      * o grupo aguenta e tem carga, fica até ela acabar e volta para onde estava.
      */
@@ -427,31 +457,31 @@
       if (v) {
         if (cargasDoBau(x, v.regiao) >= 1 && x.t <= v.ate) return f.atual === v.fase ? null : { tipo: 'ir_para_fase', fase: v.fase }
         const fim = { viagem: null, viagemEm: x.t }
-        return { cmd: f.atual < v.volta && v.volta <= f.maxima ? { tipo: 'ir_para_fase', fase: v.volta } : null, mem: fim }
+        return { cmd: f.atual !== v.volta && v.volta <= f.maxima ? { tipo: 'ir_para_fase', fase: v.volta } : null, mem: fim }
       }
       if (x.t - x.mem.viagemEm < VIAGEM_DESCANSO_MS) return null
       for (let r = Math.floor((f.maxima - 1) / f.por_regiao); r >= 1; r--) {
         const p = lista(x.v.parede && x.v.parede.por_regiao).find((q) => q.regiao === r)
         if (!p || !(p.fracao >= 1) || cargasDoBau(x, r) < 1) continue
         const fase = r * f.por_regiao
-        return { cmd: { tipo: 'ir_para_fase', fase }, mem: { viagem: { regiao: r, fase, volta: f.alvo || f.maxima, ate: x.t + VIAGEM_MAX_MS } } }
+        // Avançando sozinho, o lugar dele é a fase mais alta (ou a do boss que vai tentar de novo); senão, a que estava.
+        const volta = f.auto ? f.alvo || f.maxima : f.atual
+        return { cmd: { tipo: 'ir_para_fase', fase }, mem: { viagem: { regiao: r, fase, volta, ate: x.t + VIAGEM_MAX_MS } } }
       }
       return null
-    },
-    /** O jogo já sabe avançar, recuar para farmar e tentar de novo: basta manter isso ligado. */
-    avancar: (x) => (x.v.fase && x.v.fase.auto === false ? { tipo: 'avancar_sozinho', ligado: true } : null)
+    }
   }
 
-  /** A opção do editor que liga cada parte (a fúria e a bolsa têm escolha própria). */
+  /** A opção do editor que liga cada parte (a fúria, a bolsa e a hunt têm escolha própria). */
   const OPCAO = {
     raid: 'raid', chao: 'chao', raro: 'chao', aberturaDoJogo: 'abrir', bau: 'abrir', bauSub: 'abrir', bags: 'abrir', missoes: 'missoes', trocaMissao: 'missoes',
     espacoHeroi: 'grupo', heroi: 'grupo', ordem: 'grupo', pontos: 'pontos', legacy: 'pontos', vestir: 'equipar', vestirOutfit: 'equipar',
     levarTier: 'evoluir', soTier: 'evoluir', pendente: 'evoluir', pedra: 'evoluir', transformar: 'evoluir', tier: 'evoluir', slot: 'evoluir', fraco: 'evoluir',
-    linha: 'comprar', loja: 'comprar', raidLoja: 'comprar', bencao: 'bencaos', bagLoja: 'bags', bauBoss: 'bauBoss', avancar: 'avancar'
+    linha: 'comprar', loja: 'comprar', raidLoja: 'comprar', bencao: 'bencaos', bagLoja: 'bags', bauBoss: 'bauBoss'
   }
   const ORDEM = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'espacoHeroi', 'heroi', 'pontos', 'vestir', 'levarTier', 'bau', 'bauSub',
     'bags', 'missoes', 'valiosos', 'resto', 'soTier', 'linha', 'legacy', 'ordem', 'pendente', 'pedra', 'transformar', 'tier', 'slot', 'fraco', 'vestirOutfit',
-    'loja', 'raidLoja', 'trocaMissao', 'bencao', 'bagLoja', 'bauBoss', 'avancar']
+    'loja', 'raidLoja', 'trocaMissao', 'bencao', 'bagLoja', 'hunt', 'bauBoss']
   /** Continuam mesmo com o jogador clicando na página. */
   const COLETA = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'bau', 'bauSub', 'bags', 'missoes']
 
@@ -462,8 +492,9 @@
   }
 
   /**
-   * O próximo comando: { regra, cmd, mem } (mem = o que muda na memória se o jogo aceitar), ou null. O mesmo comando só
-   * sai duas vezes seguidas se nenhuma outra parte tiver o que fazer: uma parte presa não deixa as de baixo esperando.
+   * O próximo comando: { regra, cmd, mem, diz } (mem = o que muda na memória se o jogo aceitar; diz = o que fez, quando a
+   * frase() não sabe), ou null. O mesmo comando só sai duas vezes seguidas se nenhuma outra parte tiver o que fazer: uma
+   * parte presa não deixa as de baixo esperando.
    */
   function proximo(x) {
     let deNovo = null
@@ -473,11 +504,11 @@
       let r = null
       try { r = REGRAS[regra](x) } catch (err) { quebrou(regra, err, x.t); continue }
       if (!r) continue
-      const { cmd, mem: muda } = 'cmd' in r ? r : { cmd: r }
+      const { cmd, mem: muda, diz } = 'cmd' in r ? r : { cmd: r }
       if (!cmd) { Object.assign(x.mem, muda); continue }
       const chave = JSON.stringify(cmd)
       if (repetiuDemais(chave, x.t)) { bloqueadas[regra] = x.t + REPETE_BLOQUEIO_MS; continue }
-      const a = { regra, cmd, mem: muda }
+      const a = { regra, cmd, mem: muda, diz }
       if (repetidos.length && repetidos[repetidos.length - 1].chave === chave) { deNovo = deNovo || a; continue }
       return a
     }
@@ -550,6 +581,7 @@
 
   /** O que a automação fez, para a linha "Última ação" do editor. */
   function frase(a) {
+    if (a.diz) return a.diz
     const c = a.cmd
     const itens = c.ids ? (c.ids.length === 1 ? '1 item' : `${c.ids.length} itens`) : ''
     const f = {
@@ -563,8 +595,7 @@
       pedra: 'usei uma Lucky Stone', transformar: 'transformei um Sanguine em Grand Sanguine', tier: 'tentei subir um tier',
       slot: 'sorteei um status', fraco: 'sorteei de novo um status fraco',
       vestirOutfit: `troquei a outfit de ${c.vocacao}`, loja: 'comprei na loja', raidLoja: 'comprei na loja da Raid', bencao: 'comprei uma bênção',
-      bagLoja: 'comprei uma bag', bauBoss: a.mem && a.mem.viagem ? `fui buscar o Baú do boss na fase ${c.fase}` : `voltei para a fase ${c.fase}`,
-      avancar: 'liguei o avançar sozinho'
+      bagLoja: 'comprei uma bag', bauBoss: a.mem && a.mem.viagem ? `fui buscar o Baú do boss na fase ${c.fase}` : `voltei para a fase ${c.fase}`
     }
     return f[a.regra] || ''
   }
@@ -788,6 +819,7 @@
       if (v) {
         Object.assign(est, { fase: num(v.fase.atual), faseMaxima: num(v.fase.maxima), power: Math.round(num(v.parede.forca)), level: num(v.level_da_conta),
           moedas: Math.floor(num(v.conta.moedas)), po: Math.floor(num(v.conta.po)) })
+        if (v.parede.melhor_fase) est.indicada = v.parede.melhor_fase
       }
     } catch { /* o jogo mudou de formato: publica o que deu */ }
     const s = JSON.stringify(est)

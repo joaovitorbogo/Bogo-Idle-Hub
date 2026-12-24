@@ -35,9 +35,16 @@ export const FURIAS_RI: readonly FuriaRi[] = ['boss', 'sempre', 'desligada']
 export type AvisoItemRi = 'desligado' | 'epico' | 'dourado' | 'sanguine'
 export const AVISOS_ITEM_RI: readonly AvisoItemRi[] = ['desligado', 'epico', 'dourado', 'sanguine']
 
+/**
+ * Onde o grupo caça: forte = sempre na fase mais alta (o "avançar sozinho" do jogo); indicada = a "melhor fase para farmar"
+ * que o jogo calcula, acompanhando quando ela muda; livre = quem escolhe é o usuário, no jogo.
+ */
+export type HuntRi = 'forte' | 'indicada' | 'livre'
+export const HUNTS_RI: readonly HuntRi[] = ['forte', 'indicada', 'livre']
+
 /** As partes que são só liga/desliga, todas ligadas por padrão. */
 export const PARTES_RI = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags',
-  'bauBoss', 'avancar', 'bauLive', 'raid', 'avisoLive'] as const
+  'bauBoss', 'bauLive', 'raid', 'avisoLive'] as const
 export type ParteRi = (typeof PARTES_RI)[number]
 
 /**
@@ -47,12 +54,12 @@ export type ParteRi = (typeof PARTES_RI)[number]
  * - missoes: receber as missões e trocar a do dia que ia ficar aberta
  * - pontos: árvore dos heróis e Legacy; grupo: comprar espaço de herói, preencher e arrumar a ordem
  * - comprar: outfits, addons, melhorias e linhas da bolsa; bencaos / bags: bênçãos e bags da loja (moedas)
- * - bauBoss: buscar o Baú do boss recarregado; avancar: manter o "avançar sozinho" do jogo ligado
- * - bauLive / raid: Baú da live e Raid; avisoLive: Palavra, "Ainda está aí?" e live no ar
+ * - bauBoss: buscar o Baú do boss recarregado; bauLive / raid: Baú da live e Raid; avisoLive: Palavra, "Ainda está aí?" e live no ar
  */
 export interface RiAutoCfg extends Record<ParteRi, boolean> {
   /** Sorteio de status, Lucky Stone, tier (subir e passar para o item novo) e Grand Sanguine. Desligado por padrão. */
   evoluir: boolean
+  hunt: HuntRi
   /** O destino do que sobra na bolsa, por raridade. */
   sobra: Record<GradeRi, SobraRi>
   furia: FuriaRi
@@ -74,6 +81,8 @@ export interface EstadoRi {
   situacao?: SituacaoRi
   fase?: number
   faseMaxima?: number
+  /** A "melhor fase para farmar" do jogo (ainda não há nenhuma antes de o grupo vencer a primeira). */
+  indicada?: number
   power?: number
   level?: number
   moedas?: number
@@ -105,6 +114,8 @@ export function normalizarRiAuto(v: unknown): RiAutoCfg {
     ...partes,
     // Nome novo de propósito: a opção antiga (`melhorar`) nascia ligada e ficou gravada assim nas contas.
     evoluir: o.evoluir === true,
+    // Quem tinha desligado o "avançar sozinho" (opção antiga) continua escolhendo a fase no jogo.
+    hunt: umDe(o.hunt, HUNTS_RI, o.avancar === false ? 'livre' : 'forte'),
     sobra: Object.fromEntries(GRADES_RI.map((g) => [g, umDe(sobra[g], SOBRAS_RI, 'auto')])) as Record<GradeRi, SobraRi>,
     furia: umDe(o.furia, FURIAS_RI, 'boss'),
     avisoItem: umDe(o.avisoItem, AVISOS_ITEM_RI, 'dourado'),
@@ -120,7 +131,7 @@ export function estadoRiDe(v: unknown): EstadoRi {
   const feito = objeto(o.feito)
   for (const k of FEITOS_RI) { const n = feito[k]; if (typeof n === 'number' && Number.isFinite(n) && n > 0) out.feito[k] = n }
   if (o.situacao === 'jogando' || o.situacao === 'login' || o.situacao === 'espera') out.situacao = o.situacao
-  for (const k of ['fase', 'faseMaxima', 'power', 'level', 'moedas', 'po', 'em'] as const) {
+  for (const k of ['fase', 'faseMaxima', 'indicada', 'power', 'level', 'moedas', 'po', 'em'] as const) {
     const n = o[k]
     if (typeof n === 'number' && Number.isFinite(n)) out[k] = n
   }

@@ -1,16 +1,16 @@
 import { describe, it, expect } from 'vitest'
 import {
-  AVISOS_ITEM_RI, estadoRiDe, GRADES_RI, normalizarRiAuto, ordemDosRamosRi, RAMOS_RI, SOBRAS_RI, TRIO_RI_PADRAO, URL_RUBINIDLE, VOCACOES_RI
+  AVISOS_ITEM_RI, estadoRiDe, GRADES_RI, HUNTS_RI, normalizarRiAuto, ordemDosRamosRi, RAMOS_RI, SOBRAS_RI, TRIO_RI_PADRAO, URL_RUBINIDLE, VOCACOES_RI
 } from '../../src/shared/rubinidle'
 
 const LIGADOS = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags',
-  'bauBoss', 'avancar', 'bauLive', 'raid', 'avisoLive'] as const
+  'bauBoss', 'bauLive', 'raid', 'avisoLive'] as const
 
 describe('normalizarRiAuto', () => {
-  it('sem nada: conta nova já joga sozinha (tudo ligado, menos evoluir os itens) e decide o que sobra', () => {
+  it('sem nada: conta nova já joga sozinha (tudo ligado, menos evoluir os itens), segue a hunt mais forte e decide o que sobra', () => {
     const c = normalizarRiAuto(undefined)
     for (const k of LIGADOS) expect(c[k], k).toBe(true)
-    expect(c).toMatchObject({ evoluir: false, furia: 'boss', reserva: 0, avisoItem: 'dourado', trio: ['Knight', 'Sorcerer', 'Druid'] })
+    expect(c).toMatchObject({ evoluir: false, hunt: 'forte', furia: 'boss', reserva: 0, avisoItem: 'dourado', trio: ['Knight', 'Sorcerer', 'Druid'] })
     expect(c.sobra).toEqual({ comum: 'auto', incomum: 'auto', raro: 'auto', epico: 'auto', dourado: 'auto' })
     expect(c.ramo).toEqual({ Knight: 'lamina', Paladin: 'mira', Sorcerer: 'fogo', Druid: 'companheiro', Monk: 'punhos' })
   })
@@ -23,6 +23,14 @@ describe('normalizarRiAuto', () => {
     expect(normalizarRiAuto({ evoluir: true }).evoluir).toBe(true)
     for (const v of [{ evoluir: false }, { evoluir: 1 }, { evoluir: 'sim' }, { melhorar: true }]) expect(normalizarRiAuto(v).evoluir).toBe(false)
     expect(normalizarRiAuto({ melhorar: true })).not.toHaveProperty('melhorar')
+  })
+  it('hunt: valor estranho volta para a mais forte; quem tinha desligado o "avançar sozinho" continua escolhendo no jogo', () => {
+    for (const h of HUNTS_RI) expect(normalizarRiAuto({ hunt: h }).hunt).toBe(h)
+    expect(HUNTS_RI).toEqual(['forte', 'indicada', 'livre'])
+    expect(normalizarRiAuto({ hunt: 'x' }).hunt).toBe('forte')
+    expect(normalizarRiAuto({ avancar: false }).hunt).toBe('livre')
+    expect(normalizarRiAuto({ avancar: false, hunt: 'indicada' }).hunt).toBe('indicada')
+    expect(normalizarRiAuto({ avancar: false })).not.toHaveProperty('avancar')
   })
   it('escolhas desconhecidas voltam para o padrão; reserva é inteira e nunca negativa', () => {
     expect(normalizarRiAuto({ furia: 'x', avisoItem: 'raro', reserva: -5 })).toMatchObject({ furia: 'boss', avisoItem: 'dourado', reserva: 0 })
@@ -62,8 +70,8 @@ describe('ordemDosRamosRi', () => {
 
 describe('estadoRiDe (o que a página publica)', () => {
   it('números finitos, textos curtos e a situação conhecida; o resto cai fora', () => {
-    expect(estadoRiDe({ situacao: 'jogando', fase: 72, faseMaxima: 74, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: 1, msg: 'ok', em: 9, lixo: {}, feito: { chao: 3, raros: 'x', outro: 4, desmanchados: 12 } }))
-      .toEqual({ situacao: 'jogando', fase: 72, faseMaxima: 74, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: true, msg: 'ok', em: 9, feito: { chao: 3, desmanchados: 12 } })
+    expect(estadoRiDe({ situacao: 'jogando', fase: 72, faseMaxima: 74, indicada: 70, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: 1, msg: 'ok', em: 9, lixo: {}, feito: { chao: 3, raros: 'x', outro: 4, desmanchados: 12 } }))
+      .toEqual({ situacao: 'jogando', fase: 72, faseMaxima: 74, indicada: 70, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: true, msg: 'ok', em: 9, feito: { chao: 3, desmanchados: 12 } })
     expect(estadoRiDe({ situacao: 'x', fase: NaN, msg: 'y'.repeat(500) })).toEqual({ live: false, feito: {} })
     expect(estadoRiDe(null)).toEqual({ live: false, feito: {} })
   })

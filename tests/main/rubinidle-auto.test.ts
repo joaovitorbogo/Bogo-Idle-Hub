@@ -34,7 +34,7 @@ const visao = (over: Obj = {}): Obj => ({
   sorteio_pendente: null, raid: { fichas: 0, aberta: null, ultima: null, loja: [] },
   eventos: { ligado: true, ativo: null, proximo_em_s: 200, vistos: 0, pegos: 0 },
   fase: { atual: 5, maxima: 5, regiao: 1, por_regiao: 10, auto: true, alvo: null, farmando: 0 },
-  parede: { forca: 120, por_regiao: [{ regiao: 1, fase: 10, fracao: 0.4 }] },
+  parede: { forca: 120, melhor_fase: null, por_regiao: [{ regiao: 1, fase: 10, fracao: 0.4 }] },
   golpe: { pronto: false, ativo_s: 0, espera_s: 60 }, resumo_de_volta: null, ...over
 })
 const luta = (tipo = 'comum', over: Obj = {}): Obj => ({ fase: 'lutando', onda: { tipo, raro_clicado: false, monstros: [{ tipo: 'comum', vida: 5 }] }, ...over })
@@ -152,7 +152,7 @@ describe('rubinidle/auto.js: a cópia da config no script', () => {
     const { interno } = await carregar()
     const casos = [undefined, null, {}, { ligado: false, raid: false, sobra: { comum: 'desmanchar', epico: 'guardar', sanguine: 'vender' }, furia: 'sempre', avisoItem: 'epico', reserva: 900.6 },
       { reserva: -1, trio: ['Monk', 'x', 'Monk'], ramo: { Druid: 'cura', Knight: 'gelo' }, sobra: 1 },
-      { evoluir: true }, { evoluir: 1, melhorar: true, avancar: false }]
+      { evoluir: true, hunt: 'indicada' }, { evoluir: 1, melhorar: true, avancar: false }, { hunt: 'x', avancar: true }]
     for (const c of casos) expect(JSON.parse(JSON.stringify(interno.normalizar(c)))).toEqual(normalizarRiAuto(c))
     for (const voc of VOCACOES_RI) for (const r of ['lamina', 'vento', 'gelo', 'x']) expect([...interno.ordemDosRamos(voc, r)]).toEqual(ordemDosRamosRi(voc, r))
   })
@@ -434,9 +434,91 @@ describe('rubinidle/auto.js: comprar', () => {
 
 describe('rubinidle/auto.js: fases', () => {
   const fase = (over: Obj) => ({ ...visao().fase, ...over })
-  it('liga de volta o "avançar sozinho"', async () => {
-    expect(await decide({ fase: fase({ auto: false }) })).toEqual({ tipo: 'avancar_sozinho', ligado: true })
-    expect(await decide({ fase: fase({ auto: false }) }, { cfg: { avancar: false } })).toBeNull()
+  /** O grupo numa fase, e a que o jogo indica para farmar (null = ainda não venceu nenhuma). */
+  const hunt = (melhor_fase: number | null, over: Obj) => ({ fase: fase(over), parede: { ...visao().parede, melhor_fase } })
+  const avanca = (ligado: boolean) => ({ tipo: 'avancar_sozinho', ligado })
+  /** O jogo obedece aos comandos de fase (e cada um deles cancela o recuo). */
+  const obedece = (x: Obj, jogo: Obj) => {
+    const f = jogo.v.fase
+    if (x.tipo === 'ir_para_melhor_fase') Object.assign(f, { atual: jogo.v.parede.melhor_fase, auto: false, alvo: null, farmando: 0 })
+    if (x.tipo === 'ir_para_fase') Object.assign(f, { atual: x.fase, alvo: null, farmando: 0 })
+    if (x.tipo === 'avancar_sozinho') Object.assign(f, { auto: x.ligado, alvo: null, farmando: 0 })
+  }
+  it('seguir a mais forte (o padrão): vai para a fase mais alta e deixa o "avançar sozinho" ligado', async () => {
+    expect(await decide(hunt(3, { auto: false, atual: 3 }))).toEqual({ tipo: 'ir_para_fase', fase: 5 })
+    expect(await decide(hunt(3, { auto: false }))).toEqual(avanca(true))
+    expect(await decide(hunt(3, {}))).toBeNull()
+    expect(await decide(hunt(3, { atual: 4, alvo: 5, farmando: 3 }))).toBeNull() // recuou para farmar: o próprio jogo volta
+  })
+  it('ficar na indicada: vai para a melhor fase para farmar do jogo, fica nela e acompanha quando ela muda', async () => {
+    const cfg = { cfg: { hunt: 'indicada' } }
+    const vai = { tipo: 'ir_para_melhor_fase' }
+    expect(await decide(hunt(3, {}), cfg)).toEqual(vai)
+    expect(await decide(hunt(3, { atual: 3, auto: false }), cfg)).toBeNull()
+    expect(await decide(hunt(4, { atual: 3, maxima: 9, auto: false }), cfg)).toEqual(vai)
+    // Já está nela, mas com o "avançar sozinho" ligado sairia ao vencer.
+    expect(await decide(hunt(3, { atual: 3 }), cfg)).toEqual(avanca(false))
+  })
+  it('ficar na indicada, em conta nova: sem nenhuma fase vencida o jogo não indica nada, então segue avançando', async () => {
+    const cfg = { cfg: { hunt: 'indicada' } }
+    expect(await decide(hunt(null, { atual: 1, maxima: 1 }), cfg)).toBeNull()
+    expect(await decide(hunt(null, { atual: 1, maxima: 1, auto: false }), cfg)).toEqual(avanca(true))
+  })
+  it('ficar na indicada, quando ela já é a última vencida: abre a próxima (o jogo só indica entre as vencidas) e volta se cair', async () => {
+    const cfg = { cfg: { hunt: 'indicada' } }
+    expect(await decide(hunt(4, { atual: 4, auto: false }), cfg)).toEqual({ tipo: 'ir_para_fase', fase: 5 })
+    expect(await decide(hunt(4, { auto: false }), cfg)).toEqual(avanca(true))
+    expect(await decide(hunt(4, {}), cfg)).toBeNull() // lutando para abrir a 5
+    // Caiu: o jogo recua para farmar e guarda no alvo a fase em que caiu.
+    expect(await decide(hunt(4, { atual: 4, alvo: 5, farmando: 8 }), cfg)).toEqual(avanca(false))
+    expect(await decide(hunt(4, { atual: 3, alvo: 4, farmando: 8 }), cfg)).toEqual({ tipo: 'ir_para_melhor_fase' })
+  })
+  it('ficar na indicada: depois de cair na fase nova, só tenta de novo com o grupo 5% mais forte ou meia hora depois', async () => {
+    const caiu = { atual: 4, alvo: 5, farmando: 8 }
+    const tenta = [{ tipo: 'ir_para_fase', fase: 5 }, avanca(true)]
+    const c = await carregar({ cfg: { hunt: 'indicada' }, v: hunt(4, caiu), responde: obedece })
+    await c.passar(10 * 60_000)
+    expect(c.comandos).toEqual([avanca(false)])
+    c.jogo.v.parede.forca = 125 // era 120: +4%
+    await c.passar(60_000)
+    expect(c.comandos).toHaveLength(1)
+    c.jogo.v.parede.forca = 126
+    await c.passar(10_000)
+    expect(c.comandos.slice(1)).toEqual(tenta)
+    Object.assign(c.jogo.v.fase, caiu)
+    await c.passar(29 * 60_000)
+    expect(c.comandos.slice(3)).toEqual([avanca(false)])
+    await c.passar(2 * 60_000)
+    expect(c.comandos.slice(4)).toEqual(tenta)
+    // Venceu: a fase nova vira a última vencida, e a seguinte já pode ser tentada.
+    Object.assign(c.jogo.v.fase, { atual: 6, maxima: 6 }); c.jogo.v.parede.melhor_fase = 5
+    await c.passar(60_000)
+    expect(c.comandos).toHaveLength(6)
+    // Venceu mais uma, mas a melhor ficou para trás: vai farmar nela.
+    Object.assign(c.jogo.v.fase, { atual: 7, maxima: 7 })
+    await c.passar(60_000)
+    expect(c.comandos.slice(6)).toEqual([{ tipo: 'ir_para_melhor_fase' }])
+  })
+  it('trocar de fase recomeça a atual: não sai no meio de um boss', async () => {
+    const boss = { luta: luta('boss') }
+    expect(await decide(hunt(3, {}), { cfg: { hunt: 'indicada' }, e: boss })).toBeNull()
+    expect(await decide(hunt(3, { auto: false, atual: 3 }), { e: boss })).toBeNull()
+    expect(await decide(hunt(3, { atual: 3 }), { cfg: { hunt: 'indicada' }, e: boss })).toEqual(avanca(false)) // isto não recomeça nada
+  })
+  it('eu escolho no jogo: não mexe na fase nem no "avançar sozinho"', async () => {
+    for (const v of [hunt(3, {}), hunt(3, { auto: false }), hunt(3, { auto: false, atual: 1 })]) expect(await decide(v, { cfg: { hunt: 'livre' } })).toBeNull()
+  })
+  it('trocar a escolha no editor vale na hora, nos dois sentidos', async () => {
+    const c = await carregar({ v: hunt(3, {}), responde: obedece })
+    await c.passar(10_000)
+    expect(c.comandos).toEqual([])
+    c.salvar({ hunt: 'indicada' })
+    await c.passar(60_000)
+    expect(c.comandos).toEqual([{ tipo: 'ir_para_melhor_fase' }])
+    expect(c.storage.hub_ri_estado).toMatchObject({ fase: 3, faseMaxima: 5, indicada: 3, msg: 'fui para a hunt indicada (fase 3)' })
+    c.salvar({ hunt: 'forte' })
+    await c.passar(60_000)
+    expect(c.comandos.slice(1)).toEqual([{ tipo: 'ir_para_fase', fase: 5 }, avanca(true)])
   })
   it('Baú do boss: vai ao mapa mais alto que o grupo aguenta e tem carga, e volta quando a carga acaba', async () => {
     const parede = { forca: 900, por_regiao: [{ regiao: 1, fase: 10, fracao: 3 }, { regiao: 2, fase: 20, fracao: 1.2 }, { regiao: 3, fase: 30, fracao: 0.8 }, { regiao: 4, fase: 40, fracao: 0.4 }] }
@@ -455,6 +537,24 @@ describe('rubinidle/auto.js: fases', () => {
     expect(c.comandos).toHaveLength(2) // próxima viagem só meia hora depois
     await c.passar(12 * 60_000)
     expect(c.comandos.at(-1)).toEqual({ tipo: 'ir_para_fase', fase: 10 })
+  })
+  it('Baú do boss: com o "avançar sozinho" desligado (hunt indicada ou escolhida no jogo), volta para a fase em que estava', async () => {
+    const parede = { forca: 900, por_regiao: [{ regiao: 1, fase: 10, fracao: 3 }, { regiao: 2, fase: 20, fracao: 1.2 }] }
+    const boss = (cargas: number) => ({ relogio_s: 0, regioes: { 2: { cargas, marca_s: 0 } } })
+    for (const [hunt, atual] of [['indicada', 24], ['livre', 24], ['livre', 7]] as const) {
+      const c = await carregar({ cfg: { hunt }, v: { fase: fase({ atual, maxima: 34, auto: false }), parede: { ...parede, melhor_fase: 24 } }, e: { bau_do_boss: boss(1) } })
+      await c.passar(2000)
+      expect(c.comandos).toEqual([{ tipo: 'ir_para_fase', fase: 20 }])
+      c.jogo.v.fase.atual = 20
+      await c.passar(10_000)
+      expect(c.comandos).toHaveLength(1) // na viagem, a hunt espera
+      c.jogo.e.bau_do_boss = boss(0)
+      await c.passar(2000)
+      expect(c.comandos.at(-1)).toEqual({ tipo: 'ir_para_fase', fase: atual })
+      c.jogo.v.fase.atual = atual
+      await c.passar(60_000)
+      expect(c.comandos).toHaveLength(2)
+    }
   })
   it('Baú do boss: a carga também se conta pelo tempo (uma a cada 4 h) e não sai no meio de um boss', async () => {
     const v = { fase: fase({ atual: 14, maxima: 14 }), parede: { por_regiao: [{ regiao: 1, fase: 10, fracao: 2 }] } }
@@ -743,6 +843,7 @@ describe('rubinidle/auto.js: pulso e estado para o Hub', () => {
     const c = await carregar({ v: { bags: { fila: [1] }, conta: conta({ moedas: 1234.7, po: 9 }), eventos: { ativo: { id: 1, tipo: 'altar' }, vistos: 1 } },
       responde: (x, jogo) => { if (x.tipo === 'clicar_evento') jogo.v.eventos.ativo = null } })
     await c.passar(20_000)
+    expect(c.storage.hub_ri_estado).not.toHaveProperty('indicada') // o jogo ainda não indica nenhuma
     const est = c.storage.hub_ri_estado
     expect(est).toMatchObject({ situacao: 'jogando', fase: 5, faseMaxima: 5, power: 120, level: 8, moedas: 1234, po: 9, live: false })
     expect(est.feito.chao).toBeGreaterThan(0)

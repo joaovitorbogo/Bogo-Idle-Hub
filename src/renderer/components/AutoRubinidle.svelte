@@ -1,10 +1,10 @@
 <script lang="ts">
   // Automação do Rubinidle (modulos/rubinidle/auto.js). Tudo nasce ligado, menos evoluir os itens: aqui se desliga o que
-  // não quiser e se escolhe, por raridade, o que fazer com o que sobra na bolsa. Grava a config inteira em `hub_ri_auto`
-  // (só o editor escreve nela); a página publica o estado.
+  // não quiser e se escolhe onde caçar e, por raridade, o que fazer com o que sobra na bolsa. Grava a config inteira em
+  // `hub_ri_auto` (só o editor escreve nela); a página publica o estado.
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
-  import { AVISOS_ITEM_RI, CHAVE_RI_AUTO, CHAVE_RI_ESTADO, FEITOS_RI, FURIAS_RI, GRADES_RI, RAMOS_RI, SOBRAS_RI, VOCACOES_RI, estadoRiDe, normalizarRiAuto, type AvisoItemRi, type EstadoRi, type FuriaRi, type GradeRi, type ParteRi, type RiAutoCfg, type SobraRi, type VocacaoRi } from '../../shared/rubinidle'
+  import { AVISOS_ITEM_RI, CHAVE_RI_AUTO, CHAVE_RI_ESTADO, FEITOS_RI, FURIAS_RI, GRADES_RI, HUNTS_RI, RAMOS_RI, SOBRAS_RI, VOCACOES_RI, estadoRiDe, normalizarRiAuto, type AvisoItemRi, type EstadoRi, type FuriaRi, type GradeRi, type HuntRi, type ParteRi, type RiAutoCfg, type SobraRi, type VocacaoRi } from '../../shared/rubinidle'
   import { IPC } from '../../shared/ipc'
   import { idioma, t } from '../lib/i18n'
   import { compacto } from '../lib/visual'
@@ -23,7 +23,6 @@
   const COLETA: ParteRi[] = ['chao', 'abrir', 'missoes']
   const HEROIS: ParteRi[] = ['pontos', 'grupo']
   const COMPRAS: ParteRi[] = ['comprar', 'bencaos', 'bags']
-  const FASES: ParteRi[] = ['avancar', 'bauBoss']
   const LIVE: ParteRi[] = ['bauLive', 'raid', 'avisoLive', 'entrar']
   const ligadas = (partes: ParteRi[]) => $t('ri.n_ligadas', { n: partes.filter((k) => cfg[k]).length, total: partes.length })
 
@@ -77,6 +76,7 @@
           {#if estado.situacao === 'login'}<span class="aviso">{$t('ri.na_tela_de_login')}</span>
           {:else if estado.situacao === 'espera'}<span class="aviso">{$t('ri.esperando')}</span>{/if}
           {#if estado.fase}<span>{$t('ri.fase', { n: estado.fase, max: estado.faseMaxima ?? estado.fase })}</span>{/if}
+          {#if estado.indicada}<span>{$t('ri.indicada', { n: estado.indicada })}</span>{/if}
           {#if estado.power}<span>{$t('ri.power', { n: n(estado.power) })}</span>{/if}
           {#if estado.level}<span>{$t('ri.level', { n: estado.level })}</span>{/if}
           {#if estado.moedas !== undefined}<span>{$t('ri.moedas', { n: n(estado.moedas) })}</span>{/if}
@@ -96,6 +96,15 @@
     {@render chave('ligado')}
 
     {#if cfg.ligado}
+      <Secao titulo={$t('ri.g_hunt')} chave="ri.hunt" resumo={$t(`ri.hunt_${cfg.hunt}`)} nivel={2}>
+        <label class="linha">{$t('ri.hunt')}
+          <select value={cfg.hunt} onchange={(e) => salvar({ hunt: e.currentTarget.value as HuntRi })}>
+            {#each HUNTS_RI as h (h)}<option value={h}>{$t(`ri.hunt_${h}`)}</option>{/each}
+          </select></label>
+        <span class="mudo">{$t(`ri.hunt_${cfg.hunt}_dica`)}</span>
+        {@render chave('bauBoss')}
+      </Secao>
+
       <Secao titulo={$t('ri.g_itens')} chave="ri.itens" nivel={2}>
         {@render chave('equipar')}
         {@render chave('evoluir')}
@@ -164,10 +173,6 @@
           <input type="number" min="0" step="1000" value={cfg.reserva} onchange={(e) => salvar({ reserva: Number(e.currentTarget.value) })} />
           {$t('ri.reserva_b')}</label>
         {#each COMPRAS as k (k)}{@render chave(k)}{/each}
-      </Secao>
-
-      <Secao titulo={$t('ri.g_fases')} chave="ri.fases" resumo={ligadas(FASES)} nivel={2} aberta={false}>
-        {#each FASES as k (k)}{@render chave(k)}{/each}
       </Secao>
     {/if}
   </div>
