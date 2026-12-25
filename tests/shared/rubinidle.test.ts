@@ -26,7 +26,7 @@ describe('normalizarRiAuto', () => {
   })
   it('hunt: valor estranho volta para a mais forte; quem tinha desligado o "avançar sozinho" continua escolhendo no jogo', () => {
     for (const h of HUNTS_RI) expect(normalizarRiAuto({ hunt: h }).hunt).toBe(h)
-    expect(HUNTS_RI).toEqual(['forte', 'indicada', 'livre'])
+    expect(HUNTS_RI).toEqual(['forte', 'mista', 'indicada', 'livre'])
     expect(normalizarRiAuto({ hunt: 'x' }).hunt).toBe('forte')
     expect(normalizarRiAuto({ avancar: false }).hunt).toBe('livre')
     expect(normalizarRiAuto({ avancar: false, hunt: 'indicada' }).hunt).toBe('indicada')
@@ -70,8 +70,8 @@ describe('ordemDosRamosRi', () => {
 
 describe('estadoRiDe (o que a página publica)', () => {
   it('números finitos, textos curtos e a situação conhecida; o resto cai fora', () => {
-    expect(estadoRiDe({ situacao: 'jogando', fase: 72, faseMaxima: 74, indicada: 70, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: 1, msg: 'ok', em: 9, lixo: {}, feito: { chao: 3, raros: 'x', outro: 4, desmanchados: 12 } }))
-      .toEqual({ situacao: 'jogando', fase: 72, faseMaxima: 74, indicada: 70, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: true, msg: 'ok', em: 9, feito: { chao: 3, desmanchados: 12 } })
+    expect(estadoRiDe({ situacao: 'jogando', fase: 72, faseMaxima: 74, indicada: 70, garra: 1, garraDe: 2, garraParada: true, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: 1, msg: 'ok', em: 9, lixo: {}, feito: { chao: 3, raros: 'x', outro: 4, desmanchados: 12 } }))
+      .toEqual({ situacao: 'jogando', fase: 72, faseMaxima: 74, indicada: 70, garra: 1, garraDe: 2, garraParada: true, power: 11630.4, level: 88, moedas: 1e6, po: 12, live: true, msg: 'ok', em: 9, feito: { chao: 3, desmanchados: 12 } })
     expect(estadoRiDe({ situacao: 'x', fase: NaN, msg: 'y'.repeat(500) })).toEqual({ live: false, feito: {} })
     expect(estadoRiDe(null)).toEqual({ live: false, feito: {} })
   })

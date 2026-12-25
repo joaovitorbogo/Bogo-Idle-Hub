@@ -77,6 +77,8 @@
           {:else if estado.situacao === 'espera'}<span class="aviso">{$t('ri.esperando')}</span>{/if}
           {#if estado.fase}<span>{$t('ri.fase', { n: estado.fase, max: estado.faseMaxima ?? estado.fase })}</span>{/if}
           {#if estado.indicada}<span>{$t('ri.indicada', { n: estado.indicada })}</span>{/if}
+          {#if estado.garraParada}<span class="aviso">{$t('ri.garra_parada')}</span>
+          {:else if estado.garra}<span>{$t('ri.garra', { n: estado.garra, de: estado.garraDe ?? estado.garra })}</span>{/if}
           {#if estado.power}<span>{$t('ri.power', { n: n(estado.power) })}</span>{/if}
           {#if estado.level}<span>{$t('ri.level', { n: estado.level })}</span>{/if}
           {#if estado.moedas !== undefined}<span>{$t('ri.moedas', { n: n(estado.moedas) })}</span>{/if}
@@ -139,6 +141,7 @@
           <select value={cfg.furia} onchange={(e) => salvar({ furia: e.currentTarget.value as FuriaRi })}>
             {#each FURIAS_RI as f (f)}<option value={f}>{$t(`ri.furia_${f}`)}</option>{/each}
           </select></label>
+        <span class="mudo">{$t('ri.furia_dica')}</span>
         {@render chave('grupo')}
         {#if cfg.grupo}
           <div class="sub">
@@ -165,6 +168,8 @@
               {/each}
             </div>
           </div>
+        {:else}
+          <span class="aviso solto">{$t('ri.pontos_garra')}</span>
         {/if}
       </Secao>
 
@@ -184,6 +189,7 @@
   .agora p { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; }
   .solto { margin: 0; }
   .aviso { color: var(--aviso, #f0b429); }
+  .aviso.solto { font-size: 12px; }
   .ok { color: var(--ok, #3ddc84); }
   .erro { margin: 0; color: var(--erro, #e5534b); font-size: 12px; }
   .check { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; color: var(--texto); }

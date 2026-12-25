@@ -6,7 +6,7 @@
 //   Raid e usa a Fúria;
 // - abre bags e baús, recebe as missões, veste o melhor e vende ou desmancha o que sobra;
 // - gasta os pontos (árvore e Legacy), monta o grupo e compra o que ajuda;
-// - caça na fase mais alta ou na que o jogo indica para farmar, e busca o Baú do boss recarregado;
+// - caça na fase mais alta, na que o jogo indica para farmar ou nas duas (mista), e busca o Baú do boss recarregado;
 // - evolui os itens (status, Lucky Stone, tier), só se o usuário marcar: gasta recurso que não volta;
 // - pega o Baú da live. A Palavra da live (só aparece no vídeo) e a pergunta "Ainda está aí?" vão para o usuário;
 // - quando a sessão do jogo cai, entra de novo pelo botão da Twitch (só em conta que já tinha entrado antes);
@@ -43,9 +43,11 @@
   const FATIA_TIER = 0.3
   /** Status sorteado abaixo disso (5%) é fraco: sorteia de novo. */
   const STATUS_FRACO = 0.05
-  /** Hunt indicada: quem caiu ao abrir a fase nova tenta de novo tantas vezes mais forte, ou depois desse tempo. */
+  /** Hunt indicada ou mista: quem caiu ao abrir a fase nova tenta de novo tantas vezes mais forte, ou depois desse tempo. */
   const ABRIR_FORCA = 1.05
   const ABRIR_ESPERA_MS = 30 * MIN
+  /** Longe da fase mais alta, o Baú do Campeão espera até juntar tantos (a grade dos itens vem da fase atual). */
+  const CAMPEAO_GUARDA = 5
   /** Baú do boss: prazo de cada ida e descanso entre uma e outra. */
   const VIAGEM_MAX_MS = 15 * MIN
   const VIAGEM_DESCANSO_MS = 30 * MIN
@@ -82,7 +84,7 @@
 
   const PARTES = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags', 'bauBoss', 'bauLive',
     'raid', 'avisoLive']
-  const HUNTS = ['forte', 'indicada', 'livre']
+  const HUNTS = ['forte', 'mista', 'indicada', 'livre']
   const RAMOS = {
     Knight: ['lamina', 'muralha', 'furia'], Paladin: ['mira', 'saraivada', 'cacador'], Sorcerer: ['fogo', 'energia', 'gelo'],
     Druid: ['companheiro', 'cura', 'terra'], Monk: ['punhos', 'vento', 'espirito']
@@ -139,7 +141,7 @@
     furiaDesde: 0,
     /** Ida ao mapa do Baú do boss: { regiao, fase, volta, ate }; viagemEm = quando a última acabou. */
     viagem: null, viagemEm: -Infinity,
-    /** A última queda ao tentar abrir uma fase nova, na hunt indicada: { fase, forca, em }. */
+    /** A última queda ao tentar abrir uma fase nova, na hunt indicada ou mista: { fase, forca, garra, em }. */
     caiu: null
   })
   let mem = memVazia()
@@ -160,7 +162,7 @@
 
   // ---------- as decisões (cada parte: a visão do jogo -> um comando, ou nada) ----------
 
-  /** x = { v: visão do jogo, e: estado do jogo, N: números do jogo, cfg, mem, t, pausado }. */
+  /** x = { v: visão do jogo, e: estado do jogo, N: números do jogo, cfg, mem, t, pausado, meta: a Meta da live (ou null) }. */
   const livre = (x) => Math.max(0, num(x.v.conta && x.v.conta.moedas) - x.cfg.reserva)
   const lista = (v) => v || []
   function vestidos(v) {
@@ -176,6 +178,16 @@
    * Item que não serve para ninguém (a mesma conta do "resto" do jogo). A lista de vender ou desmanchar só leva estes: o
    * jogo, com uma lista, só recusaria o único e o com cadeado, e aceitaria até um item melhor que o vestido.
    */
+  const doTier = (i) => num(i.tier) > 0
+  /**
+   * A venda vai com `perguntou` (sem isso o jogo recusa os Epic para cima e os já mexidos: "pede_certeza"), então o que a
+   * pergunta protegia fica de fora aqui: item de um conjunto salvo e o do sorteio que espera a escolha.
+   */
+  function protegidos(v) {
+    const ids = new Set(v.sorteio_pendente ? [v.sorteio_pendente.id] : [])
+    for (const voc of Object.keys(v.herois)) for (const c of lista(v.herois[voc] && v.herois[voc].conjuntos)) for (const id of lista(c && c.itens)) ids.add(id)
+    return ids
+  }
   const sobra = (i) => !i.melhor_que_o_vestido && !i.escondida && !i.unico && !i.travado && !i.guardado_pelo_tier && !i.reservado_para_tier
   const missaoAberta = (v, tarefa) => lista(v.missoes && v.missoes.diarias).some((m) => m.tarefa === tarefa && !m.fechada)
   /** No automático o Common vira moeda: é a raridade que rende menos pó pelo que vale. Só a missão do dia muda isso. */
@@ -221,6 +233,8 @@
       if (raid && raid.entrou) return raid.fase === 'luta' ? usa : null // na entrada da Raid, guarda para a luta
       const l = x.e.luta, f = x.v.fase
       if (!l || l.fase !== 'lutando' || !l.onda) return null
+      // Cada uso da Fúria soma para a Meta da live, que liga o Berserk para todos.
+      if (x.meta && !(x.v.frenesi && x.v.frenesi.ligado)) return usa
       const semBoss = !f.auto || num(f.farmando) > 0 || (x.mem.furiaDesde && x.t - x.mem.furiaDesde > FURIA_PARADA_MS)
       return x.cfg.furia === 'sempre' || l.onda.tipo === 'boss' || semBoss ? usa : null
     },
@@ -228,6 +242,12 @@
     // ----- abrir e receber -----
     bau: (x) => (x.v.bau_espera && x.v.bau_espera.prontos > 0 ? { tipo: 'abrir_bau_de_espera' } : null),
     bauSub: (x) => (x.v.sub && x.v.sub.pode_abrir_bau ? { tipo: 'abrir_bau_de_sub' } : null),
+    /** Os pedaços de chave dos Campeões: o jogo sorteia a grade pela fase em que o grupo está. */
+    bauCampeao(x) {
+      const n = num(x.v.campeao && x.v.campeao.baus_prontos), f = x.v.fase
+      if (!n || x.mem.viagem) return null
+      return f.atual >= f.maxima - 1 || n >= CAMPEAO_GUARDA ? { tipo: 'abrir_bau_do_campeao' } : null
+    },
     bags: (x) => (x.v.bags && lista(x.v.bags.fila).length ? { tipo: 'abrir_bag', todas: true } : null),
     missoes: (x) => (x.v.missoes && x.v.missoes.a_receber > 0 ? { tipo: 'receber_missoes' } : null),
     /**
@@ -305,24 +325,25 @@
     },
     /** Os itens "de valor" só servem para vender. */
     valiosos: (x) => (lista(x.v.valiosos).length ? { tipo: 'vender_valiosos' } : null),
-    /** Cada item que sobra sai (ou fica) como o usuário escolheu para a raridade dele. */
+    /** Cada item que sobra sai (ou fica) como o usuário escolheu para a raridade dele. O que tem tier é com levarTier e soTier. */
     resto(x) {
       const faltaPo = x.cfg.evoluir && num(x.v.conta.po) < poDoSlotVazio(x.v)
       const auto = faltaPo || missaoAberta(x.v, 'desmanchar') ? 'desmanchar' : 'vender'
-      const ids = { vender: [], desmanchar: [] }
+      const ids = { vender: [], desmanchar: [] }, fora = protegidos(x.v)
       for (const i of x.v.bolsa) {
-        const escolha = !sobra(i) ? null : i.raridade === 'comum' && vendeComum(x) ? 'vender' : x.cfg.sobra[i.raridade]
+        const escolha = !sobra(i) || doTier(i) || fora.has(i.id) ? null : i.raridade === 'comum' && vendeComum(x) ? 'vender' : x.cfg.sobra[i.raridade]
         const destino = ids[escolha === 'auto' ? auto : escolha]
         if (destino) destino.push(i.id)
       }
-      if (ids.desmanchar.length) return { tipo: 'desmanchar_lista', ids: ids.desmanchar.slice(0, LISTA_MAX) }
-      return ids.vender.length ? { tipo: 'vender_lista', ids: ids.vender.slice(0, LISTA_MAX) } : null
+      if (ids.desmanchar.length) return { tipo: 'desmanchar_lista', ids: ids.desmanchar.slice(0, LISTA_MAX), perguntou: true }
+      return ids.vender.length ? { tipo: 'vender_lista', ids: ids.vender.slice(0, LISTA_MAX), perguntou: true } : null
     },
     /** Item com tier que não passa para ninguém: só ocupa lugar (ao sair, devolve a maior parte do que foi gasto no tier). */
     soTier(x) {
       if (num(x.v.espaco.livres) > num(x.v.espaco.casas) * 0.4) return null
       const sai = (q) => (x.cfg.sobra[q.raridade] || 'guardar') !== 'guardar'
-      const i = x.v.bolsa.find((q) => q.tier > 0 && sai(q) && !q.melhor_que_o_vestido && !q.unico && !q.escondida && !q.travado && !lista(q.transferencias).some((t) => t.heroi))
+      const fora = protegidos(x.v)
+      const i = x.v.bolsa.find((q) => doTier(q) && !fora.has(q.id) && sai(q) && !q.melhor_que_o_vestido && !q.unico && !q.escondida && !q.travado && !lista(q.transferencias).some((t) => t.heroi))
       return i ? { tipo: x.cfg.sobra[i.raridade] === 'vender' ? 'vender' : 'desmanchar', id: i.id } : null
     },
     /** Linha nova da bolsa: sem lugar, com o que tiver; senão, só quando sai barata. */
@@ -428,17 +449,19 @@
      * Seguir a mais forte: a fase mais alta, com o "avançar sozinho" ligado (o jogo já sabe avançar, recuar para farmar e
      * tentar de novo). Ficar na indicada: a "melhor fase para farmar" do jogo, a que dá mais XP por minuto entre as que o
      * grupo vence sem cair. O jogo só indica entre as já vencidas: quando ela é a última delas, o grupo tenta abrir a
-     * próxima e, se cair, volta e espera ficar mais forte. Ir para uma fase recomeça as ondas dela: nunca no meio de um boss.
+     * próxima e, se cair, volta e espera ficar mais forte (ou a Garra subir: ela enfraquece aquela fase). Mista: sempre
+     * tenta as próximas, mesmo com a indicada bem atrás, e farma nela a cada queda. Ir para uma fase recomeça as ondas dela: nunca no meio de um boss.
      */
     hunt(x) {
       const f = x.v.fase, p = x.v.parede || {}, l = x.e.luta, c = x.mem.caiu
       if (!f || x.cfg.hunt === 'livre' || x.mem.viagem) return null
       const noBoss = l && l.onda && l.onda.tipo === 'boss'
-      const naIndicada = x.cfg.hunt === 'indicada' && !!p.melhor_fase, indicada = p.melhor_fase
+      const mista = x.cfg.hunt === 'mista'
+      const naIndicada = (mista || x.cfg.hunt === 'indicada') && !!p.melhor_fase, indicada = p.melhor_fase
       const recuou = f.auto && f.alvo
-      const cedo = c && c.fase === f.maxima && x.t - c.em < ABRIR_ESPERA_MS && num(p.forca) < c.forca * ABRIR_FORCA
-      if (naIndicada && (indicada < f.maxima - 1 || recuou || cedo)) {
-        const muda = recuou ? { caiu: { fase: f.maxima, forca: num(p.forca), em: x.t } } : {}
+      const cedo = c && c.fase === f.maxima && x.t - c.em < ABRIR_ESPERA_MS && num(p.forca) < c.forca * ABRIR_FORCA && num(p.garra) <= num(c.garra)
+      if (naIndicada && ((!mista && indicada < f.maxima - 1) || recuou || cedo)) {
+        const muda = recuou ? { caiu: { fase: f.maxima, forca: num(p.forca), garra: num(p.garra), em: x.t } } : {}
         if (f.atual !== indicada) return noBoss ? null : { cmd: { tipo: 'ir_para_melhor_fase' }, mem: muda, diz: `fui para a hunt indicada (fase ${indicada})` }
         return f.auto ? { cmd: { tipo: 'avancar_sozinho', ligado: false }, mem: muda, diz: `fiquei na hunt indicada (fase ${indicada})` } : null
       }
@@ -474,16 +497,16 @@
 
   /** A opção do editor que liga cada parte (a fúria, a bolsa e a hunt têm escolha própria). */
   const OPCAO = {
-    raid: 'raid', chao: 'chao', raro: 'chao', aberturaDoJogo: 'abrir', bau: 'abrir', bauSub: 'abrir', bags: 'abrir', missoes: 'missoes', trocaMissao: 'missoes',
+    raid: 'raid', chao: 'chao', raro: 'chao', aberturaDoJogo: 'abrir', bau: 'abrir', bauSub: 'abrir', bauCampeao: 'abrir', bags: 'abrir', missoes: 'missoes', trocaMissao: 'missoes',
     espacoHeroi: 'grupo', heroi: 'grupo', ordem: 'grupo', pontos: 'pontos', legacy: 'pontos', vestir: 'equipar', vestirOutfit: 'equipar',
     levarTier: 'evoluir', soTier: 'evoluir', pendente: 'evoluir', pedra: 'evoluir', transformar: 'evoluir', tier: 'evoluir', slot: 'evoluir', fraco: 'evoluir',
     linha: 'comprar', loja: 'comprar', raidLoja: 'comprar', bencao: 'bencaos', bagLoja: 'bags', bauBoss: 'bauBoss'
   }
   const ORDEM = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'espacoHeroi', 'heroi', 'pontos', 'vestir', 'levarTier', 'bau', 'bauSub',
-    'bags', 'missoes', 'valiosos', 'resto', 'soTier', 'linha', 'legacy', 'ordem', 'pendente', 'pedra', 'transformar', 'tier', 'slot', 'fraco', 'vestirOutfit',
+    'bauCampeao', 'bags', 'missoes', 'valiosos', 'resto', 'soTier', 'linha', 'legacy', 'ordem', 'pendente', 'pedra', 'transformar', 'tier', 'slot', 'fraco', 'vestirOutfit',
     'loja', 'raidLoja', 'trocaMissao', 'bencao', 'bagLoja', 'hunt', 'bauBoss']
   /** Continuam mesmo com o jogador clicando na página. */
-  const COLETA = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'bau', 'bauSub', 'bags', 'missoes']
+  const COLETA = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'bau', 'bauSub', 'bauCampeao', 'bags', 'missoes']
 
   /** O mesmo comando muitas vezes em pouco tempo: o jogo aceita e nada muda (ou o formato mudou). */
   function repetiuDemais(chave, t) {
@@ -521,7 +544,7 @@
    * Estes o jogo sorteia no servidor e, pelo botão, mostra a cena de abertura, abre o painel de achados e troca a aba
    * para a Bolsa a cada bag. RI.mandaOSorteio manda o mesmo comando sem nada disso.
    */
-  const SEM_CENA = ['abrir_bag', 'abrir_bau_de_espera', 'abrir_bau_de_sub', 'receber_missoes']
+  const SEM_CENA = ['abrir_bag', 'abrir_bau_de_espera', 'abrir_bau_de_sub', 'abrir_bau_do_campeao', 'receber_missoes']
 
   function manda(RI, a, t) {
     const pedido = (esperando = { regra: a.regra, em: t })
@@ -553,7 +576,7 @@
   /** Abriu lugar na bolsa: o que estava esperando por isso pode tentar já. */
   function abriuLugar() {
     mem.cheia = false
-    for (const k of ['bau', 'bauSub', 'bags', 'missoes']) { delete bloqueadas[k]; delete recusas[k] }
+    for (const k of ['bau', 'bauSub', 'bauCampeao', 'bags', 'missoes']) { delete bloqueadas[k]; delete recusas[k] }
   }
 
   function respondeu(a, r, t) {
@@ -569,7 +592,7 @@
     delete recusas[a.regra]
     if (a.mem) Object.assign(mem, a.mem)
     if (['resto', 'soTier', 'linha', 'valiosos'].includes(a.regra)) abriuLugar()
-    if (['bau', 'bauSub', 'bags'].includes(a.regra)) { mem.cheia = false; mem.cheiaDesde = 0; feito.abertos++ }
+    if (['bau', 'bauSub', 'bauCampeao', 'bags'].includes(a.regra)) { mem.cheia = false; mem.cheiaDesde = 0; feito.abertos++ }
     if (a.regra === 'resto' || a.regra === 'soTier') feito[a.cmd.tipo.startsWith('vender') ? 'vendidos' : 'desmanchados'] += a.cmd.ids ? a.cmd.ids.length : 1
     if (a.regra === 'chao') feito.chao++
     if (a.regra === 'raro') feito.raros++
@@ -587,7 +610,7 @@
     const f = {
       raid: 'entrei na Raid', chao: `peguei ${NOME_EVENTO[eventoVisto] || 'o que caiu no chão'}`, raro: 'cliquei no monstro raro', furia: 'usei a Fúria',
       vendaDoJogo: 'ajustei o "Vender sozinho" do jogo', aberturaDoJogo: 'desliguei o "abrir sozinho" do jogo',
-      bau: 'abri o baú', bauSub: 'abri o baú de sub', bags: 'abri as bags', missoes: 'recebi as missões', trocaMissao: 'troquei uma missão do dia',
+      bau: 'abri o baú', bauSub: 'abri o baú de sub', bauCampeao: 'abri o Baú do Campeão', bags: 'abri as bags', missoes: 'recebi as missões', trocaMissao: 'troquei uma missão do dia',
       espacoHeroi: 'comprei um espaço de herói',
       heroi: `pus ${c.vocacao} no grupo`, pontos: `gastei um ponto de ${c.vocacao}`, vestir: 'vesti o melhor', levarTier: 'passei o tier para o item novo',
       valiosos: 'vendi os itens de valor', resto: c.tipo === 'vender_lista' ? `vendi ${itens}` : `desmanchei ${itens}`, soTier: 'tirei um item com tier sem uso',
@@ -820,6 +843,10 @@
         Object.assign(est, { fase: num(v.fase.atual), faseMaxima: num(v.fase.maxima), power: Math.round(num(v.parede.forca)), level: num(v.level_da_conta),
           moedas: Math.floor(num(v.conta.moedas)), po: Math.floor(num(v.conta.po)) })
         if (v.parede.melhor_fase) est.indicada = v.parede.melhor_fase
+        if (v.parede.garra_fase) {
+          Object.assign(est, { garra: num(v.parede.garra), garraDe: num(v.parede.garra_de) })
+          if (v.parede.garra_parada) est.garraParada = true
+        }
       }
     } catch { /* o jogo mudou de formato: publica o que deu */ }
     const s = JSON.stringify(est)
@@ -874,7 +901,7 @@
     else if (!mem.furiaDesde) mem.furiaDesde = t
     // Um comando por vez: a resposta traz o estado novo, e só com ele dá para decidir o próximo.
     if (presos || esperando) return
-    const a = proximo({ v: j.v, e: j.e, N: j.N, cfg, mem, t, pausado: pausado(t) })
+    const a = proximo({ v: j.v, e: j.e, N: j.N, cfg, mem, t, pausado: pausado(t), meta: srv && typeof srv.metaDaLive === 'function' ? srv.metaDaLive() : null })
     if (a) manda(RI, a, t)
   }
   let falhasSeguidas = 0

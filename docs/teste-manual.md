@@ -121,10 +121,15 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   avisa que a conta está na tela de login. Depois de entrar, tudo começa sozinho, sem ligar nada no editor.
 - [ ] O que cai no chão (baú perdido, brilho azul, altar, ladrão) e o monstro raro são pegos sozinhos, com a conta à vista e
   fora da tela; no editor, "do chão" e "monstros raros" sobem.
-- [ ] Bags e baús abrem sem animação, as missões prontas são recebidas e o melhor item é vestido; o "Desfazer" do jogo
-  continua mostrando o que foi vendido.
+- [ ] Bags e baús abrem sem animação, as missões prontas são recebidas e o melhor item é vestido. Com 40 pedaços de
+  chave do Campeão, o baú dele abre sozinho perto da fase mais alta.
 - [ ] Editor → Itens: "Evoluir os itens" vem desmarcado, também em conta que já existia. Deixar rodar uma hora: o Mystic Dust só
   sobe, nenhum item muda de tier e nenhum status é sorteado. Marcar: em minutos a "última ação" fala de tier ou de status.
+- [ ] Epic que não serve para ninguém, com a raridade em "Automático": sai da bolsa sozinho (o jogo pergunta, a automação
+  confirma). Item de um conjunto salvo e com cadeado ficam.
+- [ ] Editor → Hunt em "Mista": o grupo avança até cair, vai farmar na indicada e volta a tentar a fase mais alta sozinho.
+- [ ] Live com a Meta de todos em andamento: a Fúria sai assim que fica pronta; com o Berserk ligado, volta a esperar o boss.
+- [ ] Editor → Heróis: desligar "Gastar os pontos" mostra o aviso da Garra.
 - [ ] Editor → Hunt em "Ficar na indicada pelo jogo": em segundos o grupo vai para a "Melhor fase para farmar" do Mapa do jogo e
   fica nela (o "Avançar sozinho" do jogo desliga). Quando o jogo passa a indicar outra, o grupo vai junto. Se a indicada for a
   última fase vencida, ele tenta a próxima e, se perder, volta. Em "Seguir automaticamente a mais forte" vai para a fase mais

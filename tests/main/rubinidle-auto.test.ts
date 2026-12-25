@@ -65,7 +65,7 @@ async function carregar(o: Opcoes = {}) {
   const noTutorial: [Obj, Obj][] = []
   const ouvintesEvento: ((ev: Obj) => void)[] = []
   const cliques: Record<string, ((e: Obj) => void)[]> = {}
-  const mundo = { t: 1_000_000, modo: o.modo ?? 'servidor', fila: [] as Obj[], live: (o.live ?? null) as Obj | null, pulsos: 0, seguraSorteio: false, presos: [] as (() => void)[] }
+  const mundo = { t: 1_000_000, modo: o.modo ?? 'servidor', fila: [] as Obj[], live: (o.live ?? null) as Obj | null, meta: null as Obj | null, pulsos: 0, seguraSorteio: false, presos: [] as (() => void)[] }
   let timers: { em: number; fn: () => void }[] = []
   const responde = (c: Obj): Obj => ({ ok: true, motivo: null, eventos: [], ...(o.responde?.(c, jogo) ?? {}) })
   const jogo: Obj = {
@@ -87,7 +87,7 @@ async function carregar(o: Opcoes = {}) {
   const SITE = {
     sessao: { estado: () => ({ de_verdade: !!o.nick, nick: o.nick ?? null }) },
     jogoNoServidor: {
-      modo: () => mundo.modo, live: () => mundo.live, _fila: () => mundo.fila.slice(),
+      modo: () => mundo.modo, live: () => mundo.live, metaDaLive: () => mundo.meta, _fila: () => mundo.fila.slice(),
       pegaOBau: (id: string) => { pedidosLive.push(id); return Promise.resolve(o.bauDaLive?.(id) ?? { ok: true, motivo: null, ganhou: 0 }) }
     }
   }
@@ -140,9 +140,9 @@ async function carregar(o: Opcoes = {}) {
 }
 type Carga = Awaited<ReturnType<typeof carregar>>
 /** Só a decisão, sem mandar nada. */
-async function decide(v: Obj, o: { cfg?: Obj; e?: Obj; mem?: Obj; pausado?: boolean } = {}) {
+async function decide(v: Obj, o: { cfg?: Obj; e?: Obj; mem?: Obj; pausado?: boolean; meta?: Obj } = {}) {
   const c = await carregar()
-  const x = { v: visao(v), e: estado(o.e), N: c.jogo.N, cfg: normalizarRiAuto(o.cfg), mem: { ...c.interno.memVazia(), ...o.mem }, t: c.mundo.t, pausado: !!o.pausado }
+  const x = { v: visao(v), e: estado(o.e), N: c.jogo.N, cfg: normalizarRiAuto(o.cfg), mem: { ...c.interno.memVazia(), ...o.mem }, t: c.mundo.t, pausado: !!o.pausado, meta: o.meta ?? null }
   const r = c.interno.proximo(x)
   return r ? r.cmd : null
 }
@@ -152,7 +152,7 @@ describe('rubinidle/auto.js: a cópia da config no script', () => {
     const { interno } = await carregar()
     const casos = [undefined, null, {}, { ligado: false, raid: false, sobra: { comum: 'desmanchar', epico: 'guardar', sanguine: 'vender' }, furia: 'sempre', avisoItem: 'epico', reserva: 900.6 },
       { reserva: -1, trio: ['Monk', 'x', 'Monk'], ramo: { Druid: 'cura', Knight: 'gelo' }, sobra: 1 },
-      { evoluir: true, hunt: 'indicada' }, { evoluir: 1, melhorar: true, avancar: false }, { hunt: 'x', avancar: true }]
+      { evoluir: true, hunt: 'indicada' }, { hunt: 'mista' }, { evoluir: 1, melhorar: true, avancar: false }, { hunt: 'x', avancar: true }]
     for (const c of casos) expect(JSON.parse(JSON.stringify(interno.normalizar(c)))).toEqual(normalizarRiAuto(c))
     for (const voc of VOCACOES_RI) for (const r of ['lamina', 'vento', 'gelo', 'x']) expect([...interno.ordemDosRamos(voc, r)]).toEqual(ordemDosRamosRi(voc, r))
   })
@@ -194,6 +194,28 @@ describe('rubinidle/auto.js: o que aparece na faixa e tem hora para acabar', () 
   })
 })
 
+describe('rubinidle/auto.js: Meta da live', () => {
+  const pronto = { golpe: { pronto: true }, frenesi: { fixo: true, ligado: false } }
+  const usa = { tipo: 'usar_golpe' }
+  it('enquanto a galera enche a barra, a Fúria sai assim que fica pronta (cada uso soma); com o Berserk ligado, volta a esperar o boss', async () => {
+    const meta = { parte: 0.4 }
+    expect(await decide(pronto, { meta })).toEqual(usa)
+    expect(await decide(pronto)).toBeNull()
+    expect(await decide({ ...pronto, frenesi: { fixo: true, ligado: true } }, { meta })).toBeNull()
+    expect(await decide(pronto, { meta, cfg: { furia: 'desligada' } })).toBeNull()
+    const raid = { ...pronto, raid: { aberta: { id: 1, fase: 'entrada', entrou: true, pode_entrar: false } } }
+    expect(await decide(raid, { meta })).toBeNull() // guarda para a luta da Raid
+  })
+  it('lê a meta do servidor do jogo', async () => {
+    const c = await carregar({ v: pronto })
+    await c.passar(4000)
+    expect(c.comandos).toEqual([])
+    c.mundo.meta = { parte: 0.4 }
+    await c.passar(2000)
+    expect(c.comandos).toEqual([usa])
+  })
+})
+
 describe('rubinidle/auto.js: abrir, receber e equipar', () => {
   it('abre todas as bags, o baú com espera e o baú de sub; recebe as missões', async () => {
     expect(await decide({ bags: { fila: [{ id: 1 }, { id: 2 }] } })).toEqual({ tipo: 'abrir_bag', todas: true })
@@ -201,6 +223,24 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
     expect(await decide({ sub: { ativo: true, pode_abrir_bau: true } })).toEqual({ tipo: 'abrir_bau_de_sub' })
     expect(await decide({ missoes: { diarias: [], a_receber: 2 } })).toEqual({ tipo: 'receber_missoes' })
     expect(await decide({ bags: { fila: [1] }, missoes: { diarias: [], a_receber: 1 } }, { cfg: { abrir: false, missoes: false } })).toBeNull()
+  })
+  it('Baú do Campeão: abre perto da fase mais alta (a grade vem da fase atual); longe dela, só com 5 guardados', async () => {
+    const v = (baus_prontos: number, atual: number, maxima = 20) => ({ campeao: { pedacos: 40, por_bau: 40, baus_prontos, itens_do_bau: 2 }, fase: { ...visao().fase, atual, maxima, auto: true } })
+    const abre = { tipo: 'abrir_bau_do_campeao' }
+    expect(await decide(v(1, 20))).toEqual(abre)
+    expect(await decide(v(1, 19))).toEqual(abre)
+    expect(await decide(v(4, 12))).toBeNull()
+    expect(await decide(v(5, 12))).toEqual(abre)
+    expect(await decide(v(5, 12), { mem: { viagem: { regiao: 1, fase: 12, volta: 20, ate: 9e9 } }, cfg: { bauBoss: false } })).toBeNull() // no mapa do Baú do boss
+    expect(await decide(v(0, 20))).toBeNull()
+    expect(await decide(v(1, 20), { cfg: { abrir: false } })).toBeNull()
+    expect(await decide({ campeao: null })).toBeNull()
+  })
+  it('Baú do Campeão: vai sem a cena de abertura e conta como abertura', async () => {
+    const c = await carregar({ v: { campeao: { baus_prontos: 1 } }, responde: (_x, jogo) => { jogo.v.campeao.baus_prontos = 0 } })
+    await c.passar(20_000)
+    expect(c.silenciosos).toEqual([{ tipo: 'abrir_bau_do_campeao' }])
+    expect(c.storage.hub_ri_estado).toMatchObject({ feito: { abertos: 1 }, msg: 'abri o Baú do Campeão' })
   })
   it('missão do dia que ia ficar aberta: troca por outra, com até 25% das moedas livres', async () => {
     const dia = (abertas: string[], troca: Obj = { pode: true, preco: 100, restam: 1 }) => ({
@@ -230,21 +270,21 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
   const pedePo = { missoes: { diarias: [{ tarefa: 'desmanchar', fechada: false }], a_receber: 0 } }
   it('o que sobra, no automático: vende; falta pó para evoluir, as raridades acima de Common viram pó; a missão pede, todas', async () => {
     const sobra = { bolsa: [item(1), item(2, { raridade: 'comum' })] }
-    const vende = { tipo: 'vender_lista', ids: [1, 2] }
+    const vende = { tipo: 'vender_lista', ids: [1, 2], perguntou: true }
     expect(await decide(sobra)).toEqual(vende)
     const slotVazio = { herois: { Knight: heroi({ equip: [{ espaco: 'arma', item: item(9, { status: [null], custo_do_sorteio: 30 }) }] }) } }
     expect(await decide({ ...sobra, ...slotVazio })).toEqual(vende) // sem evoluir os itens, a automação não usa pó
-    expect(await decide({ ...sobra, ...slotVazio }, evolui)).toEqual({ tipo: 'desmanchar_lista', ids: [1] })
-    expect(await decide({ bolsa: [sobra.bolsa[1]], ...slotVazio }, evolui)).toEqual({ tipo: 'vender_lista', ids: [2] })
-    expect(await decide({ ...sobra, ...pedePo })).toEqual({ tipo: 'desmanchar_lista', ids: [1, 2] })
+    expect(await decide({ ...sobra, ...slotVazio }, evolui)).toEqual({ tipo: 'desmanchar_lista', ids: [1], perguntou: true })
+    expect(await decide({ bolsa: [sobra.bolsa[1]], ...slotVazio }, evolui)).toEqual({ tipo: 'vender_lista', ids: [2], perguntou: true })
+    expect(await decide({ ...sobra, ...pedePo })).toEqual({ tipo: 'desmanchar_lista', ids: [1, 2], perguntou: true })
   })
   it('o que sobra, por raridade: cada item sai (ou fica) como foi escolhido para a raridade dele', async () => {
     const bolsa = [item(1, { raridade: 'comum' }), item(2, { raridade: 'raro' }), item(3, { raridade: 'incomum' }), item(4, { raridade: 'epico' }), item(5, { raridade: 'dourado' }), item(6, { raridade: 'comum' })]
     const cfg = { sobra: { comum: 'desmanchar', incomum: 'desmanchar', raro: 'vender', epico: 'guardar', dourado: 'guardar' } }
-    expect(await decide({ bolsa }, { cfg })).toEqual({ tipo: 'desmanchar_lista', ids: [1, 3, 6] })
-    expect(await decide({ bolsa: bolsa.filter((i) => ![1, 3, 6].includes(i.id)) }, { cfg })).toEqual({ tipo: 'vender_lista', ids: [2] })
+    expect(await decide({ bolsa }, { cfg })).toEqual({ tipo: 'desmanchar_lista', ids: [1, 3, 6], perguntou: true })
+    expect(await decide({ bolsa: bolsa.filter((i) => ![1, 3, 6].includes(i.id)) }, { cfg })).toEqual({ tipo: 'vender_lista', ids: [2], perguntou: true })
     expect(await decide({ bolsa: [bolsa[3], bolsa[4]] }, { cfg })).toBeNull()
-    expect(await decide({ bolsa: [bolsa[4]] }, { cfg: { sobra: { dourado: 'desmanchar' } } })).toEqual({ tipo: 'desmanchar_lista', ids: [5] })
+    expect(await decide({ bolsa: [bolsa[4]] }, { cfg: { sobra: { dourado: 'desmanchar' } } })).toEqual({ tipo: 'desmanchar_lista', ids: [5], perguntou: true })
   })
   it('o "Vender sozinho" do jogo (de fábrica, todo Common que chega) só fica ligado até onde a escolha também é vender', async () => {
     const jogo = (ate: string | null, pode_ate = 'comum') => ({ vender_sozinho: { ate, pode_ate, grades: ['comum', 'incomum', 'raro', 'epico'] } })
@@ -290,6 +330,17 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
       expect(await decide({ bolsa: [item(1, over)] })).toBeNull()
       expect(await decide({ bolsa: [item(1, over)] }, { cfg: tudo })).toBeNull()
     }
+  })
+  it('a venda vai confirmada (o jogo pergunta nos itens bons), então o que a pergunta protegia fica de fora aqui', async () => {
+    const epico = item(1, { raridade: 'epico', pede_certeza: true })
+    expect(await decide({ bolsa: [epico] })).toEqual({ tipo: 'vender_lista', ids: [1], perguntou: true })
+    // Num conjunto salvo pelo jogador, em qualquer herói.
+    const conjuntos = [{ n: 0, salvo: true, itens: [1, 7] }, { n: 1, salvo: false, itens: null }]
+    expect(await decide({ bolsa: [epico], herois: { Knight: heroi(), Monk: heroi({ em_campo: false, conjuntos }) } })).toBeNull()
+    // Com o sorteio de status esperando a escolha.
+    expect(await decide({ bolsa: [epico], sorteio_pendente: { id: 1, novo: { bonus: 1 }, antigo: { bonus: 2 } } })).toBeNull()
+    // Item com tier não sai junto do resto, nem com o tier ainda por passar adiante.
+    for (const cfg of [{}, { evoluir: true }]) expect(await decide({ bolsa: [item(1, { tier: 3 })] }, { cfg })).toBeNull()
   })
 })
 
@@ -499,6 +550,28 @@ describe('rubinidle/auto.js: fases', () => {
     await c.passar(60_000)
     expect(c.comandos.slice(6)).toEqual([{ tipo: 'ir_para_melhor_fase' }])
   })
+  it('hunt mista: abre fases até cair, farma na indicada e volta a tentar mais forte', async () => {
+    const cfg = { cfg: { hunt: 'mista' } }
+    expect(await decide(hunt(3, { atual: 9, maxima: 9 }), cfg)).toBeNull() // avançando, mesmo com a indicada bem atrás
+    expect(await decide(hunt(3, { atual: 8, maxima: 9, alvo: 9, farmando: 4 }), cfg)).toEqual({ tipo: 'ir_para_melhor_fase' })
+    const c = await carregar({ ...cfg, v: hunt(3, { atual: 8, maxima: 9, alvo: 9, farmando: 4 }), responde: obedece })
+    await c.passar(5 * 60_000)
+    expect(c.comandos).toEqual([{ tipo: 'ir_para_melhor_fase' }])
+    c.jogo.v.parede.forca = 127
+    await c.passar(10_000)
+    expect(c.comandos.slice(1)).toEqual([{ tipo: 'ir_para_fase', fase: 9 }, avanca(true)])
+  })
+  it('caiu e a Garra subiu: tenta a fase de novo sem esperar a força', async () => {
+    for (const h of ['indicada', 'mista']) {
+      const c = await carregar({ cfg: { hunt: h }, v: hunt(4, { atual: 4, alvo: 5, farmando: 8 }), responde: obedece })
+      c.jogo.v.parede.garra = 0
+      await c.passar(5 * 60_000)
+      expect(c.comandos).toEqual([avanca(false)])
+      c.jogo.v.parede.garra = 1
+      await c.passar(10_000)
+      expect(c.comandos.slice(1)).toEqual([{ tipo: 'ir_para_fase', fase: 5 }, avanca(true)])
+    }
+  })
   it('trocar de fase recomeça a atual: não sai no meio de um boss', async () => {
     const boss = { luta: luta('boss') }
     expect(await decide(hunt(3, {}), { cfg: { hunt: 'indicada' }, e: boss })).toBeNull()
@@ -642,7 +715,7 @@ describe('rubinidle/auto.js: como manda os comandos', () => {
     c.jogo.v.eventos.ativo = null
     expect(c.comandos).toEqual([{ tipo: 'clicar_evento' }])
     await c.passar(6000)
-    expect(c.comandos).toContainEqual({ tipo: 'vender_lista', ids: [1] })
+    expect(c.comandos).toContainEqual({ tipo: 'vender_lista', ids: [1], perguntou: true })
   })
   it('desligar no editor vale na hora, e ligar de volta também', async () => {
     const c = await carregar({ v: comBag })
