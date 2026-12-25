@@ -75,7 +75,7 @@ export async function smokeExt(a: DepsSmokeExt, dir: string): Promise<string> {
 
   // 1. Extensões carregadas na sessão da partition.
   const carregadas = ses.extensions.getAllExtensions()
-  const idPoke = carregadas.find((e) => e.name === 'PokeIdle Hub' && e.version === '1.0.4')?.id
+  const idPoke = carregadas.find((e) => e.name === 'PokeIdle Hub' && e.version === poke.versao)?.id
   if (!idPoke) throw new Error(`a pokeidle-hub não está carregada na sessão (carregadas: ${carregadas.map((e) => e.name).join(', ') || 'nenhuma'})`)
   if (!carregadas.some((e) => e.name === 'Sonda Bogo')) throw new Error('a sonda não está carregada na sessão')
 

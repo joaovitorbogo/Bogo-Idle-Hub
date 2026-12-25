@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('electron', () => ({}))
 vi.mock('electron-chrome-extensions', () => ({}))
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { ExtensionHost, exigeEnergia, janelaDaAba, lerManifesto } from '../../src/main/extensions/extension-host'
@@ -12,8 +12,10 @@ const POKEIDLE = resolve('../pokeidle-hub')
 
 describe('lerManifesto', () => {
   it.skipIf(!existsSync(POKEIDLE))('lê a pokeidle-hub', () => {
+    // A pasta vizinha é a extensão de verdade, que muda de versão.
+    const { version } = JSON.parse(readFileSync(join(POKEIDLE, 'manifest.json'), 'utf8')) as { version: string }
     const m = lerManifesto(POKEIDLE)
-    expect(m).toMatchObject({ nome: 'PokeIdle Hub', versao: '1.0.4', mv: 3 })
+    expect(m).toMatchObject({ nome: 'PokeIdle Hub', versao: version, mv: 3 })
     expect(m.id).toMatch(/^pokeidle-hub-[0-9a-f]{8}$/)
   })
   it('recusa MV2', () => {
