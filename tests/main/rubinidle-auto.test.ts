@@ -65,7 +65,7 @@ async function carregar(o: Opcoes = {}) {
   const noTutorial: [Obj, Obj][] = []
   const ouvintesEvento: ((ev: Obj) => void)[] = []
   const cliques: Record<string, ((e: Obj) => void)[]> = {}
-  const mundo = { t: 1_000_000, modo: o.modo ?? 'servidor', fila: [] as Obj[], live: (o.live ?? null) as Obj | null, meta: null as Obj | null, pulsos: 0, seguraSorteio: false, presos: [] as (() => void)[] }
+  const mundo = { t: 1_000_000, modo: o.modo ?? 'servidor', fila: [] as Obj[], live: (o.live ?? null) as Obj | null, meta: null as Obj | null, recomecou: 0, pulsos: 0, seguraSorteio: false, presos: [] as (() => void)[] }
   let timers: { em: number; fn: () => void }[] = []
   const responde = (c: Obj): Obj => ({ ok: true, motivo: null, eventos: [], ...(o.responde?.(c, jogo) ?? {}) })
   const jogo: Obj = {
@@ -87,7 +87,8 @@ async function carregar(o: Opcoes = {}) {
   const SITE = {
     sessao: { estado: () => ({ de_verdade: !!o.nick, nick: o.nick ?? null }) },
     jogoNoServidor: {
-      modo: () => mundo.modo, live: () => mundo.live, metaDaLive: () => mundo.meta, _fila: () => mundo.fila.slice(),
+      modo: () => mundo.modo, live: () => mundo.live, metaDaLive: () => mundo.meta,
+      recomecou: () => mundo.recomecou, viuORecomeco: () => { mundo.recomecou = 0; comandos.push({ tipo: '(viuORecomeco)' }) }, _fila: () => mundo.fila.slice(),
       pegaOBau: (id: string) => { pedidosLive.push(id); return Promise.resolve(o.bauDaLive?.(id) ?? { ok: true, motivo: null, ganhou: 0 }) }
     }
   }
@@ -776,6 +777,15 @@ describe('rubinidle/auto.js: com a conta fora da tela (o jogo só se atualiza no
     c.jogo.v.eventos = { ligado: true, ativo: null, proximo_em_s: 200, vistos: 5 }
     await c.passar(60_000)
     expect(c.mundo.pulsos).toBe(0)
+  })
+  it('fecha sozinho o painel de "o jogo recomeçou do zero" depois de 15 s, e registra', async () => {
+    const c = await carregar()
+    c.mundo.recomecou = 2
+    await c.passar(12_000)
+    expect(c.comandos).toEqual([])
+    await c.passar(10_000)
+    expect(c.comandos).toEqual([{ tipo: '(viuORecomeco)' }])
+    expect(c.reports).toEqual([{ tipo: 'info', texto: 'Rubinidle: o jogo recomeçou do zero para todos (temporada ou versão nova)' }])
   })
   it('fecha sozinho o resumo de volta e o painel de achados depois de 15 s', async () => {
     const c = await carregar({ v: { resumo_de_volta: { horas: 3 } } })

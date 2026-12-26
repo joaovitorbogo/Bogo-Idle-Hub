@@ -686,7 +686,7 @@
   function olhaBolsa(t) {
     if (!mem.cheiaDesde || t - mem.cheiaDesde < BOLSA_CHEIA_MS || t - avisouBolsa < REAVISAR_BOLSA_MS) return
     avisouBolsa = t
-    alerta('a bolsa está cheia e as bags pararam de abrir: libere espaço ou deixe a automação vender o que sobra')
+    alerta('a bolsa está cheia e as bags pararam de abrir (com a fila delas cheia, o jogo também segura o boss): libere espaço ou deixe a automação vender o que sobra')
   }
 
   // ---------- a live ----------
@@ -750,9 +750,17 @@
     RI.pedeUmPulso()
   }
 
-  let voltaDesde = 0
-  function fecharPaineis(j, t) {
+  let voltaDesde = 0, recomecoDesde = 0
+  function fecharPaineis(j, srv, t) {
     if (pausado(t)) return
+    // O jogo zerou para todos: o painel fica por cima até alguém clicar, e segura os presentes atrás dele.
+    if (!srv || typeof srv.recomecou !== 'function' || !(srv.recomecou() > 0)) recomecoDesde = 0
+    else if (!recomecoDesde) recomecoDesde = t
+    else if (t - recomecoDesde > PAINEL_MS && typeof srv.viuORecomeco === 'function') {
+      recomecoDesde = 0
+      srv.viuORecomeco()
+      nota('o jogo recomeçou do zero para todos (temporada ou versão nova)')
+    }
     if (!j.v.resumo_de_volta) voltaDesde = 0
     else if (!voltaDesde) voltaDesde = t
     else if (t - voltaDesde > PAINEL_MS && typeof j.fechaVolta === 'function') { voltaDesde = 0; j.fechaVolta() }
@@ -904,7 +912,7 @@
     olhaRaid(j.v)
     olhaBolsa(t)
     vigiaEvento(RI, j, t)
-    fecharPaineis(j, t)
+    fecharPaineis(j, srv, t)
     if (!(j.v.golpe && j.v.golpe.pronto)) mem.furiaDesde = 0
     else if (!mem.furiaDesde) mem.furiaDesde = t
     // Um comando por vez: a resposta traz o estado novo, e só com ele dá para decidir o próximo.
