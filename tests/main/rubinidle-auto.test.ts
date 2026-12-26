@@ -324,12 +324,27 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
     await c.passar(20_000)
     expect(c.storage.hub_ri_estado.feito).toMatchObject({ desmanchados: 70, vendidos: 1 })
   })
-  it('nunca vende nem desmancha: item melhor que o vestido, único, com cadeado, de grade secreta ou reservado para o tier', async () => {
+  it('nunca vende nem desmancha: item melhor que o vestido, único, com cadeado, ou de grade secreta', async () => {
     const tudo = { sobra: Object.fromEntries(GRADES_RI.map((g) => [g, 'desmanchar'])) }
-    for (const over of [{ melhor_que_o_vestido: true }, { unico: true }, { travado: true }, { escondida: true, raridade: 'sanguine' }, { raridade: 'sanguine' }, { reservado_para_tier: true }, { guardado_pelo_tier: true }]) {
+    for (const over of [{ melhor_que_o_vestido: true }, { unico: true }, { travado: true }, { escondida: true, raridade: 'sanguine' }, { raridade: 'sanguine' }]) {
       expect(await decide({ bolsa: [item(1, over)] })).toBeNull()
       expect(await decide({ bolsa: [item(1, over)] }, { cfg: tudo })).toBeNull()
     }
+  })
+  it('o igual que o jogo guarda para subir tier: só fica com "Evoluir os itens" marcado (sem isso ninguém sobe tier, e ele enchia a bolsa)', async () => {
+    const igual = { bolsa: [item(1, { reservado_para_tier: true, guardado_pelo_tier: true })] }
+    const cfg = { sobra: { raro: 'desmanchar' } }
+    expect(await decide(igual, { cfg })).toEqual({ tipo: 'desmanchar_lista', ids: [1], perguntou: true })
+    expect(await decide(igual)).toEqual({ tipo: 'vender_lista', ids: [1], perguntou: true })
+    expect(await decide(igual, { cfg: { ...cfg, evoluir: true } })).toBeNull()
+    expect(await decide(igual, { cfg: { sobra: GUARDA } })).toBeNull()
+  })
+  it('o que o jogo guarda por outro motivo: serve a um herói fora do grupo fica; Legendary só sai com escolha explícita', async () => {
+    const desmancha = { cfg: { sobra: { raro: 'desmanchar', dourado: 'desmanchar' } } }
+    expect(await decide({ bolsa: [item(1, { guardado_pelo_tier: true, serve_a_quem_esta_fora: true })] }, desmancha)).toBeNull()
+    const lenda = { bolsa: [item(1, { raridade: 'dourado', guardado_pelo_tier: true })] }
+    expect(await decide(lenda)).toBeNull()
+    expect(await decide(lenda, desmancha)).toEqual({ tipo: 'desmanchar_lista', ids: [1], perguntou: true })
   })
   it('a venda vai confirmada (o jogo pergunta nos itens bons), então o que a pergunta protegia fica de fora aqui', async () => {
     const epico = item(1, { raridade: 'epico', pede_certeza: true })

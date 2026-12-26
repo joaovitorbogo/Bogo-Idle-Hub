@@ -188,7 +188,15 @@
     for (const voc of Object.keys(v.herois)) for (const c of lista(v.herois[voc] && v.herois[voc].conjuntos)) for (const id of lista(c && c.itens)) ids.add(id)
     return ids
   }
-  const sobra = (i) => !i.melhor_que_o_vestido && !i.escondida && !i.unico && !i.travado && !i.guardado_pelo_tier && !i.reservado_para_tier
+  const sobra = (i) => !i.melhor_que_o_vestido && !i.escondida && !i.unico && !i.travado
+  /**
+   * O jogo guarda um igual para cada peça vestida (subir tier gasta um), o que serve a herói fora do grupo e todo Legendary.
+   * O igual só interessa com "evoluir": sem isso ninguém sobe tier, e ele enchia a bolsa. Legendary só sai com escolha explícita.
+   */
+  function guardado(x, i) {
+    if (!i.guardado_pelo_tier && !i.reservado_para_tier) return false
+    return x.cfg.evoluir || !!i.serve_a_quem_esta_fora || (i.raridade === 'dourado' && x.cfg.sobra.dourado === 'auto')
+  }
   const missaoAberta = (v, tarefa) => lista(v.missoes && v.missoes.diarias).some((m) => m.tarefa === tarefa && !m.fechada)
   /** No automático o Common vira moeda: é a raridade que rende menos pó pelo que vale. Só a missão do dia muda isso. */
   const vendeComum = (x) => x.cfg.sobra.comum === 'vender' || (x.cfg.sobra.comum === 'auto' && !missaoAberta(x.v, 'desmanchar'))
@@ -331,7 +339,7 @@
       const auto = faltaPo || missaoAberta(x.v, 'desmanchar') ? 'desmanchar' : 'vender'
       const ids = { vender: [], desmanchar: [] }, fora = protegidos(x.v)
       for (const i of x.v.bolsa) {
-        const escolha = !sobra(i) || doTier(i) || fora.has(i.id) ? null : i.raridade === 'comum' && vendeComum(x) ? 'vender' : x.cfg.sobra[i.raridade]
+        const escolha = !sobra(i) || guardado(x, i) || doTier(i) || fora.has(i.id) ? null : i.raridade === 'comum' && vendeComum(x) ? 'vender' : x.cfg.sobra[i.raridade]
         const destino = ids[escolha === 'auto' ? auto : escolha]
         if (destino) destino.push(i.id)
       }
