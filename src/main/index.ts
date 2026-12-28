@@ -1,4 +1,4 @@
-import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA } from '../shared/auto-hunt'
+import { CHAVE_AUTO_HUNT, CHAVE_AUTO_HUNTS, CHAVE_AUTO_LIMITE, CHAVE_AUTO_LOJA } from '../shared/auto-hunt'
 import { CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, CHAVE_OP_VOTO } from '../shared/onepiece'
 import { CHAVE_RI_AUTO, CHAVE_RI_ESTADO } from '../shared/rubinidle'
 import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, powerSaveBlocker, session } from 'electron'
@@ -234,8 +234,9 @@ function iniciar(): App {
   gvm.on('destruida', (perfilId: string) => ext.soltar(perfilId))
   // Módulos PokeIdle nativos: precisa existir antes da primeira view (o preload pede os scripts ao carregar).
   const storeModulos = new StoreModulos(dirModulos())
-  // O editor do Hub acompanha o que o jogo grava: Auto Hunt (config e loja) e as automações do One Piece e do Rubinidle.
-  const chavesDoEditor = new Set([CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_ESTADO, CHAVE_OP_VOTO,
+  // O editor do Hub acompanha o que o jogo grava: Auto Hunt (config, loja, hunts e limite da Outland) e as automações do
+  // One Piece e do Rubinidle.
+  const chavesDoEditor = new Set([CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, CHAVE_AUTO_HUNTS, CHAVE_AUTO_LIMITE, CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_ESTADO, CHAVE_OP_VOTO,
     CHAVE_RI_AUTO, CHAVE_RI_ESTADO])
   storeModulos.on('mudou', (perfilId: string, changes: Record<string, unknown>) => {
     const c = Object.fromEntries(Object.entries(changes).filter(([k]) => chavesDoEditor.has(k)))

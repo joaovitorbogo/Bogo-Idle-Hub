@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
-  import { CHAVE_AUTO_ESTOQUE, CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA, EVENTO_MIN_PADRAO, estoqueDe, iconeSeguro, mesclarAutoHunt, normalizarAutoHunt, type AutoHuntCfg, type ItemLoja } from '../../shared/auto-hunt'
+  import { CHAVE_AUTO_ESTOQUE, CHAVE_AUTO_HUNT, CHAVE_AUTO_HUNTS, CHAVE_AUTO_LIMITE, CHAVE_AUTO_LOJA, EVENTO_MIN_PADRAO, estoqueDe, huntsDe, iconeSeguro, limiteDe, mesclarAutoHunt, normalizarAutoHunt, type AutoHuntCfg, type HuntDoJogo, type ItemLoja, type LimiteOutland } from '../../shared/auto-hunt'
   import { IPC } from '../../shared/ipc'
   import { t } from '../lib/i18n'
   import { dados } from '../lib/stores'
@@ -14,11 +14,15 @@
   let loja = $state<ItemLoja[]>([])
   // Quanto há de cada item agora (a página publica com o jogo aberto); vazio = ainda não sabemos.
   let estoque = $state<Record<string, number>>({})
+  // As hunts do jogo e a contagem de hoje do limite da Outland (a página publica com o jogo aberto).
+  let hunts = $state<HuntDoJogo[]>([])
+  let limite = $state<LimiteOutland | null>(null)
   let semIcone = $state<Record<string, boolean>>({})
   const fmt = (n: number) => n.toLocaleString('pt-BR')
   let pronto = $state(false)
 
   const grupos = $derived([...new Set(loja.map((i) => i.grupo))].map((g) => ({ nome: g, itens: loja.filter((i) => i.grupo === g) })))
+  const regioes = $derived([...new Set(hunts.map((h) => h.grupo))].map((g) => ({ nome: g, hunts: hunts.filter((h) => h.grupo === g) })))
 
   // AutoBoost: alguma conta de stream vinculada a este perfil tem regra ativa com buff XP?
   const temRegraXp = $derived.by(() => {
@@ -29,8 +33,10 @@
 
   function carregar() {
     if (onrascunho) { pronto = true; return }
-    void lerModulos(perfilId, { [CHAVE_AUTO_HUNT]: null, [CHAVE_AUTO_LOJA]: [], [CHAVE_AUTO_ESTOQUE]: {} }).then((r) => {
+    void lerModulos(perfilId, { [CHAVE_AUTO_HUNT]: null, [CHAVE_AUTO_LOJA]: [], [CHAVE_AUTO_ESTOQUE]: {}, [CHAVE_AUTO_HUNTS]: [], [CHAVE_AUTO_LIMITE]: null }).then((r) => {
       estoque = estoqueDe(r[CHAVE_AUTO_ESTOQUE])
+      hunts = huntsDe(r[CHAVE_AUTO_HUNTS])
+      limite = limiteDe(r[CHAVE_AUTO_LIMITE], Date.now())
       if (r[CHAVE_AUTO_HUNT]) cfg = normalizarAutoHunt(r[CHAVE_AUTO_HUNT])
       loja = Array.isArray(r[CHAVE_AUTO_LOJA]) ? (r[CHAVE_AUTO_LOJA] as ItemLoja[]) : []
       pronto = true
@@ -45,6 +51,8 @@
     if (c[CHAVE_AUTO_HUNT]?.newValue) cfg = normalizarAutoHunt(mesclarAutoHunt(cfg, c[CHAVE_AUTO_HUNT].newValue))
     if (c[CHAVE_AUTO_LOJA] && Array.isArray(c[CHAVE_AUTO_LOJA].newValue)) loja = c[CHAVE_AUTO_LOJA].newValue as ItemLoja[]
     if (c[CHAVE_AUTO_ESTOQUE]) estoque = estoqueDe(c[CHAVE_AUTO_ESTOQUE].newValue)
+    if (c[CHAVE_AUTO_HUNTS]) hunts = huntsDe(c[CHAVE_AUTO_HUNTS].newValue)
+    if (c[CHAVE_AUTO_LIMITE]) limite = limiteDe(c[CHAVE_AUTO_LIMITE].newValue, Date.now())
   })
   onDestroy(parar)
 
@@ -67,6 +75,30 @@
     <strong>{$t('auto.titulo')}</strong>
     <label class="check"><input type="checkbox" checked={cfg.trocarHunt} onchange={(e) => salvar({ trocarHunt: e.currentTarget.checked })} /> {$t('auto.trocar')}</label>
     <label class="check"><input type="checkbox" checked={cfg.soOutland} onchange={(e) => salvar({ soOutland: e.currentTarget.checked })} /> {$t('auto.outland')}</label>
+    {#if cfg.trocarHunt && cfg.soOutland}
+      <div class="compras">
+        <label class="check" title={$t('auto.limite_dica')}><input type="checkbox" checked={cfg.outlandLimite} onchange={(e) => salvar({ outlandLimite: e.currentTarget.checked })} /> {$t('auto.limite')}</label>
+        {#if cfg.outlandLimite}
+          <label class="reserva">{$t('auto.limite_depois')}
+            <select value={cfg.outlandDepois} onchange={(e) => salvar({ outlandDepois: e.currentTarget.value })}>
+              <option value="">{$t('auto.limite_xp')}</option>
+              {#if cfg.outlandDepois && !hunts.some((h) => h.slug === cfg.outlandDepois)}<option value={cfg.outlandDepois}>{cfg.outlandDepois}</option>{/if}
+              {#each regioes as r (r.nome)}
+                <optgroup label={r.nome}>
+                  {#each r.hunts as h (h.slug)}<option value={h.slug}>{$t('auto.limite_hunt', { nome: h.nome, n: h.nivel })}</option>{/each}
+                </optgroup>
+              {/each}
+            </select></label>
+          {#if hunts.length === 0}<span class="mudo">{$t('auto.limite_sem_lista')}</span>{/if}
+          {#if limite}
+            <span class="mudo">{$t('auto.limite_hoje', { lista: limite.itens.map((i) => `${$t(`auto.frag_${i.id}`)} ${fmt(i.hoje)}/${fmt(i.teto)}`).join(' · ') })}</span>
+            {#if limite.acabou}<span class="mudo aviso">{$t('auto.limite_acabou')}</span>{/if}
+          {:else}
+            <span class="mudo">{$t('auto.limite_sem_contagem')}</span>
+          {/if}
+        {/if}
+      </div>
+    {/if}
     {#if cfg.trocarHunt}
       <label class="check" title={$t('auto.inteligente_dica')}><input type="checkbox" checked={cfg.inteligente} onchange={(e) => salvar({ inteligente: e.currentTarget.checked })} /> {$t('auto.inteligente')}</label>
       {#if cfg.inteligente}
@@ -122,6 +154,7 @@
   .compras { display: flex; flex-direction: column; gap: 8px; margin-left: 22px; }
   .reserva { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--texto); }
   .reserva input { width: 7em; }
+  .reserva select { flex: 0 1 auto; min-width: 0; max-width: 24em; }
   .mudo { color: var(--texto2); font-size: 12px; }
   /* Uma grade só para todos os grupos: as colunas ficam alinhadas qualquer que seja o tamanho do nome. */
   .tabela { display: grid; grid-template-columns: minmax(0, 1fr) 4.5em 5.5em 5.5em; gap: 4px 8px; align-items: center; }

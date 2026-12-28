@@ -42,6 +42,14 @@ describe('StoreModulos', () => {
     expect(JSON.parse(readFileSync(join(dir, 'a.json'), 'utf8'))).toEqual({ x: 1 })
   })
 
+  it('a contagem do limite da Outland só fica na memória (muda a cada consulta); a lista de hunts vai para o disco', () => {
+    s.set('a', { hub_auto_limite: { ate: 1, itens: [] } })
+    expect(existsSync(join(dir, 'a.json'))).toBe(false)
+    s.set('a', { hub_auto_hunts: [{ slug: 'k1' }] })
+    expect(JSON.parse(readFileSync(join(dir, 'a.json'), 'utf8'))).toEqual({ hub_auto_hunts: [{ slug: 'k1' }] })
+    expect(s.get('a', 'hub_auto_limite')).toEqual({ hub_auto_limite: { ate: 1, itens: [] } })
+  })
+
   it('get devolve cópia: mexer no resultado não muda o guardado', () => {
     s.set('a', { regras: [{ id: 1 }] })
     const r = s.get('a', 'regras') as { regras: { id: number }[] }

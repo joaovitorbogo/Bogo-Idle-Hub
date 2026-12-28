@@ -194,3 +194,27 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   painel, Ouro/h ou Shiny/h); com `soOutland`, também `regiao: 'outland'`, para a aba de região salva no painel não
   esconder as hunts de Outland. No evento, nada muda (XP/h em todas as regiões).
 - O rótulo do bloco no jogo passa a ser "Só Outland (mais abates/h)".
+
+## Patch: sair da Outland quando acaba o limite de drops do dia — `auto-capture/src/hook.js`, `auto.js`
+
+- O jogo passou a limitar os drops do servidor inteiro: 5.000 por dia de cada fragmento da Outland (70011 Chave,
+  70012 Shiny Stone, 70013 Bicicleta). A contagem é a da janela "Estatísticas do jogo": o cliente manda
+  `{ t: 'wiki.economia' }` e o servidor responde `{ t: 'tetosDoDia', faltaMs, tetos: [{ itemId, hoje, teto }] }`;
+  `faltaMs` é quanto falta para zerar (meia-noite de Brasília). Com a janela fechada, o jogo só guarda a resposta.
+  Formato conferido no cliente 1.588.11 em 27/12/2026.
+- Da mesma lista ficam de fora o Boss Token (70000), que também cai na Outland, mas é 25 vezes mais comum e tem limite
+  de 200.000 (os fragmentos acabam antes), e o Fragmento de Ovo Shiny (70017), que não cai lá. O degrau da Outland
+  escolhido no Mapa (`outlandTier`, até ×20) vale para todas as hunts de Outland: não muda qual é a melhor.
+- `hook.js`: repassa também o `tetosDoDia` (`PIH.on('tetosDoDia')`).
+- `auto.js`: config nova em `hub_auto_hunt`: `outlandLimite` (desligada por padrão) e `outlandDepois` (slug da hunt;
+  vazio = a melhor de XP). Com `trocarHunt`, `soOutland` e `outlandLimite`, `decidirHunt` pede a contagem a cada 5 min
+  (sem contagem, a cada 1 min; depois de 3 consultas sem resposta, de volta aos 5). A consulta vai direto por
+  `PIH.enviar`, sem gastar o freio das ações. Quando o primeiro fragmento acaba, pede o ranking por XP em todas as
+  regiões e vai à hunt escolhida, se estiver liberada e for viável, ou à primeira viável. Quando a contagem zera, volta
+  para a Outland.
+- A primeira decisão espera a contagem por até 10 s, para não ir à Outland e voltar a cada recarga. Sem resposta do
+  servidor, tudo segue como antes. O evento de XP e o Modo Pokédex continuam na frente.
+- Publica `hub_auto_hunts` (as hunts do jogo, para o seletor do editor) e `hub_auto_limite` (a contagem de hoje, só na
+  memória do Hub). Avisa o Hub só na virada: "acabou o limite de hoje do … na Outland, indo para …" e "o limite de drops
+  da Outland renovou, voltando para lá"; o que já foi avisado fica no localStorage até a contagem zerar, para a recarga
+  da página não repetir. O rótulo do bloco mostra "limite da Outland".

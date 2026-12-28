@@ -62,6 +62,9 @@
     else if (cab.includes('"t":"estado"')) tipo = 'estado';
     else if (cab.includes('"t":"campo.init"')) tipo = 'campo.init';
     else if (cab.includes('"t":"campo"')) tipo = 'campo';
+    // PATCH Hub: a contagem do limite de drops do dia, para o Só Outland do Auto Hunt. Por último, com os tipos
+    // frequentes já resolvidos, e na mensagem inteira: não depende da ordem das chaves.
+    else if (ev.data.includes('"t":"tetosDoDia"')) tipo = 'tetosDoDia';
     if (!tipo) return;
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }

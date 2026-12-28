@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import vm from 'node:vm'
+import { FRAGMENTOS_OUTLAND } from '../../src/shared/auto-hunt'
 
 const CODIGO = readFileSync(join(__dirname, '../../modulos/pokeidle-hub/auto-capture/src/auto.js'), 'utf8')
 
@@ -416,5 +417,300 @@ describe('auto.js: Auto Hunt inteligente (evento de XP)', () => {
       'Auto Hunt: evento de +100% XP, indo para a melhor hunt de XP',
       'Auto Hunt: evento de XP acabou, voltando para a hunt normal'
     ])
+  })
+})
+
+describe('auto.js: limite de drops por dia da Outland', () => {
+  const linhas = [
+    { slug: 'kanto-ruim', nome: 'Kanto Ruim', regiao: 'kanto', inviavel: true },
+    { slug: 'kanto-a', nome: 'Kanto A', regiao: 'kanto' },
+    { slug: 'outland-b', nome: 'Outland B', regiao: 'outland', kph: 900 },
+    { slug: 'kanto-c', nome: 'Kanto C', regiao: 'kanto' }
+  ]
+  const MIN = 60_000
+  const DUAS_HORAS = 120 * MIN
+  const CHAVE = 70011, SHINY_STONE = 70012, BICICLETA = 70013, OVO_SHINY = 70017, BOSS_TOKEN = 70000
+  /** O `tetosDoDia` do servidor, com quanto caiu hoje de cada item (0 no que não vier). */
+  const contagem = (hoje: Record<number, number> = {}, faltaMs: number | null = DUAS_HORAS) => ({
+    t: 'tetosDoDia', faltaMs,
+    tetos: [[OVO_SHINY, 1000], [CHAVE, 5000], [BICICLETA, 5000], [SHINY_STONE, 5000], [BOSS_TOKEN, 200_000]]
+      .map(([itemId, teto]) => ({ itemId, hoje: hoje[itemId] ?? 0, teto }))
+  })
+
+  async function montar(cfg: Record<string, unknown> = {}, opts: { estado?: Record<string, unknown>; hunts?: unknown[]; jogo?: unknown; local?: Record<string, string>; agora?: number } = {}) {
+    let agora = opts.agora ?? 1_000_000_000
+    const t = carregar({ agora: () => agora, jogo: opts.jogo, local: opts.local, storage: { hub_auto_hunt: { trocarHunt: true, soOutland: true, outlandLimite: true, ...cfg } } })
+    await tick(); await tick()
+    const enviados: any[] = []
+    const pedidos: any[] = []
+    const pih = t.pih as any
+    pih.enviar = (m: unknown) => { enviados.push(m); return true }
+    pih.analisarAtivo = async (extra: any) => { pedidos.push(extra); return { linhas: linhas.filter((l) => extra.regiao !== 'outland' || l.regiao === 'outland') } }
+    t.handlers.welcome({ hunts: opts.hunts ?? [] })
+    t.handlers.estado({ huntSlug: 'johto-z', level: 100, ...opts.estado })
+    agora += MIN // já passou da porta de 12 s da última entrada
+    return {
+      ...t, enviados, pedidos, pih,
+      agora: () => agora,
+      avancar: (ms: number) => { agora += ms },
+      consultas: () => enviados.filter((m) => m.t === 'wiki.economia').length,
+      responder: (m: unknown) => t.handlers.tetosDoDia(m),
+      textos: () => t.reports.map((r: any) => r.texto),
+      /** Um ciclo: decide e tenta trocar. Devolve a hunt para onde mandou ir, ou null. */
+      ciclo: async () => {
+        const antes = enviados.length
+        await t.interno.decidirHunt()
+        t.interno.tentarTrocarHunt()
+        return enviados.slice(antes).find((m) => m.t === 'hunt.select')?.slug ?? null
+      }
+    }
+  }
+  /** Já com a contagem de hoje em mãos. */
+  async function montarCom(hoje: Record<number, number>, cfg: Record<string, unknown> = {}, faltaMs: number | null = DUAS_HORAS) {
+    const t = await montar(cfg)
+    await t.ciclo()
+    t.responder(contagem(hoje, faltaMs))
+    return t
+  }
+
+  it('começa desligado e valida os dois campos', async () => {
+    expect(carregar().auto.cfg).toMatchObject({ outlandLimite: false, outlandDepois: '' })
+    const a = carregar({ storage: { hub_auto_hunt: { outlandLimite: 1, outlandDepois: '  rota-1 ' } } })
+    const b = carregar({ storage: { hub_auto_hunt: { outlandDepois: 5 } } })
+    await tick(); await tick()
+    expect(a.auto.cfg).toMatchObject({ outlandLimite: true, outlandDepois: 'rota-1' })
+    expect(b.auto.cfg.outlandDepois).toBe('')
+  })
+
+  it('só consulta o servidor com a troca, o Só Outland e a opção ligados', async () => {
+    for (const desligado of ['trocarHunt', 'soOutland', 'outlandLimite']) {
+      const t = await montar({ [desligado]: false })
+      await t.auto.avaliar()
+      expect(t.consultas(), desligado).toBe(0)
+    }
+    const t = await montar()
+    await t.auto.avaliar()
+    expect(t.enviados).toEqual([{ t: 'wiki.economia' }])
+  })
+
+  it.each([CHAVE, SHINY_STONE, BICICLETA])('fragmento %i no limite: vai para a melhor hunt de XP viável, de qualquer região', async (id) => {
+    const t = await montarCom({ [id]: 5000 })
+    expect(await t.ciclo()).toBe('kanto-a') // no mesmo instante da consulta: ela não gasta o freio das trocas
+    expect(t.pedidos).toEqual([{ soLiberadas: true, ordem: 'xp', regiao: 'todas' }])
+  })
+
+  it('abaixo do limite, continua na Outland', async () => {
+    const t = await montarCom({ [CHAVE]: 4999, [SHINY_STONE]: 4999, [BICICLETA]: 4999 })
+    expect(await t.ciclo()).toBe('outland-b')
+    expect(t.pedidos).toEqual([{ soLiberadas: true, ordem: 'xp', regiao: 'outland' }])
+  })
+
+  it('conta os mesmos fragmentos que o editor do Hub mostra', () => {
+    expect(Object.keys(carregar().interno.FRAGMENTOS_OUTLAND).map(Number).sort()).toEqual([...FRAGMENTOS_OUTLAND].sort())
+  })
+
+  it('Boss Token e Fragmento de Ovo Shiny no limite não contam', async () => {
+    const t = await montarCom({ [BOSS_TOKEN]: 200_000, [OVO_SHINY]: 1000 })
+    expect(await t.ciclo()).toBe('outland-b')
+  })
+
+  it('com uma hunt escolhida, vai para ela; se não der para caçar lá, para a melhor de XP', async () => {
+    expect(await (await montarCom({ [CHAVE]: 5000 }, { outlandDepois: 'kanto-c' })).ciclo()).toBe('kanto-c')
+    expect(await (await montarCom({ [CHAVE]: 5000 }, { outlandDepois: 'nao-liberada' })).ciclo()).toBe('kanto-a')
+    expect(await (await montarCom({ [CHAVE]: 5000 }, { outlandDepois: 'kanto-ruim' })).ciclo()).toBe('kanto-a')
+  })
+
+  it('a contagem zerou (passou o faltaMs): consulta de novo e volta para a Outland', async () => {
+    const t = await montarCom({ [CHAVE]: 5000 })
+    expect(await t.ciclo()).toBe('kanto-a')
+    t.avancar(DUAS_HORAS - 1)
+    expect(await t.ciclo()).toBe('kanto-a') // ainda é o mesmo dia; já passaram 5 min, então consulta de novo
+    t.responder(contagem({ [CHAVE]: 5000 }, 1))
+    t.avancar(MIN)
+    const antes = t.consultas()
+    expect(await t.ciclo()).toBeNull() // venceu: pergunta e espera a contagem nova
+    expect(t.consultas()).toBe(antes + 1)
+    t.responder(contagem({ [CHAVE]: 3 }, 24 * 60 * MIN))
+    expect(await t.ciclo()).toBe('outland-b')
+  })
+
+  it('espera a primeira contagem por até 10 s, em vez de ir à Outland e voltar; sem resposta, segue como antes', async () => {
+    const t = await montar()
+    expect(await t.ciclo()).toBeNull()
+    t.avancar(9_000)
+    expect(await t.ciclo()).toBeNull()
+    expect(t.pedidos).toEqual([])
+    t.avancar(21_000) // o ciclo seguinte, 30 s depois da consulta
+    expect(await t.ciclo()).toBe('outland-b')
+    expect(t.consultas()).toBe(1)
+    t.avancar(30_000) // servidor calado: consulta a cada minuto, sem segurar mais a troca
+    expect(await t.ciclo()).toBe('outland-b')
+    expect(t.consultas()).toBe(2)
+  })
+
+  it('com a contagem em mãos, consulta a cada 5 minutos', async () => {
+    const t = await montarCom({})
+    t.avancar(4 * MIN)
+    await t.ciclo()
+    expect(t.consultas()).toBe(1)
+    t.avancar(MIN)
+    await t.ciclo()
+    expect(t.consultas()).toBe(2)
+  })
+
+  it('com a conexão fechada, a consulta não conta e a troca não fica esperando', async () => {
+    const t = await montar()
+    const enviar = t.pih.enviar
+    t.pih.enviar = () => false
+    await t.ciclo()
+    expect(t.pedidos).toEqual([{ soLiberadas: true, ordem: 'xp', regiao: 'outland' }])
+    t.pih.enviar = enviar
+    await t.ciclo()
+    expect(t.consultas()).toBe(1)
+  })
+
+  it('a contagem que faltava, ou que muda a decisão, reavalia na hora; a de rotina não refaz o ranking', async () => {
+    const t = await montar()
+    await t.auto.avaliar()
+    const agendados = () => t.timeouts.length
+    let n = agendados()
+    t.responder(contagem({ [CHAVE]: 4000 })) // a primeira, que a troca esperava
+    expect(agendados()).toBe(n + 1)
+    n = agendados()
+    t.responder(contagem({ [CHAVE]: 4100 })) // rotina
+    expect(agendados()).toBe(n)
+    t.responder(contagem({ [CHAVE]: 5000 })) // acabou
+    expect(agendados()).toBe(n + 1)
+    t.responder(contagem({ [CHAVE]: 5000 }))
+    expect(agendados()).toBe(n + 1)
+    t.timeouts.at(-1)!()
+    for (let i = 0; i < 6; i++) await tick()
+    expect(t.enviados.at(-1)).toEqual({ t: 'hunt.select', slug: 'kanto-a' })
+  })
+
+  it('o evento de XP continua mandando: nem consulta', async () => {
+    const evento = { xpTreinadorPct: 100, xpPokemonPct: 100, terminaEm: 9e15 }
+    const t = await montar({ inteligente: true, eventoMinPct: 50 }, { estado: { evento } })
+    expect(await t.ciclo()).toBe('kanto-a')
+    expect(t.consultas()).toBe(0)
+  })
+
+  it('o Modo Pokédex continua mandando, mesmo com o limite acabado', async () => {
+    const hunts = [{ slug: 'johto-dex', nome: 'Dex', nivel: 1, especies: [{ pokeId: 7 }] }]
+    const t = await montar({ modo: 'pokedex' }, {
+      hunts, jogo: { mod: { pokedex: { chavePokedex: (id: number) => id } } },
+      estado: { loja: { vip: true }, pokemons: [{ id: 1, slot: 0, nome: 'Squirtle', stats: {} }] }
+    })
+    t.pih.analisarPokemon = async () => ({ linhas: [{ slug: 'johto-dex', nome: 'Dex', nivel: 1, regiao: 'johto', kph: 100 }] })
+    t.responder(contagem({ [CHAVE]: 5000 }))
+    expect(await t.ciclo()).toBe('johto-dex')
+    expect(t.consultas()).toBe(0)
+  })
+
+  it('avisa o Hub só na virada: quando acaba (com o fragmento e o destino) e quando renova', async () => {
+    const t = await montarCom({ [SHINY_STONE]: 5000 })
+    await t.ciclo()
+    t.avancar(30_000)
+    await t.ciclo()
+    t.avancar(DUAS_HORAS)
+    await t.ciclo()
+    t.responder(contagem({}, 24 * 60 * MIN))
+    await t.ciclo()
+    await t.ciclo()
+    expect(t.textos()).toEqual([
+      'Auto Hunt: acabou o limite de hoje do Fragmento de Shiny Stone na Outland, indo para Kanto A',
+      'Auto Hunt: o limite de drops da Outland renovou, voltando para lá'
+    ])
+  })
+
+  it('recarregar a página não repete o aviso, e "renovou" só sai com a contagem nova em mãos', async () => {
+    const t = await montarCom({ [CHAVE]: 5000 })
+    await t.ciclo()
+    expect(t.textos()).toHaveLength(1)
+    const r = await montar({}, { local: t.local, agora: t.agora() }) // a mesma conta, recarregada
+    await r.ciclo()
+    r.avancar(30_000)
+    expect(await r.ciclo()).toBe('outland-b') // sem resposta não dá para saber: segue como antes, calado
+    r.responder(contagem({ [CHAVE]: 5000 }))
+    r.avancar(5000)
+    expect(await r.ciclo()).toBe('kanto-a')
+    expect(r.textos()).toEqual([])
+    r.responder(contagem())
+    r.avancar(5000)
+    expect(await r.ciclo()).toBe('outland-b')
+    expect(r.textos()).toEqual(['Auto Hunt: o limite de drops da Outland renovou, voltando para lá'])
+  })
+
+  it('servidor calado: depois de 3 consultas sem resposta, pergunta só a cada 5 minutos', async () => {
+    const t = await montar()
+    for (let i = 0; i < 4; i++) { await t.ciclo(); t.avancar(MIN) }
+    expect(t.consultas()).toBe(3)
+    t.avancar(3 * MIN) // 5 minutos depois da última
+    await t.ciclo()
+    expect(t.consultas()).toBe(4)
+  })
+
+  it('desligar a opção com o limite acabado volta para a Outland, sem dizer que renovou', async () => {
+    const t = await montarCom({ [CHAVE]: 5000 })
+    await t.ciclo()
+    t.auto.cfg.outlandLimite = false
+    t.avancar(30_000)
+    expect(await t.ciclo()).toBe('outland-b')
+    expect(t.textos()).toHaveLength(1)
+  })
+
+  it('o rótulo do bloco no jogo mostra o motivo de estar fora da Outland', async () => {
+    const t = await montarCom({ [CHAVE]: 4999 })
+    const rotulo = () => /data-auto="rotulo">([^<]*)</.exec(t.auto.blocoPainel(null))![1]
+    expect(rotulo()).toBe('parcial')
+    t.responder(contagem({ [CHAVE]: 5000 }))
+    expect(rotulo()).toBe('limite da Outland')
+    t.avancar(DUAS_HORAS)
+    expect(rotulo()).toBe('parcial')
+  })
+
+  it('resposta estranha não derruba nada nem tira a conta da Outland', async () => {
+    const t = await montar()
+    await t.ciclo()
+    for (const m of [null, {}, { tetos: 'x' }, { faltaMs: 1000, tetos: [] },
+      { faltaMs: 1000, tetos: [null, {}, { itemId: CHAVE }, { itemId: CHAVE, hoje: 'x', teto: 5000 }, { itemId: CHAVE, hoje: 9, teto: 0 }] }]) t.responder(m)
+    t.avancar(30_000)
+    expect(await t.ciclo()).toBe('outland-b')
+    expect(t.storage.hub_auto_limite).toBeUndefined()
+  })
+
+  it('contagem sem o faltaMs vale até a próxima consulta', async () => {
+    const t = await montarCom({ [CHAVE]: 5000 }, {}, null)
+    expect(await t.ciclo()).toBe('kanto-a')
+    t.avancar(MIN)
+    expect(await t.ciclo()).toBeNull()
+    expect(t.consultas()).toBe(2)
+  })
+
+  it('publica a contagem de hoje para o editor do Hub, só dos fragmentos da Outland', async () => {
+    const t = await montarCom({ [CHAVE]: 1200, [BICICLETA]: 1300, [SHINY_STONE]: 1100, [BOSS_TOKEN]: 9 })
+    expect(t.storage.hub_auto_limite).toEqual({
+      ate: t.agora() + DUAS_HORAS,
+      itens: [{ id: CHAVE, hoje: 1200, teto: 5000 }, { id: BICICLETA, hoje: 1300, teto: 5000 }, { id: SHINY_STONE, hoje: 1100, teto: 5000 }]
+    })
+  })
+
+  it('publica as hunts do jogo para o editor escolher: por região do mapa e nível, só se mudou', async () => {
+    const t = await montar()
+    t.pih.engine = { REGIOES_DO_MAPA: [{ id: 'kanto' }, { id: 'outland' }], regiaoDoMapa: (h: any) => h.area }
+    t.sets.length = 0
+    const hunts = [
+      { slug: 'o1', nome: 'Outland Norte', nivel: 300, area: 'outland', especies: [{ pokeId: 1 }] },
+      { slug: 'k2', nome: 'Rota 2', nivel: 20, area: 'kanto' },
+      { slug: 'k1', nome: 'Rota 1', nivel: 5, area: 'kanto' },
+      { nome: 'sem slug', area: 'kanto' }
+    ]
+    t.handlers.welcome({ hunts })
+    t.handlers.welcome({ hunts })
+    expect(t.sets.filter((s) => 'hub_auto_hunts' in s)).toEqual([{ hub_auto_hunts: [
+      { slug: 'k1', nome: 'Rota 1', nivel: 5, grupo: 'Kanto' },
+      { slug: 'k2', nome: 'Rota 2', nivel: 20, grupo: 'Kanto' },
+      { slug: 'o1', nome: 'Outland Norte', nivel: 300, grupo: 'Outland' }
+    ] }])
   })
 })

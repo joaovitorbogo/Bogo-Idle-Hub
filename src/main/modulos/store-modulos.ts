@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CHAVE_AUTO_HUNT, mesclarAutoHunt } from '../../shared/auto-hunt'
+import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LIMITE, mesclarAutoHunt } from '../../shared/auto-hunt'
 import { CHAVE_PULSO } from '../../shared/pulso'
 import { CHAVE_RI_ESTADO } from '../../shared/rubinidle'
 
@@ -13,7 +13,7 @@ const ID_OK = /^[A-Za-z0-9_-]{1,100}$/
 
 const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** Chaves que nunca vão para o disco (valem só enquanto o Hub está aberto): mudam a cada poucos segundos ou minutos. */
-const SO_MEMORIA: ReadonlySet<string> = new Set([CHAVE_PULSO, CHAVE_RI_ESTADO])
+const SO_MEMORIA: ReadonlySet<string> = new Set([CHAVE_PULSO, CHAVE_RI_ESTADO, CHAVE_AUTO_LIMITE])
 
 /**
  * O chrome.storage.local dos módulos PokeIdle, um por perfil, em `<dir>/<perfilId>.json`.
@@ -70,7 +70,7 @@ export class StoreModulos extends EventEmitter {
   private concluir(perfilId: string, d: Dados, mudancas: Mudancas): void {
     const chaves = Object.keys(mudancas)
     if (chaves.length === 0) return
-    // Só chaves de memória (o pulso de cada minuto, o estado do Rubinidle): não vale reescrever o arquivo da conta por elas.
+    // Só chaves de memória (o pulso de cada minuto, o estado do Rubinidle, o limite da Outland): não vale reescrever o arquivo da conta por elas.
     if (chaves.some((k) => !SO_MEMORIA.has(k))) {
       mkdirSync(this.dir, { recursive: true })
       const arq = this.arquivo(perfilId)

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { criarT } from '../../src/renderer/lib/i18n'
+import { FRAGMENTOS_OUTLAND } from '../../src/shared/auto-hunt'
 import { AVISOS_ITEM_RI, FEITOS_RI, FURIAS_RI, GRADES_RI, HUNTS_RI, PARTES_RI, RAMOS_RI, SOBRAS_RI } from '../../src/shared/rubinidle'
 
 describe('i18n', () => {
@@ -13,6 +14,12 @@ describe('i18n', () => {
 })
 
 describe('textos montados em tempo de execução', () => {
+  it('Auto Hunt: cada fragmento do limite da Outland tem nome', () => {
+    for (const idioma of ['pt-BR', 'en'] as const) {
+      const t = criarT(idioma)
+      expect(FRAGMENTOS_OUTLAND.map((id) => `auto.frag_${id}`).filter((k) => t(k) === k)).toEqual([])
+    }
+  })
   it('Rubinidle: cada parte, raridade, escolha, ramo e contador do editor tem texto', () => {
     const chaves = [
       ...[...PARTES_RI, 'evoluir', ...HUNTS_RI.map((h) => `hunt_${h}`)].flatMap((k) => [`ri.${k}`, `ri.${k}_dica`]),

@@ -87,6 +87,11 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] AutoBoost XP: com uma regra de buff XP (de preferência "Só durante evento de XP") na conta Twitch/Kick vinculada,
   o farm resgata até o buff cobrir o fim do evento (pode passar em até um resgate). Sem regra, o editor do Auto Hunt
   avisa.
+- [ ] Limite do dia da Outland: editor da conta PokeIdle → Auto Hunt → Trocar de hunt sozinho → Só Outland → Sair da
+  Outland quando acabar o limite do dia. Com o jogo aberto nessa conta, em até 1 min aparece "Hoje, no servidor inteiro:
+  Chave N/5.000…" com os mesmos números da janela Estatísticas do jogo (topo da Wiki), e o seletor lista as hunts por
+  região. Quando um dos três chega a 5.000, o Histórico mostra "Auto Hunt: acabou o limite de hoje do …" e a conta vai
+  para a hunt escolhida (ou a melhor de XP); depois da meia-noite de Brasília, "renovou" e ela volta para a Outland.
 - [ ] Passar para o jogo (botão no topo da página do PokeIdle, ao lado de Relatório): a tela lista as contas ligadas com o
   que vai para a janela Automações do jogo em cada uma; "Radar do RMT" vem desmarcado e nada é mandado antes do clique em
   "Passar para N conta(s)".

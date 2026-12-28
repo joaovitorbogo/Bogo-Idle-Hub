@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizarAutoHunt, iconeSeguro, estoqueDe, sanitizarParcial, mesclarAutoHunt } from '../../src/shared/auto-hunt'
+import { normalizarAutoHunt, iconeSeguro, estoqueDe, huntsDe, limiteDe, sanitizarParcial, mesclarAutoHunt } from '../../src/shared/auto-hunt'
 
 describe('normalizarAutoHunt', () => {
   it('aplica padrões e tipos', () => {
@@ -58,5 +58,44 @@ describe('estoqueDe (quantidades publicadas pela página)', () => {
     expect(estoqueDe({ 'ball:1': 12, 'item:7': 0, x: -3, y: 'a', z: 2.7 })).toEqual({ 'ball:1': 12, 'item:7': 0, z: 3 })
     expect(estoqueDe(null)).toEqual({})
     expect(estoqueDe([1, 2])).toEqual({})
+  })
+})
+
+describe('limite do dia da Outland (config)', () => {
+  it('padrões: desligado e, depois do limite, a melhor hunt de XP', () => {
+    expect(normalizarAutoHunt({})).toMatchObject({ outlandLimite: false, outlandDepois: '' })
+  })
+  it('a hunt de depois é um texto curto, sem espaços em volta', () => {
+    expect(normalizarAutoHunt({ outlandLimite: 1, outlandDepois: '  rota-1 ' })).toMatchObject({ outlandLimite: true, outlandDepois: 'rota-1' })
+    expect(normalizarAutoHunt({ outlandDepois: 5 }).outlandDepois).toBe('')
+    expect(normalizarAutoHunt({ outlandDepois: 'x'.repeat(500) }).outlandDepois).toHaveLength(80)
+  })
+  it('parcial e mescla levam os campos novos', () => {
+    expect(sanitizarParcial({ outlandLimite: 1, outlandDepois: null })).toEqual({ outlandLimite: true, outlandDepois: '' })
+    expect(mesclarAutoHunt({ soOutland: true, outlandLimite: true }, { outlandDepois: 'rota-1' })).toEqual({ soOutland: true, outlandLimite: true, outlandDepois: 'rota-1' })
+  })
+})
+
+describe('huntsDe (a lista de hunts que a página publica)', () => {
+  it('mantém só as completas, com o nível em número', () => {
+    const boa = { slug: 'k1', nome: 'Rota 1', nivel: 5, grupo: 'Kanto' }
+    expect(huntsDe([boa, { ...boa, slug: 'k2', nivel: 'x', grupo: undefined }, { slug: 'sem-nome' }, { nome: 'sem slug' }, null, 'x']))
+      .toEqual([boa, { slug: 'k2', nome: 'Rota 1', nivel: 0, grupo: '' }])
+    expect(huntsDe(undefined)).toEqual([])
+    expect(huntsDe({ slug: 'x' })).toEqual([])
+  })
+})
+
+describe('limiteDe (a contagem de hoje que a página publica)', () => {
+  const itens = [{ id: 70011, hoje: 1200, teto: 5000 }, { id: 70012, hoje: 5000, teto: 5000 }]
+  it('contagem de hoje: os fragmentos conhecidos e se algum acabou', () => {
+    expect(limiteDe({ ate: 2000, itens }, 1000)).toEqual({ itens, acabou: true })
+    expect(limiteDe({ ate: 2000, itens: [itens[0], { id: 1, hoje: 9, teto: 9 }] }, 1000)).toEqual({ itens: [itens[0]], acabou: false })
+  })
+  it('vencida (o dia virou), vazia ou estranha: null', () => {
+    expect(limiteDe({ ate: 1000, itens }, 1000)).toBeNull()
+    expect(limiteDe({ ate: 2000, itens: [] }, 1000)).toBeNull()
+    expect(limiteDe({ ate: 2000, itens: [{ id: 70011, hoje: 'x', teto: 5000 }, { id: 70011, hoje: 1, teto: 0 }, null] }, 1000)).toBeNull()
+    for (const v of [null, undefined, [], 'x', { ate: 'x', itens }, { itens }]) expect(limiteDe(v, 1000)).toBeNull()
   })
 })

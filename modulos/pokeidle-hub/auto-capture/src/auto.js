@@ -42,7 +42,7 @@
 
   // modo: 'melhor' | 'pokedex'. pokedexAntes: o arremesso e o pokémon em campo de antes do Modo
   // Pokédex mexer neles, para devolver quando ele sair (D-09); fica salvo para sobreviver a um F5.
-  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, inteligente: false, eventoMinPct: 50, autoBoostXp: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
+  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, outlandLimite: false, outlandDepois: '', inteligente: false, eventoMinPct: 50, autoBoostXp: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
   const lerJson = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
   const salvo = lerJson(CHAVE_CFG, {});
   const cfg = { ...PADRAO, ...salvo, regras: { ...salvo.regras } };
@@ -61,7 +61,18 @@
   // no máximo a cada ESTOQUE_A_CADA_MS (caçando, as bolas mudam várias vezes por minuto).
   const CHAVE_HUB_ESTOQUE = 'hub_auto_estoque';
   const ESTOQUE_A_CADA_MS = 5000;
+  // PATCH Hub: para a opção do limite da Outland no editor: as hunts do jogo (para escolher uma) e a contagem de hoje.
+  const CHAVE_HUB_HUNTS = 'hub_auto_hunts';
+  const CHAVE_HUB_LIMITE = 'hub_auto_limite';
   const armazem = typeof chrome !== 'undefined' && chrome?.storage?.local ? chrome : null;
+  const publicados = new Map(); // chave → o último JSON gravado por `publicar`
+  /** Grava `valor` no storage do perfil, só se mudou. */
+  function publicar(chave, valor) {
+    const j = JSON.stringify(valor);
+    if (!armazem || publicados.get(chave) === j) return;
+    publicados.set(chave, j);
+    Promise.resolve(armazem.storage.local.set({ [chave]: valor })).catch(() => {});
+  }
   const CAMPOS = Object.keys(PADRAO);
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const inteiro = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; };
@@ -69,7 +80,8 @@
   function sanitizar(v) {
     const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const out = {};
-    for (const k of ['trocarHunt', 'soOutland', 'reporEstoque', 'inteligente', 'autoBoostXp']) if (k in o) out[k] = !!o[k];
+    for (const k of ['trocarHunt', 'soOutland', 'outlandLimite', 'reporEstoque', 'inteligente', 'autoBoostXp']) if (k in o) out[k] = !!o[k];
+    if ('outlandDepois' in o) out.outlandDepois = typeof o.outlandDepois === 'string' ? o.outlandDepois.trim().slice(0, 80) : '';
     // PATCH Hub: % mínima do evento de XP do Auto Hunt inteligente (a mesma validação de src/shared/auto-hunt.ts).
     if ('eventoMinPct' in o) {
       const n = Math.round(Number(o.eventoMinPct));
@@ -197,6 +209,9 @@
     Promise.resolve(PIH.carregarJogo?.())
       .then((jogo) => { if (jogo && welcome === m) { loja ??= catalogoDaLoja(jogo); publicarLoja(loja); publicarEstoque(); } })
       .catch(() => {});
+    // PATCH Hub: e as hunts, para escolher a de depois do limite da Outland.
+    const hunts = listaDeHunts(m?.hunts);
+    if (hunts.length) publicar(CHAVE_HUB_HUNTS, hunts);
   });
   PIH.on('campo.init', (m) => {
     vivos.clear();
@@ -460,6 +475,71 @@
     gravarCfg();
   }
 
+  // ---- o limite de drops por dia da Outland ----------------------------------------------
+  // PATCH Hub: o servidor inteiro divide 5.000 de cada fragmento por dia (visto no jogo 1.588.11). A contagem é a da
+  // janela "Estatísticas do jogo": `wiki.economia` pede, `tetosDoDia` responde, com o tempo até zerar. Com Só Outland e
+  // `outlandLimite`, o primeiro fragmento a acabar leva a conta para a hunt de depois do limite (`outlandDepois`, ou a
+  // melhor de XP) até a contagem zerar. Da mesma lista ficam de fora o Boss Token, que também cai lá mas tem limite de
+  // 200 mil e acaba bem depois dos fragmentos, e o Fragmento de Ovo Shiny, que não cai na Outland.
+  const FRAGMENTOS_OUTLAND = { 70011: 'Fragmento de Chave', 70012: 'Fragmento de Shiny Stone', 70013: 'Fragmento de Bicicleta' };
+  const LIMITE_A_CADA_MS = 5 * 60_000; // entre duas consultas, com a contagem de hoje em mãos
+  const LIMITE_SEM_CONTAGEM_MS = 60_000; // e sem ela: a primeira, a virada do dia ou o servidor calado
+  const LIMITE_ESPERA_MS = 10_000; // quanto a troca espera a contagem, para não ir à Outland e voltar
+  let limite = null; // { ate, itens: [{ id, hoje, teto }] }: `ate` é quando a contagem zera, no relógio daqui
+  let limitePedidoEm = 0;
+  let limiteSemResposta = 0; // consultas seguidas sem resposta
+  // O Hub já sabe que acabou: vale até a contagem zerar e sobrevive à recarga da página, para o aviso não se repetir.
+  const CHAVE_AVISADO = 'pokeidle-hunt:auto:limite-avisado';
+  let limiteAvisado = lerJson(CHAVE_AVISADO, 0) > Date.now();
+  const marcarAvisado = (ate) => {
+    limiteAvisado = ate > 0;
+    try { localStorage.setItem(CHAVE_AVISADO, JSON.stringify(ate)); } catch { /* sem armazenamento */ }
+  };
+
+  const usaLimite = () => cfg.trocarHunt && cfg.soOutland && cfg.outlandLimite;
+  const limiteValido = () => !!limite && Date.now() < limite.ate;
+  const fragmentoEsgotado = () => (limiteValido() && limite.itens.find((i) => i.hoje >= i.teto)) || null;
+  const esperandoLimite = () => !limiteValido() && limiteSemResposta === 1 && Date.now() - limitePedidoEm < LIMITE_ESPERA_MS;
+
+  /** Pede a contagem, se está na hora. Vai direto, sem gastar o freio das ações: é só uma leitura. */
+  function consultarLimite() {
+    const agora = Date.now();
+    const calado = limiteSemResposta >= 3; // o servidor não responde: nada de insistir a cada minuto
+    if (agora - limitePedidoEm < (limiteValido() || calado ? LIMITE_A_CADA_MS : LIMITE_SEM_CONTAGEM_MS)) return;
+    if (!PIH.enviar({ t: 'wiki.economia' })) return; // conexão fechada: tenta no próximo ciclo
+    limitePedidoEm = agora;
+    limiteSemResposta++;
+  }
+  PIH.on('tetosDoDia', (m) => {
+    const itens = (Array.isArray(m?.tetos) ? m.tetos : [])
+      .map((x) => ({ id: Number(x?.itemId), hoje: Number(x?.hoje), teto: Number(x?.teto) }))
+      .filter((i) => FRAGMENTOS_OUTLAND[i.id] && i.hoje >= 0 && i.teto > 0);
+    if (!itens.length) return;
+    const esperava = esperandoLimite();
+    const acabado = !!fragmentoEsgotado();
+    limite = { ate: Date.now() + (Number(m.faltaMs) > 0 ? Number(m.faltaMs) : LIMITE_SEM_CONTAGEM_MS), itens };
+    limiteSemResposta = 0;
+    publicar(CHAVE_HUB_LIMITE, limite);
+    if (usaLimite() && (esperava || acabado !== !!fragmentoEsgotado())) reavaliarJa();
+  });
+
+  /** Com o limite acabado: a hunt escolhida no Hub, se dá para caçar nela; senão, a melhor de XP. */
+  function depoisDoLimite(linhas, slug) {
+    const viaveis = (linhas ?? []).filter((l) => !l.inviavel);
+    return viaveis.find((l) => l.slug === slug) ?? viaveis[0];
+  }
+
+  /** As hunts do jogo para o editor do Hub, na ordem das abas do mapa e por nível. */
+  function listaDeHunts(hunts) {
+    const abas = (PIH.engine?.REGIOES_DO_MAPA ?? []).map((r) => r.id);
+    const lista = (hunts ?? []).filter((h) => h?.slug && h.nome).map((h) => {
+      const aba = PIH.engine?.regiaoDoMapa?.(h) ?? '';
+      const pos = abas.indexOf(aba);
+      return { pos: pos < 0 ? abas.length : pos, hunt: { slug: h.slug, nome: h.nome, nivel: Number(h.nivel) || 0, grupo: regiao(aba) } };
+    });
+    return lista.sort((a, b) => a.pos - b.pos || a.hunt.nivel - b.hunt.nivel).map((x) => x.hunt);
+  }
+
   // ---- a hunt ----------------------------------------------------------------------------
 
   // PATCH Hub: Auto Hunt inteligente. Com evento de XP (`eu.evento`) >= eventoMinPct, a melhor hunt de XP em todas
@@ -507,13 +587,28 @@
       plano = null;
       if (pct) restaurarAntes(); // PATCH Hub: o evento devolve o arremesso e o pokémon de antes do Pokédex
     }
-    // PATCH Hub: no evento a busca é em qualquer região (`regiao: 'todas'`), ignorando a aba salva no painel.
-    // Fora dele, o ranking é sempre por XP/h (não pela ordem salva no painel); com Só Outland, só as hunts de
+    // PATCH Hub: o limite do dia da Outland. Sem a contagem, espera um pouco por ela antes de decidir.
+    const usa = !pct && usaLimite();
+    if (usa) {
+      consultarLimite();
+      if (esperandoLimite()) { huntDesejada = null; return; }
+    }
+    const acabou = usa ? fragmentoEsgotado() : null;
+    if (limiteAvisado && !acabou && (!usa || limiteValido())) {
+      if (usa) avisarHub('o limite de drops da Outland renovou, voltando para lá');
+      marcarAvisado(0);
+    }
+    // PATCH Hub: no evento e no limite, a busca é em qualquer região (`regiao: 'todas'`), ignorando a aba salva no
+    // painel. Fora deles, o ranking é sempre por XP/h (não pela ordem salva no painel); com Só Outland, só as hunts de
     // Outland, de onde `escolherTopo` tira a de mais abates/h. `soLiberadas`: o servidor recusa hunt acima do nível.
-    const r = await PIH.analisarAtivo?.(pct ? { soLiberadas: true, ordem: 'xp', regiao: 'todas' }
+    const r = await PIH.analisarAtivo?.(pct || acabou ? { soLiberadas: true, ordem: 'xp', regiao: 'todas' }
       : cfg.soOutland ? { soLiberadas: true, ordem: 'xp', regiao: 'outland' }
         : { soLiberadas: true, ordem: 'xp' });
-    const topo = escolherTopoComEvento(r?.linhas, cfg, pct);
+    const topo = acabou ? depoisDoLimite(r?.linhas, cfg.outlandDepois) : escolherTopoComEvento(r?.linhas, cfg, pct);
+    if (acabou && topo && !limiteAvisado) {
+      marcarAvisado(limite.ate);
+      avisarHub(`acabou o limite de hoje do ${FRAGMENTOS_OUTLAND[acabou.id]} na Outland, indo para ${topo.nome ?? topo.slug}`);
+    }
     huntDesejada = topo && !topo.inviavel && topo.slug !== huntAtual ? topo.slug : null;
   }
 
@@ -633,6 +728,7 @@
   const rotuloEstado = () => {
     const pct = modoEvento();
     if (pct) return `evento +${pct}% XP`; // PATCH Hub
+    if (usaLimite() && !modoPokedex() && fragmentoEsgotado()) return 'limite da Outland'; // PATCH Hub
     return cfg.trocarHunt && cfg.reporEstoque ? 'ligada' : cfg.trocarHunt || cfg.reporEstoque ? 'parcial' : 'desligada';
   };
 
@@ -803,6 +899,6 @@
 
   PIH.auto = {
     blocoPainel, ligarPainel, avaliar, cfg,
-    _interno: { pctEventoXp, escolherTopoComEvento, modoEvento, decidirHunt, escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano, pulso },
+    _interno: { FRAGMENTOS_OUTLAND, pctEventoXp, escolherTopoComEvento, modoEvento, decidirHunt, escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano, pulso },
   };
 })(globalThis);

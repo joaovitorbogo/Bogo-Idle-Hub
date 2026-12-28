@@ -3,6 +3,12 @@ export const CHAVE_AUTO_HUNT = 'hub_auto_hunt'
 export const CHAVE_AUTO_LOJA = 'hub_auto_loja'
 /** `{ chave: quantidade }` dos itens da loja, publicado pela página (com freio de 5 s). */
 export const CHAVE_AUTO_ESTOQUE = 'hub_auto_estoque'
+/** As hunts do jogo, publicadas pela página, para escolher a de depois do limite da Outland. */
+export const CHAVE_AUTO_HUNTS = 'hub_auto_hunts'
+/** A contagem de hoje do limite da Outland, publicada pela página a cada consulta (fica só na memória do Hub). */
+export const CHAVE_AUTO_LIMITE = 'hub_auto_limite'
+/** Os fragmentos da Outland com limite de drops por dia no servidor: Chave, Shiny Stone e Bicicleta. */
+export const FRAGMENTOS_OUTLAND = [70011, 70012, 70013] as const
 /** % mínima do evento de XP para o Auto Hunt inteligente agir (padrão). */
 export const EVENTO_MIN_PADRAO = 50
 
@@ -10,6 +16,10 @@ export interface RegraCompra { min: number; alvo: number }
 export interface AutoHuntCfg {
   trocarHunt: boolean
   soOutland: boolean
+  /** Com Só Outland: quando o primeiro fragmento bate o limite do dia, caça fora da Outland até a contagem zerar. */
+  outlandLimite: boolean
+  /** A hunt (slug) de depois do limite; vazio = a melhor de XP. */
+  outlandDepois: string
   /** Auto Hunt inteligente: com evento de XP >= eventoMinPct, vai para a melhor hunt de XP. */
   inteligente: boolean
   eventoMinPct: number
@@ -22,6 +32,8 @@ export interface AutoHuntCfg {
   pokedexAntes: unknown
 }
 export interface ItemLoja { chave: string; nome: string; preco: number; grupo: string; icone?: string }
+export interface HuntDoJogo { slug: string; nome: string; nivel: number; grupo: string }
+export interface LimiteOutland { itens: { id: number; hoje: number; teto: number }[]; acabou: boolean }
 
 /** O ícone vem do storage que a página grava: o painel só carrega URL https (nada de javascript:, file: ou relativo). */
 export function iconeSeguro(v: unknown): string | undefined {
@@ -37,7 +49,25 @@ export function estoqueDe(v: unknown): Record<string, number> {
   return out
 }
 
+/** As hunts publicadas pela página: só as que têm slug e nome. */
+export function huntsDe(v: unknown): HuntDoJogo[] {
+  if (!Array.isArray(v)) return []
+  return v.filter((h) => typeof h?.slug === 'string' && h.slug && typeof h.nome === 'string')
+    .map((h) => ({ slug: h.slug, nome: h.nome, nivel: Number(h.nivel) || 0, grupo: typeof h.grupo === 'string' ? h.grupo : '' }))
+}
+
+/** A contagem de hoje dos fragmentos da Outland; null se a página ainda não publicou ou se o dia já virou. */
+export function limiteDe(v: unknown, agora: number): LimiteOutland | null {
+  const o = objeto(v)
+  if (!(Number(o.ate) > agora) || !Array.isArray(o.itens)) return null
+  const itens = o.itens.filter((i) => (FRAGMENTOS_OUTLAND as readonly number[]).includes(i?.id) && i.hoje >= 0 && i.teto > 0)
+    .map((i) => ({ id: i.id, hoje: i.hoje, teto: i.teto }))
+  return itens.length ? { itens, acabou: itens.some((i) => i.hoje >= i.teto) } : null
+}
+
 const inteiro = (v: unknown): number => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0 }
+/** O slug de uma hunt; o que não for texto vira vazio. */
+const slugDe = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 80) : '')
 /** % do evento: inteiro de 1 a 1000; inválido = padrão. */
 const pctMin = (v: unknown): number => {
   const n = Math.round(Number(v))
@@ -57,6 +87,8 @@ export function normalizarAutoHunt(v: unknown): AutoHuntCfg {
   return {
     trocarHunt: !!o.trocarHunt,
     soOutland: !!o.soOutland,
+    outlandLimite: !!o.outlandLimite,
+    outlandDepois: slugDe(o.outlandDepois),
     inteligente: !!o.inteligente,
     eventoMinPct: pctMin(o.eventoMinPct),
     autoBoostXp: !!o.autoBoostXp,
@@ -74,7 +106,8 @@ const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'obje
 export function sanitizarParcial(v: unknown): Partial<AutoHuntCfg> {
   const o = objeto(v)
   const out: Partial<AutoHuntCfg> = {}
-  for (const k of ['trocarHunt', 'soOutland', 'reporEstoque', 'inteligente', 'autoBoostXp'] as const) if (k in o) out[k] = !!o[k]
+  for (const k of ['trocarHunt', 'soOutland', 'outlandLimite', 'reporEstoque', 'inteligente', 'autoBoostXp'] as const) if (k in o) out[k] = !!o[k]
+  if ('outlandDepois' in o) out.outlandDepois = slugDe(o.outlandDepois)
   if ('eventoMinPct' in o) out.eventoMinPct = pctMin(o.eventoMinPct)
   if ('modo' in o) out.modo = o.modo === 'pokedex' ? 'pokedex' : 'melhor'
   if ('reservaOuro' in o) out.reservaOuro = inteiro(o.reservaOuro)
