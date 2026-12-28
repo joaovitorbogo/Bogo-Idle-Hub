@@ -42,7 +42,7 @@
 
   // modo: 'melhor' | 'pokedex'. pokedexAntes: o arremesso e o pokémon em campo de antes do Modo
   // Pokédex mexer neles, para devolver quando ele sair (D-09); fica salvo para sobreviver a um F5.
-  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, outlandLimite: false, outlandDepois: '', inteligente: false, eventoMinPct: 50, autoBoostXp: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
+  const PADRAO = { trocarHunt: false, reporEstoque: false, soOutland: false, outlandDegrau: true, outlandLimite: false, outlandDepois: '', inteligente: false, eventoMinPct: 50, autoBoostXp: false, modo: 'melhor', reservaOuro: 5000, regras: {}, pokedexAntes: null };
   const lerJson = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
   const salvo = lerJson(CHAVE_CFG, {});
   const cfg = { ...PADRAO, ...salvo, regras: { ...salvo.regras } };
@@ -80,7 +80,7 @@
   function sanitizar(v) {
     const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const out = {};
-    for (const k of ['trocarHunt', 'soOutland', 'outlandLimite', 'reporEstoque', 'inteligente', 'autoBoostXp']) if (k in o) out[k] = !!o[k];
+    for (const k of ['trocarHunt', 'soOutland', 'outlandDegrau', 'outlandLimite', 'reporEstoque', 'inteligente', 'autoBoostXp']) if (k in o) out[k] = !!o[k];
     if ('outlandDepois' in o) out.outlandDepois = typeof o.outlandDepois === 'string' ? o.outlandDepois.trim().slice(0, 80) : '';
     // PATCH Hub: % mínima do evento de XP do Auto Hunt inteligente (a mesma validação de src/shared/auto-hunt.ts).
     if ('eventoMinPct' in o) {
@@ -183,6 +183,7 @@
   let tentativasHunt = 0; // trocas enviadas para a hunt desejada sem a hunt mudar
   let alvoDasTentativas = null;
   let alarmeTrava = null; // dispara quando a trava de 3 s vence
+  let degrauDesejado = null; // PATCH Hub: o degrau da Outland para onde subir, se a conta não estiver no maior
 
   // O campo da hunt: quais selvagens estão vivos, pelos pacotes `campo.init` e `campo` (as
   // chaves curtas são as do jogo, como em geo.js: `s` slot, `x` morto, `fora` slots que saíram).
@@ -222,6 +223,7 @@
   PIH.on('campo', (m) => {
     aplicarCampo(m);
     tentarTrocarHunt(); // chega várias vezes por segundo: é ele que pega a janela entre ondas
+    tentarDegrau(); // PATCH Hub
   });
   PIH.on('estado', (e) => {
     eu = e;
@@ -234,9 +236,11 @@
       huntAtual = e?.huntSlug ?? null;
       entrouEm = Date.now();
       tentativasHunt = 0;
+      degrauDesejado = null; // PATCH Hub: o próximo ciclo decide de novo, na hunt nova
     }
     vigiarTipoDoDia(e);
     tentarTrocarHunt();
+    tentarDegrau(); // PATCH Hub
     if (Date.now() - ultimaChecagem >= CHECAR_A_CADA_MS) {
       ultimaChecagem = Date.now();
       tentarPokedex();
@@ -540,6 +544,48 @@
     return lista.sort((a, b) => a.pos - b.pos || a.hunt.nivel - b.hunt.nivel).map((x) => x.hunt);
   }
 
+  // ---- o degrau da Outland ---------------------------------------------------------------
+  // PATCH Hub: a Outland tem degraus liberados pelo nível da conta (no jogo 1.588.11 são 40, de ×1 a ×20). Mapa, selvagens
+  // e nível deles são os mesmos em todos: só a chance dos drops raros muda, e o jogo não sobe sozinho. Com `outlandDegrau`,
+  // a conta que está caçando na Outland, com ou sem o Só Outland, vai para o maior que o nível dela libera. Nunca desce.
+  const ESPERA_DEGRAU_MIN_MS = 60_000; // pedido sem efeito: tenta de novo depois de 1, 2, 4, 8 e, daí em diante, 10 min
+  const ESPERA_DEGRAU_MAX_MS = 10 * 60_000;
+  let degrauPedido = null; // o último degrau pedido e quantas vezes (`vezes`), até o jogo confirmar
+
+  /** O maior degrau que o nível libera, se for melhor que o `atual`; senão, null. Quem nunca escolheu está no primeiro. */
+  function degrauParaSubir(escada, nivel, atual) {
+    const degraus = (Array.isArray(escada) ? escada : []).filter((d) => Number.isInteger(d?.tier) && d.mult > 0);
+    const hoje = degraus.find((d) => d.tier === Number(atual)) ?? degraus[0];
+    let melhor = hoje;
+    for (const d of degraus) if (d.nivel <= nivel && d.mult > melhor.mult) melhor = d;
+    return melhor === hoje ? null : melhor;
+  }
+
+  async function decidirDegrau() {
+    if (degrauPedido && Number(eu.outlandTier) === degrauPedido.tier) {
+      avisarHub(`subiu para a ${degrauPedido.rotulo} (drops raros ×${nf.format(degrauPedido.mult)})`);
+      degrauPedido = null;
+    }
+    degrauDesejado = null;
+    const hunt = huntPorSlug(huntAtual);
+    if (!hunt || PIH.engine?.regiaoDoMapa?.(hunt) !== 'outland') return;
+    const escada = welcome.outlandTiers ?? (await PIH.carregarJogo())?.mod?.degraus?.OUTLAND_TIERS;
+    degrauDesejado = degrauParaSubir(escada, eu.level, eu.outlandTier);
+  }
+
+  /** Manda o pedido pendente nas mesmas horas em que o jogo deixa trocar de hunt. Roda a cada estado e pacote de campo. */
+  function tentarDegrau() {
+    if (!degrauDesejado || !cfg.trocarHunt || !cfg.outlandDegrau) return;
+    if (eu.noCentro || eu.safari?.dentro || eu.casa?.dentro || eu.boss?.arena) return;
+    if (Date.now() - entrouEm < PORTA_HUNT_MS || !saidaLivre()) return;
+    const { tier, rotulo } = degrauDesejado;
+    const vezes = degrauPedido?.tier === tier ? degrauPedido.vezes : 0;
+    const espera = Math.min(ESPERA_DEGRAU_MAX_MS, ESPERA_DEGRAU_MIN_MS * 2 ** vezes);
+    if (!enviarComEspera(`degrau:${tier}`, { t: 'outland.tier', tier }, espera)) return;
+    degrauPedido = { ...degrauDesejado, vezes: vezes + 1 };
+    if (vezes === 3) avisarHub(`o jogo não aceitou subir para a ${rotulo}; sigo tentando de tempos em tempos`);
+  }
+
   // ---- a hunt ----------------------------------------------------------------------------
 
   // PATCH Hub: Auto Hunt inteligente. Com evento de XP (`eu.evento`) >= eventoMinPct, a melhor hunt de XP em todas
@@ -691,6 +737,8 @@
         await decidirHunt();
         tentarTrocarHunt();
         tentarPokedex();
+        await decidirDegrau(); // PATCH Hub
+        tentarDegrau();
       }
       if (welcome) { loja ??= catalogoDaLoja(await PIH.carregarJogo()); publicarLoja(loja); }
       await comprarSePreciso();
@@ -899,6 +947,6 @@
 
   PIH.auto = {
     blocoPainel, ligarPainel, avaliar, cfg,
-    _interno: { FRAGMENTOS_OUTLAND, pctEventoXp, escolherTopoComEvento, modoEvento, decidirHunt, escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano, pulso },
+    _interno: { FRAGMENTOS_OUTLAND, degrauParaSubir, pctEventoXp, escolherTopoComEvento, modoEvento, decidirHunt, escolherTopo, gravarCfg, publicarLoja, publicarEstoque, catalogoDaLoja, decidirCompra, tentarTrocarHunt, comprarSePreciso, planejarPokedex, tentarPokedex, plano: () => plano, pulso },
   };
 })(globalThis);

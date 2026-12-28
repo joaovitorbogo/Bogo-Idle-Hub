@@ -61,7 +61,8 @@
 
   // Fora da lista acima de propósito: se o jogo tirar um destes módulos, a conta segue sem ele.
   // O de Orre saiu no 1.519.0: os clones (13xxx) já vêm com os golpes do nacional no creatures.json.
-  const MODULOS_OPCIONAIS = { sazonal: 'shared/dia-sazonal.mjs', golpesOrre: 'shared/herdar-golpes-orre.mjs' };
+  // PATCH Hub: `degraus` é a lista de degraus da Outland do cliente, para quando o servidor não manda a dele no welcome.
+  const MODULOS_OPCIONAIS = { sazonal: 'shared/dia-sazonal.mjs', golpesOrre: 'shared/herdar-golpes-orre.mjs', degraus: 'shared/outland-tiers.mjs' };
 
   async function carregarModulos() {
     const pares = await Promise.all([

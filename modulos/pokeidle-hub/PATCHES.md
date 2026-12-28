@@ -218,3 +218,18 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   memória do Hub). Avisa o Hub só na virada: "acabou o limite de hoje do … na Outland, indo para …" e "o limite de drops
   da Outland renovou, voltando para lá"; o que já foi avisado fica no localStorage até a contagem zerar, para a recarga
   da página não repetir. O rótulo do bloco mostra "limite da Outland".
+
+## Patch: subir para o maior degrau da Outland — `auto-capture/src/auto.js`, `game.js`
+
+- A Outland tem degraus liberados pelo nível da conta (no 1.588.11 são 40: do `tier` 101, nível 150 e ×1, ao 140, nível
+  65.000 e ×20). Mapa, selvagens e nível deles são os mesmos em todos: só muda a chance do Boss Token, dos fragmentos e
+  do Osso do Sacrifício. A escolha é da conta (`eu.outlandTier`; sem ela, o primeiro), feita no seletor da Outland do
+  Mapa, que manda `{ t: 'outland.tier', tier }`. O jogo não sobe sozinho, nem pelas Automações dele. Conferido no cliente
+  em 27/12/2026; a resposta do servidor numa conta logada, não.
+- `auto.js`: config nova `outlandDegrau` em `hub_auto_hunt`, ligada por padrão (não gasta nada). Com `trocarHunt` e a hunt
+  atual na Outland (com ou sem o Só Outland), o ciclo de 30 s escolhe o maior degrau que o nível libera e pede, se for
+  melhor que o atual. Nunca desce. O pedido sai depois da troca de hunt e nas mesmas condições dela: saída liberada, 12 s
+  depois de entrar, fora do centro, do Safari, da casa e do boss, com o freio das ações.
+- A lista é a do `welcome.outlandTiers`; sem ela, a do módulo do cliente (`game.js`: `degraus` em `MODULOS_OPCIONAIS`).
+- Só vale como feito quando o estado traz o degrau pedido: aí avisa o Hub "subiu para a Outland N (drops raros ×M)". Sem
+  efeito, pede de novo depois de 1, 2, 4, 8 e, daí em diante, 10 min; no quarto pedido, avisa uma vez que o jogo não aceitou.

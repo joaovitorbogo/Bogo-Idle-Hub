@@ -104,3 +104,37 @@ describe('hook.js + auto.js: o ciclo do limite da Outland pelo socket do jogo', 
     ])
   })
 })
+
+describe('hook.js + engine.js + auto.js: o degrau da Outland pelo socket do jogo', () => {
+  const degrau = (n: number, nivel: number, mult: number) => ({ tier: 100 + n, numero: n, rotulo: `Outland ${n}`, nivel, mult })
+
+  it('o game.js carrega a lista de degraus do cliente com o nome que o auto.js lê, sem exigir que ela exista', () => {
+    const opcionais = /MODULOS_OPCIONAIS = (\{.*\});/.exec(script('game.js'))![1]
+    expect(vm.runInNewContext(`(${opcionais})`)).toMatchObject({ degraus: 'shared/outland-tiers.mjs' })
+    expect(script('auto.js')).toContain('mod?.degraus?.OUTLAND_TIERS')
+  })
+
+  it('a conta passa de nível caçando na Outland: pede o degrau novo uma vez e avisa quando o jogo confirma', async () => {
+    const p = pagina(['hook.js', 'engine.js', 'auto.js'], { trocarHunt: true, soOutland: true })
+    p.PIH.analisarAtivo = async () => ({ linhas: [{ slug: 'outland-b', nome: 'Outland B', regiao: 'outland', kph: 900 }] })
+    p.PIH.carregarJogo = async () => null
+    p.ws.receber({
+      t: 'welcome', outlandTiers: [degrau(1, 150, 1), degrau(2, 500, 1.1), degrau(3, 750, 1.15)],
+      hunts: [{ slug: 'outland-b', nome: 'Outland B', nivel: 150, area: 'outland', especies: [] }]
+    })
+    const ciclo = async (eu: Record<string, unknown>) => {
+      p.PIH.emit('estado', { huntSlug: 'outland-b', ...eu })
+      p.avancar(30_000)
+      await p.PIH.auto.avaliar()
+    }
+
+    await ciclo({ level: 499 })
+    expect(p.ws.enviados).toEqual([])
+    await ciclo({ level: 500 })
+    expect(p.ws.enviados).toEqual([{ t: 'outland.tier', tier: 102 }])
+    await ciclo({ level: 501, outlandTier: 102 })
+    await ciclo({ level: 502, outlandTier: 102 })
+    expect(p.ws.enviados).toHaveLength(1)
+    expect(p.reports).toEqual(['Auto Hunt: subiu para a Outland 2 (drops raros ×1,1)'])
+  })
+})

@@ -16,6 +16,8 @@ export interface RegraCompra { min: number; alvo: number }
 export interface AutoHuntCfg {
   trocarHunt: boolean
   soOutland: boolean
+  /** Caçando na Outland, sobe sozinho para o maior degrau que o nível libera (só muda a chance dos drops raros). */
+  outlandDegrau: boolean
   /** Com Só Outland: quando o primeiro fragmento bate o limite do dia, caça fora da Outland até a contagem zerar. */
   outlandLimite: boolean
   /** A hunt (slug) de depois do limite; vazio = a melhor de XP. */
@@ -87,6 +89,7 @@ export function normalizarAutoHunt(v: unknown): AutoHuntCfg {
   return {
     trocarHunt: !!o.trocarHunt,
     soOutland: !!o.soOutland,
+    outlandDegrau: o.outlandDegrau === undefined ? true : !!o.outlandDegrau,
     outlandLimite: !!o.outlandLimite,
     outlandDepois: slugDe(o.outlandDepois),
     inteligente: !!o.inteligente,
@@ -106,7 +109,7 @@ const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'obje
 export function sanitizarParcial(v: unknown): Partial<AutoHuntCfg> {
   const o = objeto(v)
   const out: Partial<AutoHuntCfg> = {}
-  for (const k of ['trocarHunt', 'soOutland', 'outlandLimite', 'reporEstoque', 'inteligente', 'autoBoostXp'] as const) if (k in o) out[k] = !!o[k]
+  for (const k of ['trocarHunt', 'soOutland', 'outlandDegrau', 'outlandLimite', 'reporEstoque', 'inteligente', 'autoBoostXp'] as const) if (k in o) out[k] = !!o[k]
   if ('outlandDepois' in o) out.outlandDepois = slugDe(o.outlandDepois)
   if ('eventoMinPct' in o) out.eventoMinPct = pctMin(o.eventoMinPct)
   if ('modo' in o) out.modo = o.modo === 'pokedex' ? 'pokedex' : 'melhor'

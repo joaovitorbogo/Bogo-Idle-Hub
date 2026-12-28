@@ -100,6 +100,7 @@
       </div>
     {/if}
     {#if cfg.trocarHunt}
+      <label class="check" title={$t('auto.degrau_dica')}><input type="checkbox" checked={cfg.outlandDegrau} onchange={(e) => salvar({ outlandDegrau: e.currentTarget.checked })} /> {$t('auto.degrau')}</label>
       <label class="check" title={$t('auto.inteligente_dica')}><input type="checkbox" checked={cfg.inteligente} onchange={(e) => salvar({ inteligente: e.currentTarget.checked })} /> {$t('auto.inteligente')}</label>
       {#if cfg.inteligente}
         <div class="compras">

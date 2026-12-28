@@ -99,3 +99,16 @@ describe('limiteDe (a contagem de hoje que a página publica)', () => {
     for (const v of [null, undefined, [], 'x', { ate: 'x', itens }, { itens }]) expect(limiteDe(v, 1000)).toBeNull()
   })
 })
+
+describe('o maior degrau da Outland (config)', () => {
+  it('vem ligado, também nas contas de antes da opção; só quem desmarcou fica sem', () => {
+    expect(normalizarAutoHunt({}).outlandDegrau).toBe(true)
+    expect(normalizarAutoHunt({ trocarHunt: true, soOutland: true }).outlandDegrau).toBe(true)
+    expect(normalizarAutoHunt({ outlandDegrau: false }).outlandDegrau).toBe(false)
+  })
+  it('parcial e mescla levam o campo, sem preencher o padrão', () => {
+    expect(sanitizarParcial({ outlandDegrau: false })).toEqual({ outlandDegrau: false })
+    expect(sanitizarParcial({ trocarHunt: true })).toEqual({ trocarHunt: true })
+    expect(mesclarAutoHunt({ outlandDegrau: false }, { soOutland: true })).toEqual({ outlandDegrau: false, soOutland: true })
+  })
+})

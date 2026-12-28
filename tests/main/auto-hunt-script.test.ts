@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import vm from 'node:vm'
@@ -712,5 +712,200 @@ describe('auto.js: limite de drops por dia da Outland', () => {
       { slug: 'k2', nome: 'Rota 2', nivel: 20, grupo: 'Kanto' },
       { slug: 'o1', nome: 'Outland Norte', nivel: 300, grupo: 'Outland' }
     ] }])
+  })
+})
+
+describe('auto.js: o maior degrau da Outland', () => {
+  const MIN = 60_000
+  // Os primeiros dos 40 degraus do jogo, na forma em que ele os manda.
+  const ESCADA = [[150, 1], [500, 1.1], [750, 1.15], [1000, 1.25], [1250, 1.3], [1500, 1.5], [1800, 1.65], [2000, 1.85], [2250, 2]]
+    .map(([nivel, mult], i) => ({ tier: 101 + i, numero: i + 1, rotulo: `Outland ${i + 1}`, nivel, mult }))
+  const HUNTS = [['kanto-a', 'kanto'], ['outland-b', 'outland'], ['outland-c', 'outland']].map(([slug, area]) => ({ slug, nome: slug, nivel: 5, area }))
+
+  describe('degrauParaSubir', () => {
+    const subir = (nivel: unknown, atual?: unknown, escada: unknown = ESCADA) => carregar().interno.degrauParaSubir(escada, nivel, atual)?.tier ?? null
+
+    it('o de maior multiplicador que o nível libera', () => {
+      expect([500, 1999, 2000, 99_999].map((n) => subir(n, 101))).toEqual([102, 107, 108, 109])
+    })
+    it('quem nunca escolheu, ou tem um degrau que a lista não conhece, está no primeiro', () => {
+      expect([subir(2000), subir(2000, null), subir(2000, 3)]).toEqual([108, 108, 108])
+      expect(subir(150)).toBeNull()
+    })
+    it('nada a subir: já está no maior, está acima dele ou não tem nível para a Outland', () => {
+      expect([subir(2000, 108), subir(2000, 109), subir(149), subir(undefined)]).toEqual([null, null, null, null])
+    })
+    it('não depende da ordem da lista nem cai com uma lista estranha', () => {
+      expect(subir(2000, 101, [ESCADA[7], ESCADA[0], ESCADA[3]])).toBe(108)
+      for (const escada of [null, {}, 'x', [], [null, {}, { tier: 108 }, { tier: 'x', mult: 2, nivel: 1 }]]) expect(subir(2000, 101, escada)).toBeNull()
+    })
+  })
+
+  async function montar(cfg: Record<string, unknown> = {}, opts: { estado?: Record<string, unknown>; escada?: unknown; jogo?: unknown; melhor?: string } = {}) {
+    let agora = 1_000_000_000
+    const t = carregar({ agora: () => agora, jogo: opts.jogo, storage: { hub_auto_hunt: { trocarHunt: true, ...cfg } } })
+    await tick(); await tick()
+    const pih = t.pih as any
+    const enviados: any[] = []
+    let eu: Record<string, unknown> = { huntSlug: 'outland-b', level: 2000, ...opts.estado }
+    pih.enviar = (m: unknown) => { enviados.push(m); return true }
+    pih.engine = { regiaoDoMapa: (h: any) => h.area }
+    pih.analisarAtivo = async () => ({ linhas: [{ slug: opts.melhor ?? eu.huntSlug, regiao: 'outland', kph: 1 }] })
+    /** O estado que o jogo manda, com o que mudou desde o último. */
+    const estado = (mudou: Record<string, unknown> = {}) => { eu = { ...eu, ...mudou }; t.handlers.estado(eu) }
+    t.handlers.welcome({ hunts: HUNTS, outlandTiers: 'escada' in opts ? opts.escada : ESCADA })
+    estado()
+    agora += MIN // já passou da porta de 12 s da última entrada
+    return {
+      ...t, enviados, estado, agora: () => agora, avancar: (ms: number) => { agora += ms },
+      /** Em combate: a saída da hunt está fechada. */
+      lutar: () => estado({ ondaSeq: 7, combateOndaSeq: 7, centroLivreEm: agora + 60 * MIN }),
+      degraus: () => enviados.filter((m) => m.t === 'outland.tier').map((m) => m.tier),
+      textos: () => t.reports.map((r: any) => r.texto)
+    }
+  }
+
+  it('vem ligado, também na conta de antes da opção, e respeita quem desligar', async () => {
+    const antiga = carregar({ storage: { hub_auto_hunt: { trocarHunt: true } } })
+    const desligada = carregar({ storage: { hub_auto_hunt: { outlandDegrau: false } } })
+    await tick(); await tick()
+    expect([carregar(), antiga, desligada].map((t) => t.auto.cfg.outlandDegrau)).toEqual([true, true, false])
+  })
+
+  it.each([true, false])('caçando na Outland, sobe para o maior que o nível libera (Só Outland: %s)', async (soOutland) => {
+    const t = await montar({ soOutland })
+    await t.auto.avaliar()
+    expect(t.enviados).toEqual([{ t: 'outland.tier', tier: 108 }])
+  })
+
+  it('já no maior, fora da Outland, com a opção desligada ou sem a troca automática: não manda nada', async () => {
+    const casos = {
+      'já no maior': await montar({}, { estado: { outlandTier: 108 } }),
+      'fora da Outland': await montar({}, { estado: { huntSlug: 'kanto-a' } }),
+      'opção desligada': await montar({ outlandDegrau: false }),
+      'sem a troca automática': await montar({ trocarHunt: false })
+    }
+    for (const [nome, t] of Object.entries(casos)) {
+      await t.auto.avaliar()
+      t.estado()
+      expect(t.enviados, nome).toEqual([])
+    }
+  })
+
+  it.each<[string, (t: Awaited<ReturnType<typeof montar>>) => void]>([
+    ['a onda acabou', (t) => t.handlers.campo({ mobs: [{ s: 1, x: true }, { s: 2, x: true }] })],
+    ['a onda nova ainda não levou golpe', (t) => t.estado({ ondaSeq: 8 })]
+  ])('em combate, espera a hora em que o jogo deixa sair da hunt: %s', async (_nome, liberar) => {
+    const t = await montar()
+    t.lutar()
+    await t.auto.avaliar()
+    t.handlers.campo({ mobs: [{ s: 1 }, { s: 2 }] })
+    t.estado()
+    expect(t.enviados).toEqual([])
+    liberar(t)
+    expect(t.degraus()).toEqual([108])
+  })
+
+  it('logo depois de entrar na hunt, espera os 12 s', async () => {
+    const t = await montar()
+    t.estado({ huntSlug: 'outland-c' })
+    t.avancar(5_000)
+    await t.auto.avaliar()
+    expect(t.enviados).toEqual([])
+    t.avancar(7_000)
+    t.estado()
+    expect(t.degraus()).toEqual([108])
+  })
+
+  it.each([
+    ['no centro', { noCentro: true }], ['no Safari', { safari: { dentro: true } }], ['em casa', { casa: { dentro: 'c1' } }], ['no boss', { boss: { arena: { key: 'b1' } } }]
+  ])('%s, espera voltar para a hunt', async (_onde, estado) => {
+    const t = await montar({}, { estado })
+    await t.auto.avaliar()
+    expect(t.enviados).toEqual([])
+    t.estado({ noCentro: false, safari: null, casa: null, boss: null })
+    expect(t.degraus()).toEqual([108])
+  })
+
+  it('avisa quando o jogo confirma, uma vez só, e não pede de novo', async () => {
+    const t = await montar()
+    await t.auto.avaliar()
+    expect(t.textos()).toEqual([]) // pedir ainda não é subir
+    t.estado({ outlandTier: 108 })
+    for (let i = 0; i < 10; i++) { t.avancar(30_000); await t.auto.avaliar() }
+    expect(t.textos()).toEqual(['Auto Hunt: subiu para a Outland 8 (drops raros ×1,85)'])
+    expect(t.degraus()).toEqual([108])
+  })
+
+  it('passou de nível: pede o próximo já no ciclo seguinte', async () => {
+    const t = await montar()
+    await t.auto.avaliar()
+    t.estado({ outlandTier: 108, level: 2250 })
+    t.avancar(30_000)
+    await t.auto.avaliar()
+    expect(t.degraus()).toEqual([108, 109])
+  })
+
+  it('o jogo não aceitou: insiste cada vez menos e avisa uma vez só', async () => {
+    const t = await montar()
+    const quando: number[] = [] // em minutos
+    const avisouEm: number[] = []
+    for (let s = 0; s < 3600; s += 30) {
+      const [mandados, avisos] = [t.enviados.length, t.textos().length]
+      await t.auto.avaliar()
+      if (t.enviados.length > mandados) quando.push(s / 60)
+      if (t.textos().length > avisos) avisouEm.push(s / 60)
+      t.avancar(30_000)
+    }
+    expect(quando).toEqual([0, 1, 3, 7, 15, 25, 35, 45, 55])
+    expect(avisouEm).toEqual([7]) // depois de três pedidos sem efeito
+    expect(t.textos()).toEqual(['Auto Hunt: o jogo não aceitou subir para a Outland 8; sigo tentando de tempos em tempos'])
+  })
+
+  it('com uma troca de hunt pendente, ela vai na frente', async () => {
+    const t = await montar({}, { melhor: 'outland-c' })
+    await t.auto.avaliar()
+    expect(t.enviados).toEqual([{ t: 'hunt.select', slug: 'outland-c' }])
+    t.estado({ huntSlug: 'outland-c' })
+    t.avancar(30_000)
+    await t.auto.avaliar()
+    expect(t.enviados.slice(1)).toEqual([{ t: 'outland.tier', tier: 108 }])
+  })
+
+  it('saiu da Outland antes de mandar: o pedido não sai', async () => {
+    const t = await montar()
+    t.lutar()
+    await t.auto.avaliar()
+    t.estado({ huntSlug: 'kanto-a', ondaSeq: 8 })
+    t.avancar(MIN)
+    t.estado()
+    expect(t.enviados).toEqual([])
+  })
+
+  it.each([{ outlandDegrau: false }, { trocarHunt: false }])('desligou no Hub antes de mandar (%o): o pedido não sai', async (mudou) => {
+    const t = await montar()
+    t.lutar()
+    await t.auto.avaliar()
+    for (const cb of t.ouvintes) cb({ hub_auto_hunt: { newValue: { trocarHunt: true, ...mudou } } })
+    t.estado({ ondaSeq: 8 })
+    expect(t.enviados).toEqual([])
+  })
+
+  it('se o servidor não manda a lista, usa a do próprio jogo', async () => {
+    const t = await montar({}, { escada: undefined, jogo: { mod: { degraus: { OUTLAND_TIERS: ESCADA } } } })
+    await t.auto.avaliar()
+    expect(t.degraus()).toEqual([108])
+  })
+
+  it('sem lista nenhuma, ou com a carga do jogo falhando, o resto do ciclo segue igual', async () => {
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const semLista = await montar({}, { escada: null, jogo: { mod: { degraus: null } }, melhor: 'outland-c' })
+    await semLista.auto.avaliar()
+    expect(erro).not.toHaveBeenCalled() // um erro aqui pularia a compra, que vem depois
+    const semJogo = await montar({}, { escada: null, melhor: 'outland-c' })
+    semJogo.pih.carregarJogo = () => Promise.reject(new Error('fora do ar'))
+    await semJogo.auto.avaliar()
+    erro.mockRestore()
+    for (const t of [semLista, semJogo]) expect(t.enviados).toEqual([{ t: 'hunt.select', slug: 'outland-c' }])
   })
 })
