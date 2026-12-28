@@ -24,7 +24,8 @@
   import { contasParaRemover } from '../../shared/canais'
   import { chavesModulosReplicadas, planoReplicacao } from '../../shared/replicar'
 
-  let { id, onfechar }: { id: string; onfechar: () => void } = $props()
+  // `onpassar` fecha o editor e abre a janela "Passar para o jogo" no lugar dele.
+  let { id, onfechar, onpassar }: { id: string; onfechar: () => void; onpassar: () => void } = $props()
 
   const existente = $dados?.perfis.find((p) => p.id === id)
   const novo = !existente
@@ -131,7 +132,8 @@
 
   // "Outros": jogo fora dos sugeridos (sem automação), pelo link. Vira um jogo do catálogo ao salvar.
   let linkJogo = $state('')
-  async function salvar() {
+  /** `fechar` só é chamado com tudo salvo; com erro o editor fica aberto. */
+  async function salvar(fechar = onfechar) {
     if (!rascunho.apelido.trim()) { erro = $t('editor.apelido_obrigatorio'); return }
     if (novo && rascunho.gameId === JOGO_OUTRO) {
       if (!linkJogo.trim()) { erro = $t('editor.link_obrigatorio'); return }
@@ -166,7 +168,7 @@
       if (novo && final.gameId === JOGO_POKEIDLE && autoHuntPendente) await gravarModulos(final.id, { [CHAVE_AUTO_HUNT]: autoHuntPendente })
       if (novo && final.gameId === JOGO_ONEPIECE && opPendente) await gravarModulos(final.id, { [CHAVE_OP_AUTO]: opPendente })
       if (novo && final.gameId === JOGO_RUBINIDLE && riPendente) await gravarModulos(final.id, { [CHAVE_RI_AUTO]: riPendente })
-      salvo = true; onfechar()
+      salvo = true; fechar()
     } catch (e) { erro = (e as Error).message }
   }
   async function remover() {
@@ -342,6 +344,14 @@
     {#if ehPokeIdle}
       <Secao titulo={$t('modulos.titulo')} chave="modulos" resumo={resumoModulos}>
         {#if extPokeIdle}<p class="aviso">{$t('modulos.aviso_ext')}</p>{/if}
+        <!-- Salva e fecha antes de abrir: a janela desliga módulos desta conta, e o Salvar daqui os religaria com o rascunho.
+             `type="button"` para o Enter dos campos continuar sendo o Salvar do rodapé. -->
+        {#if existente}
+          <div class="passar">
+            <span class="mudo">{$t('pj.botao_dica')}</span>
+            <button type="button" onclick={(e) => { if (e.currentTarget.form?.reportValidity()) void salvar(onpassar) }}>{$t('pj.salvar_e_passar')}</button>
+          </div>
+        {/if}
         {#each MODULOS_POKEIDLE as m (m.id)}
           <label class="check modulo"><input type="checkbox" role="switch" checked={flags[m.id]}
             onchange={(e) => mudarModulo(m.id, e.currentTarget.checked)} />
@@ -444,6 +454,9 @@
   label.modulo input { margin-top: 2px; }
   label.modulo > span { display: flex; flex-direction: column; gap: 2px; }
   .aviso { color: var(--aviso, #f0b429); font-size: 12px; margin: 0; }
+  .passar { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px; }
+  .passar .mudo { flex: 1; min-width: 0; }
+  .passar button { flex: none; }
   .social { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 6px; background: var(--campo); border-left: 3px solid var(--info, #5aa9ff); font-size: 12px; color: var(--texto2); }
   .social strong { color: var(--texto); font-size: 12px; }
   .social ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }

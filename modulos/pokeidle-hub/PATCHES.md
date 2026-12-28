@@ -144,7 +144,7 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   Grava em `localStorage['hub-precos-drops']` o menor anúncio em gemas (`minOrb`) de cada drop de `DROPS_SESSAO`
   (importado do `sessao-hunt.mjs` do jogo) e a cotação de saque das gemas (`precos.saque`). Só leitura; o Hub calcula
   gemas/h e US$/h dos drops em `src/shared/valor-drops.ts`.
-- `para-o-jogo/para-o-jogo.js` — o botão **"Passar para o jogo"** do topo da página do PokeIdle: grava na janela
+- `para-o-jogo/para-o-jogo.js` — o botão **"Passar para o jogo"** do painel (Início, topo da página do jogo e editor da conta): grava na janela
   Automações do próprio jogo o que já está configurado no Hub. Não é um módulo: fica fora do manifesto, não roda
   sozinho e só entra na página no clique do botão, por `executeJavaScript` (`src/main/modulos/para-o-jogo.ts`).
   `ler` devolve o retrato da conta (o que o hook.js já guardou do `welcome` e do `estado`), a conversão é pura e fica em
@@ -225,7 +225,7 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   65.000 e ×20). Mapa, selvagens e nível deles são os mesmos em todos: só muda a chance do Boss Token, dos fragmentos e
   do Osso do Sacrifício. A escolha é da conta (`eu.outlandTier`; sem ela, o primeiro), feita no seletor da Outland do
   Mapa, que manda `{ t: 'outland.tier', tier }`. O jogo não sobe sozinho, nem pelas Automações dele. Conferido no cliente
-  em 27/12/2026; a resposta do servidor numa conta logada, não.
+  e numa conta logada em 27/12/2026: o servidor aceita.
 - `auto.js`: config nova `outlandDegrau` em `hub_auto_hunt`, ligada por padrão (não gasta nada). Com `trocarHunt` e a hunt
   atual na Outland (com ou sem o Só Outland), o ciclo de 30 s escolhe o maior degrau que o nível libera e pede, se for
   melhor que o atual. Nunca desce. O pedido sai depois da troca de hunt e nas mesmas condições dela: saída liberada, 12 s

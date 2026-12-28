@@ -41,6 +41,7 @@
 
   let monitorAberto = $state(false)
   let passarAberto = $state(false)
+  const abrirPassar = () => { passarAberto = true }
   const modalAberto = $derived($editor !== undefined || monitorAberto || passarAberto)
   const focoEfetivo = $derived(($perfisVisiveis.find((p) => p.id === $focoId) ?? $perfisVisiveis[0])?.id)
   const idsAba = $derived($perfisVisiveis.map((p) => p.id))
@@ -88,9 +89,9 @@
     <div class="coluna">
       <div class="conteudo">
         {#if $pagina === 'inicio'}
-          <Inicio onrelatorio={alternarRelatorio} {relatorioAberto} />
+          <Inicio onrelatorio={alternarRelatorio} {relatorioAberto} onpassar={abrirPassar} />
         {:else if $pagina === 'jogo'}
-          <TopoJogo {relatorioAberto} onrelatorio={alternarRelatorio} onpassar={() => { passarAberto = true }} />
+          <TopoJogo {relatorioAberto} onrelatorio={alternarRelatorio} onpassar={abrirPassar} />
           <div class="jogo">
             <main>
               {#key remedir}
@@ -113,7 +114,7 @@
     </div>
   </div>
 
-  {#if $editor !== undefined}<EditorPerfil id={$editor} onfechar={() => editor.set(undefined)} />{/if}
+  {#if $editor !== undefined}<EditorPerfil id={$editor} onfechar={() => editor.set(undefined)} onpassar={() => { editor.set(undefined); abrirPassar() }} />{/if}
   {#if passarAberto}<ParaOJogo onfechar={() => { passarAberto = false }} />{/if}
 {/if}
 

@@ -2,6 +2,7 @@
   // Tela Início: faixa de situação com os cartões (contas, Twitch, Kick, extensões, atividade), resumo das contas
   // com as estatísticas da sessão de hunt, monitor de CPU/RAM e o farming de hoje com as lives que estão tocando.
   import type { PartesMemoria } from '../../shared/ipc'
+  import { JOGO_POKEIDLE } from '../../shared/modulos'
   import { RELATORIO_PADRAO } from '../../shared/sessao-jogo'
   import { onDestroy } from 'svelte'
   import { dados, estados, estadosStream, estatisticas, focar, historicoPerf, irPara, jogos, novidades, perf, plataformas, resumo } from '../lib/stores'
@@ -13,7 +14,7 @@
   import IconeStream from './IconeStream.svelte'
   import Icone from './Icone.svelte'
 
-  let { relatorioAberto, onrelatorio }: { relatorioAberto: boolean; onrelatorio: () => void } = $props()
+  let { relatorioAberto, onrelatorio, onpassar }: { relatorioAberto: boolean; onrelatorio: () => void; onpassar: () => void } = $props()
 
   const ram = (mb?: number) => (mb === undefined ? '—' : mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`)
   const perfis = $derived($dados?.perfis ?? [])
@@ -102,8 +103,11 @@
     <section class="bloco contas">
       <div class="cab">
         <h2>{$t('ini.resumo')} <small>{$t('rel.online', { n: ligados.length - comProblema, m: ligados.length })}</small></h2>
-        <ZerarSessao />
-        <button class="acao" class:ligado={relatorioAberto} onclick={onrelatorio}><Icone nome="relatorio" tamanho={14} /> {$t('rodape.relatorio')}</button>
+        <div class="acoes">
+          <ZerarSessao />
+          {#if perfis.some((p) => p.gameId === JOGO_POKEIDLE)}<button class="acao" onclick={onpassar} title={$t('pj.botao_dica')}><Icone nome="seta" tamanho={14} /> {$t('pj.botao')}</button>{/if}
+          <button class="acao" class:ligado={relatorioAberto} onclick={onrelatorio}><Icone nome="relatorio" tamanho={14} /> {$t('rodape.relatorio')}</button>
+        </div>
       </div>
       <div class="grade">
         {#each ligados as p (p.id)}
@@ -229,6 +233,8 @@
   .bloco { display: flex; flex-direction: column; gap: 10px; }
   .lateral .bloco { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px; }
   .cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .contas .cab, .acoes { flex-wrap: wrap; }
+  .acoes { display: flex; align-items: center; gap: 8px; }
   h2 { margin: 0; font-size: 18px; font-weight: 650; }
   h2 small, h3 small { color: var(--texto2); font-weight: 400; font-size: 13px; margin-left: 4px; }
   h3 { margin: 6px 0 0; font-size: 13px; font-weight: 600; }

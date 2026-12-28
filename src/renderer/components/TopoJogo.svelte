@@ -16,6 +16,8 @@
   const info = $derived(jogo ? $jogos.find((j) => j.id === jogo) : undefined)
   const nome = $derived(info?.nome ?? $abas.find((a) => a.gameId === jogo)?.nome ?? $t('abas.todos'))
   const ligadas = $derived($perfisVisiveis.filter((p) => p.ligado).length)
+  // Pelas contas à mostra, e não pelo jogo escolhido: com mais de um jogo no Hub, o topo começa em "Todos".
+  const temPokeIdle = $derived($perfisVisiveis.some((p) => p.gameId === JOGO_POKEIDLE))
 </script>
 
 <header>
@@ -35,17 +37,17 @@
     {/each}
   </nav>
   <span class="esp"></span>
-  {#if jogo === JOGO_POKEIDLE}<button class="acao" onclick={onpassar} title={$t('pj.botao_dica')}><Icone nome="seta" tamanho={14} /> {$t('pj.botao')}</button>{/if}
-  <button class="acao" class:ligado={relatorioAberto} onclick={onrelatorio} title={$t('rel.botao_dica')}><Icone nome="relatorio" tamanho={14} /> {$t('rel.botao')}</button>
-  <button class="acao" class:ligado={$objetivosAberto} onclick={() => objetivosAberto.update((v) => !v)} title={$t('obj.dica')}><Icone nome="objetivos" tamanho={14} /> {$t('obj.titulo')}</button>
+  {#if temPokeIdle}<button class="acao passar" onclick={onpassar} title={$t('pj.botao_dica')}><Icone nome="seta" tamanho={14} /> <span>{$t('pj.botao')}</span></button>{/if}
+  <button class="acao" class:ligado={relatorioAberto} onclick={onrelatorio} title={$t('rel.botao_dica')}><Icone nome="relatorio" tamanho={14} /> <span>{$t('rel.botao')}</span></button>
+  <button class="acao" class:ligado={$objetivosAberto} onclick={() => objetivosAberto.update((v) => !v)} title={$t('obj.dica')}><Icone nome="objetivos" tamanho={14} /> <span>{$t('obj.titulo')}</span></button>
   <span class="cont">{$t('topo.n_de_m', { n: ligadas, m: $perfisVisiveis.length })}</span>
 </header>
 
 <style>
-  header { height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--borda); background: var(--fundo); white-space: nowrap; }
+  header { container-type: inline-size; height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--borda); background: var(--fundo); white-space: nowrap; }
   .icone { width: 22px; height: 22px; border-radius: 50%; }
-  .nome { font-size: 15px; }
-  .troca { padding: 3px 6px; font-size: 12px; }
+  .nome { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .troca { padding: 3px 6px; font-size: 12px; min-width: 0; }
   .modos { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--borda); border-radius: 9px; background: var(--painel); margin-left: 6px; }
   .modos button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent !important; background: none !important; color: var(--texto2) !important; padding: 4px 11px !important; border-radius: 7px !important; font-size: 12.5px; }
   .modos button:hover { color: var(--texto) !important; }
@@ -54,5 +56,10 @@
   .acao { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 11px !important; border-radius: 8px !important; }
   .acao.ligado { border-color: var(--acento) !important; color: var(--acento) !important; }
   .cont { color: var(--texto2); font-size: 12px; margin-left: 4px; }
-  @media (max-width: 1050px) { .modos span { display: none; } }
+  /* Faltou lugar: some primeiro o que tem ícone e dica, e por último o rótulo de "Passar para o jogo". Conta a largura
+     do topo, e não a da janela, porque a barra lateral aberta tira 256 px. Na janela padrão (1280) cabe tudo. */
+  @container (max-width: 990px) { .modos span { display: none; } }
+  @container (max-width: 815px) { .acao:not(.passar) span { display: none; } }
+  @container (max-width: 735px) { .cont { display: none; } }
+  @container (max-width: 640px) { .passar span { display: none; } }
 </style>

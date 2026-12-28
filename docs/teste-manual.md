@@ -97,9 +97,12 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   seguida o Histórico do Hub, "Auto Hunt: subiu para a Outland N (drops raros ×M)". Se aparecer "o jogo não aceitou
   subir", o servidor recusou. Com "Na Outland, subir sozinho para o maior degrau…" desmarcado no editor da conta, fica o
   escolhido no Mapa.
-- [ ] Passar para o jogo (botão no topo da página do PokeIdle, ao lado de Relatório): a tela lista as contas ligadas com o
-  que vai para a janela Automações do jogo em cada uma; "Radar do RMT" vem desmarcado e nada é mandado antes do clique em
-  "Passar para N conta(s)".
+- [ ] Botão Passar para o jogo: aparece no Início (em Resumo das contas) e no topo da página do jogo, com o PokeIdle ou
+  "Todos" escolhido, e some na aba de outro jogo. Com a janela em 960 px, nada do topo sai cortado.
+- [ ] Passar para o jogo: a tela lista as contas ligadas com o que vai para a janela Automações do jogo em cada uma; "Radar
+  do RMT" vem desmarcado e nada é mandado antes do clique em "Passar para N conta(s)".
+- [ ] "Salvar e passar para o jogo" no editor da conta (Módulos PokeIdle): salva o que foi mudado, fecha o editor e abre a
+  mesma tela. O que a passagem desligou continua desligado ao abrir o editor de novo.
 - [ ] Depois de passar, a janela Automações do jogo está como a prévia mostrou (Repor itens, EXP Share, XP da Casa,
   Chocadeira e Pokebola). O que a tela marcou como "desligado no Hub" aparece desligado no editor da conta, sem recarregar
   a conta, e o Histórico mostra "Passado para as Automações do jogo: …".

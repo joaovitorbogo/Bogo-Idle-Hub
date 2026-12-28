@@ -24,7 +24,7 @@ describe('textos da tela "Passar para o jogo"', () => {
   // As chaves escritas por extenso na conversão e na tela, mais as que elas montam.
   const porExtenso = (arq: string) => [...ler(arq).matchAll(/'(pj\.[\w.]+)'/g)].map((m) => m[1])
   const daConversao = porExtenso('src/shared/para-o-jogo.ts')
-  const daTela = ['ParaOJogo', 'TopoJogo'].flatMap((c) => porExtenso(`src/renderer/components/${c}.svelte`))
+  const daTela = ['ParaOJogo', 'TopoJogo', 'Inicio', 'EditorPerfil'].flatMap((c) => porExtenso(`src/renderer/components/${c}.svelte`))
   const montadas = [
     'pj.f.fila_expShare', 'pj.f.fila_casa', ...GRUPOS_PARA_O_JOGO.flatMap((g) => [`pj.g.${g}`, `pj.g.${g}_dica`]),
     ...SITUACOES_PARA_O_JOGO.filter((s) => s !== 'ok').map((s) => `pj.s.${s}`), ...MOTIVOS_PARA_O_JOGO.map((m) => `pj.m.${m}`),
