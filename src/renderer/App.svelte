@@ -18,6 +18,7 @@
   import EditorPerfil from './components/EditorPerfil.svelte'
   import Historico from './components/Historico.svelte'
   import Configuracoes from './components/Configuracoes.svelte'
+  import ParaOJogo from './components/ParaOJogo.svelte'
 
   // A mesma página serve ao relatório flutuante (janela própria, aberta com #relatorio).
   const ehRelatorio = location.hash === '#relatorio'
@@ -39,7 +40,8 @@
   })
 
   let monitorAberto = $state(false)
-  const modalAberto = $derived($editor !== undefined || monitorAberto)
+  let passarAberto = $state(false)
+  const modalAberto = $derived($editor !== undefined || monitorAberto || passarAberto)
   const focoEfetivo = $derived(($perfisVisiveis.find((p) => p.id === $focoId) ?? $perfisVisiveis[0])?.id)
   const idsAba = $derived($perfisVisiveis.map((p) => p.id))
   // As views dos jogos (nativas, por cima do painel) só aparecem na página do jogo e sem modal aberto.
@@ -88,7 +90,7 @@
         {#if $pagina === 'inicio'}
           <Inicio onrelatorio={alternarRelatorio} {relatorioAberto} />
         {:else if $pagina === 'jogo'}
-          <TopoJogo {relatorioAberto} onrelatorio={alternarRelatorio} />
+          <TopoJogo {relatorioAberto} onrelatorio={alternarRelatorio} onpassar={() => { passarAberto = true }} />
           <div class="jogo">
             <main>
               {#key remedir}
@@ -112,6 +114,7 @@
   </div>
 
   {#if $editor !== undefined}<EditorPerfil id={$editor} onfechar={() => editor.set(undefined)} />{/if}
+  {#if passarAberto}<ParaOJogo onfechar={() => { passarAberto = false }} />{/if}
 {/if}
 
 <style>

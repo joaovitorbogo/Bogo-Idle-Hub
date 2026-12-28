@@ -1,11 +1,13 @@
 <script lang="ts">
-  // Topo da página do jogo: jogo, modos (Grade, Colunas, Foco, Resumo), Relatório, Objetivos e "N de M contas".
+  // Topo da página do jogo: jogo, modos (Grade, Colunas, Foco, Resumo), Passar para o jogo (PokeIdle), Relatório,
+  // Objetivos e "N de M contas".
   import type { ModoVisual } from '../../shared/types'
+  import { JOGO_POKEIDLE } from '../../shared/modulos'
   import { abas, abaAtual, abaJogo, jogos, modo, mudarModo, objetivosAberto, perfisVisiveis } from '../lib/stores'
   import { t } from '../lib/i18n'
   import Icone, { type NomeIcone } from './Icone.svelte'
 
-  let { relatorioAberto, onrelatorio }: { relatorioAberto: boolean; onrelatorio: () => void } = $props()
+  let { relatorioAberto, onrelatorio, onpassar }: { relatorioAberto: boolean; onrelatorio: () => void; onpassar: () => void } = $props()
 
   const MODOS: { m: ModoVisual; icone: NomeIcone }[] = [
     { m: 'grade', icone: 'grade' }, { m: 'colunas', icone: 'colunas' }, { m: 'foco', icone: 'foco' }, { m: 'painel', icone: 'resumo' }
@@ -33,6 +35,7 @@
     {/each}
   </nav>
   <span class="esp"></span>
+  {#if jogo === JOGO_POKEIDLE}<button class="acao" onclick={onpassar} title={$t('pj.botao_dica')}><Icone nome="seta" tamanho={14} /> {$t('pj.botao')}</button>{/if}
   <button class="acao" class:ligado={relatorioAberto} onclick={onrelatorio} title={$t('rel.botao_dica')}><Icone nome="relatorio" tamanho={14} /> {$t('rel.botao')}</button>
   <button class="acao" class:ligado={$objetivosAberto} onclick={() => objetivosAberto.update((v) => !v)} title={$t('obj.dica')}><Icone nome="objetivos" tamanho={14} /> {$t('obj.titulo')}</button>
   <span class="cont">{$t('topo.n_de_m', { n: ligadas, m: $perfisVisiveis.length })}</span>

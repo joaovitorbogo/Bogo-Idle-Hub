@@ -17,6 +17,7 @@ import { JOGO_POKEIDLE } from '../shared/modulos'
 import { scriptUltra, type EstadoUltra } from '../shared/ultra-pokeidle'
 import { configRelatorioValida } from '../shared/sessao-jogo'
 import { objetivosValidos } from '../shared/objetivos'
+import { pedidoParaOJogo, type PedidoParaOJogo, type RelatorioParaOJogo } from '../shared/para-o-jogo'
 import { sanearPlataformas } from '../shared/buffs'
 import type { EstatisticasJogo } from './estatisticas'
 import type { ResultadoZerar } from '../shared/zerar-sessao'
@@ -70,6 +71,8 @@ export interface DepsHandlers {
   avisar?: (texto: string, perfilId: string) => void
   /** Storage dos módulos PokeIdle (o editor lê/grava o intervalo do auto capturar). */
   modulos?: StoreModulos
+  /** "Passar para o jogo": leva as automações do Hub da conta para as Automações do PokeIdle (ou só mostra a prévia). */
+  paraOJogo?: (p: PedidoParaOJogo) => Promise<RelatorioParaOJogo>
   /** Abre (ou foca) o Cockpit do Rotom Sniper da conta. */
   cockpit?: (perfilId: string, aba: 'sniper' | 'market') => void
   /** Abre o idlehub.io (ou o TopIdle) numa janela visível na partition do perfil (login para o voto automático). */
@@ -412,6 +415,12 @@ export function registrarHandlers(d: DepsHandlers): void {
     const id = perfilDosModulos(perfilId)
     if (!itens || typeof itens !== 'object' || Array.isArray(itens)) throw new Error('Itens inválidos')
     d.modulos!.set(id, itens)
+  })
+  handle(IPC.paraOJogo, (p: unknown) => {
+    const pedido = pedidoParaOJogo(p)
+    perfilDosModulos(pedido.perfilId)
+    if (!d.paraOJogo) throw new Error('Passar para o jogo indisponível')
+    return d.paraOJogo(pedido)
   })
 
   // site: só os dois conhecidos; sem ele, o idlehub.io (o painel do PokeIdle não manda).

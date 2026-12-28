@@ -96,10 +96,11 @@ com a troca de hunt ou a reposição ligada; `semJogoDesde` = desde quando a pá
 a conta quando o pulso para ou o jogo não volta em 10 min, e avisa se continuar depois de recarregar. A chave fica só
 na memória do Hub (não vai para o disco). Marcado com `PATCH Hub`.
 
-## Arquivos do Hub (não vêm da extensão): `comparador/`, `treinador/` e `precos-drops/`
+## Arquivos do Hub (não vêm da extensão): `comparador/`, `treinador/`, `chocadeira/`, `precos-drops/` e `para-o-jogo/`
 
 O **Comparador PvE** e o **Treinador de XP** são do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por
-causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `comparador/`, `treinador/` e `precos-drops/` como estão.
+causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `comparador/`, `treinador/`, `chocadeira/`,
+`precos-drops/` e `para-o-jogo/` como estão.
 
 - `comparador/motor.js` — porte fiel do motor do "Comparador de melhoria PvE" (`comparador.html`: `PokeIdlePvePower`,
   `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. Do Hub, sem par no
@@ -143,6 +144,17 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   Grava em `localStorage['hub-precos-drops']` o menor anúncio em gemas (`minOrb`) de cada drop de `DROPS_SESSAO`
   (importado do `sessao-hunt.mjs` do jogo) e a cotação de saque das gemas (`precos.saque`). Só leitura; o Hub calcula
   gemas/h e US$/h dos drops em `src/shared/valor-drops.ts`.
+- `para-o-jogo/para-o-jogo.js` — o botão **"Passar para o jogo"** do topo da página do PokeIdle: grava na janela
+  Automações do próprio jogo o que já está configurado no Hub. Não é um módulo: fica fora do manifesto, não roda
+  sozinho e só entra na página no clique do botão, por `executeJavaScript` (`src/main/modulos/para-o-jogo.ts`).
+  `ler` devolve o retrato da conta (o que o hook.js já guardou do `welcome` e do `estado`), a conversão é pura e fica em
+  `src/shared/para-o-jogo.ts`, e `enviar` manda `compras.auto`, `xpfila.salvar`, `casafila.salvar`, `chocadeira.auto`,
+  `auto.set` e `radar.salvar`, um por vez, com 2 s entre eles. Cada comando passa antes pelo validador do jogo que está
+  no ar (`shared/reposicao.mjs`, `fila-xp.mjs` e `radar-mercado.mjs`; o `auto.set` é montado pelo `auto-set.mjs`) e só
+  conta como feito quando o jogo confirma (repete em 4 s, desiste em 8 s). Com o desafio de humano na tela
+  (`#desafio-humano`), para e avisa: quem responde é o jogador. O que passou fica em `hub_para_o_jogo`
+  (`{ grupo: quando }`), para o botão continuar funcionando depois que a automação do Hub é desligada. Formatos
+  conferidos no jogo 1.588.11 em 27/12/2026.
 
 ## Patch: Auto Hunt inteligente (eventos de XP) — `auto-capture/src/auto.js`
 

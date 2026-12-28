@@ -87,6 +87,20 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] AutoBoost XP: com uma regra de buff XP (de preferência "Só durante evento de XP") na conta Twitch/Kick vinculada,
   o farm resgata até o buff cobrir o fim do evento (pode passar em até um resgate). Sem regra, o editor do Auto Hunt
   avisa.
+- [ ] Passar para o jogo (botão no topo da página do PokeIdle, ao lado de Relatório): a tela lista as contas ligadas com o
+  que vai para a janela Automações do jogo em cada uma; "Radar do RMT" vem desmarcado e nada é mandado antes do clique em
+  "Passar para N conta(s)".
+- [ ] Depois de passar, a janela Automações do jogo está como a prévia mostrou (Repor itens, EXP Share, XP da Casa,
+  Chocadeira e Pokebola). O que a tela marcou como "desligado no Hub" aparece desligado no editor da conta, sem recarregar
+  a conta, e o Histórico mostra "Passado para as Automações do jogo: …".
+- [ ] Passar de novo sem mudar nada: tudo que passou aparece como "o jogo já está assim".
+- [ ] Passar para o jogo numa conta sem VIP: as escolhas ficam guardadas no jogo e nada é desligado no Hub.
+- [ ] Passar para o jogo com o Auto Hunt em Modo Pokédex: "Pokebola" aparece como "nada a passar", com o motivo, e o Auto
+  capturar continua ligado no Hub.
+- [ ] Passar para o jogo com "Radar do RMT" marcado: as buscas que já estavam no jogo continuam lá, e só as regras do Rotom
+  Sniper que passaram ficam desligadas no Cockpit.
+- [ ] Passar para o jogo com uma conta ainda carregando ou com a verificação de humano na tela: ela mostra o motivo, nada é
+  mandado nela e as outras seguem.
 
 ## One Piece Idle
 

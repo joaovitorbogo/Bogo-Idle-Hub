@@ -2,7 +2,7 @@ import { CHAVE_AUTO_HUNT, CHAVE_AUTO_LOJA } from '../shared/auto-hunt'
 import { CHAVE_OP_AUTO, CHAVE_OP_ESTADO, CHAVE_OP_LOJA, CHAVE_OP_VOTO } from '../shared/onepiece'
 import { CHAVE_RI_AUTO, CHAVE_RI_ESTADO } from '../shared/rubinidle'
 import { app, BaseWindow, BrowserWindow, WebContentsView, dialog, powerSaveBlocker, session } from 'electron'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +23,7 @@ import { EstatisticasJogo } from './estatisticas'
 import { zerarSessoes } from './zerar-sessao'
 import { buffsDaConta, parceirosMaisRecentes, sincronizarParceiros } from '../shared/buffs'
 import { xpAtePorConta } from '../shared/evento-xp'
+import { flagsDoPerfil, nenhumModulo } from '../shared/modulos'
 import { autoDoVoto, marcarAuto, objetivosPadrao } from '../shared/objetivos'
 import { KickBridge } from './kick/kick-bridge'
 import { ModoAprender, exigeIntegridade } from './redeem/aprender'
@@ -37,6 +38,7 @@ import { StoreModulos } from './modulos/store-modulos'
 import { ModulosHost } from './modulos/modulos-host'
 import { Cockpit } from './modulos/cockpit'
 import { ServicoVoto } from './modulos/voto'
+import { criarParaOJogo } from './modulos/para-o-jogo'
 import { criarBandeja, mostrarJanela, type BandejaHub } from './tray'
 import { FiltroNotificacao } from './notify/regras'
 import { Notifier, type Canal } from './notify/notifier'
@@ -138,6 +140,7 @@ interface App {
   cockpit: Cockpit
   voto: ServicoVoto
   storeModulos: StoreModulos
+  paraOJogo: ReturnType<typeof criarParaOJogo>
   governor: PerfGovernor
   farm: FarmHost
   farmPronto: Promise<void>
@@ -493,6 +496,20 @@ function iniciar(): App {
       })
     }
   })
+  /** Roda um script na página da conta; undefined = sem página aberta. */
+  const naPagina = (id: string) => {
+    const wc = gvm.view(id)?.webContents
+    return wc && !wc.isDestroyed() ? (s: string): Promise<unknown> => wc.executeJavaScript(s) : undefined
+  }
+  const perfilDe = (id: string) => store.dados.perfis.find((p) => p.id === id)
+  const paraOJogo = criarParaOJogo({
+    codigo: () => readFileSync(join(raizModulosPokeIdle(), 'para-o-jogo', 'para-o-jogo.js'), 'utf8'),
+    flags: (id) => { const p = perfilDe(id); return p ? flagsDoPerfil(p, store.dados.extensoes) : nenhumModulo() },
+    estados: () => watchdog.estados(), executar: naPagina,
+    ler: (id) => storeModulos.get(id, null), gravar: (id, itens) => storeModulos.set(id, itens),
+    salvarModulos: (id, m) => { const p = perfilDe(id); if (p) store.salvarPerfil({ ...p, modulos: { ...p.modulos, ...m } }) },
+    registrar: (e) => log.registrar(e)
+  })
   registrarHandlers({ painel: () => painel.webContents, store,
     relatorio: () => relatorio.webContents(),
     atualizacao: (acao) => acao === 'verificar' ? atualizador.verificar()
@@ -511,8 +528,7 @@ function iniciar(): App {
       return estado
     }, log, vault, catalogo, registrarJogo, gvm, governor, watchdog, estatisticas, estadosStream: () => estadosStream,
     zerarSessao: (perfilIds) => zerarSessoes({
-      perfis: () => store.dados.perfis, catalogo, estados: () => watchdog.estados(),
-      executar: (id) => { const wc = gvm.view(id)?.webContents; return wc && !wc.isDestroyed() ? (s) => wc.executeJavaScript(s) : undefined },
+      perfis: () => store.dados.perfis, catalogo, estados: () => watchdog.estados(), executar: naPagina,
       zerarEstatisticas: (id) => estatisticas.zerar(id), registrar: (e) => log.registrar(e)
     }, perfilIds),
     twitchLogin: (contaId) => farm.enviar({ t: 'twitch:login', contaId }),
@@ -578,7 +594,7 @@ function iniciar(): App {
     },
     testarNotificacao,
     avisar,
-    modulos: storeModulos, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
+    modulos: storeModulos, paraOJogo, cockpit: (id, aba) => { cockpit.abrir(id, aba) },
     entrarIdlehub: (id, site) => voto.entrar(id, site), idlehubLogado: (id, site) => voto.logado(id, site), testarVoto: (id) => voto.testar(id) })
 
   log.on('evento', (e) => {
@@ -655,7 +671,7 @@ function iniciar(): App {
     app.quit()
   })
 
-  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, voto, storeModulos, governor, farm, farmPronto, bandeja, relatorio }
+  return { janela: j, painel, store, vault, log, catalogo, gvm, ext, modulos, cockpit, voto, storeModulos, paraOJogo, governor, farm, farmPronto, bandeja, relatorio }
 }
 
 /** --demo: 2 perfis PokeIdle e alguns eventos no userData temporário, para conferir o visual do painel. */
@@ -856,7 +872,7 @@ if (!app.requestSingleInstanceLock()) {
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`EXT FALHOU: ${e.message}`); sairJa(1) })
     }
     else if (SMOKE_MODULOS) {
-      void smokeModulos({ store: a.store, gvm: a.gvm, modulos: a.modulos, voto: a.voto, storeModulos: a.storeModulos, dirModulos: dirModulos() })
+      void smokeModulos({ store: a.store, gvm: a.gvm, modulos: a.modulos, voto: a.voto, storeModulos: a.storeModulos, paraOJogo: a.paraOJogo, dirModulos: dirModulos() })
         .then((r) => { clearTimeout(limiteSmoke); console.log(`MODULOS OK (${r})`); sairJa(0) })
         .catch((e: Error) => { clearTimeout(limiteSmoke); console.error(`MODULOS FALHOU: ${e.message}`); sairJa(1) })
     }

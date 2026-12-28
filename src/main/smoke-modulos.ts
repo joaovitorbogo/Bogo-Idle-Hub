@@ -3,12 +3,14 @@ import { join } from 'node:path'
 import type { WebContents } from 'electron'
 import type { Game, Profile } from '../shared/types'
 import { JOGO_POKEIDLE } from '../shared/modulos'
+import { GRUPOS_PARA_O_JOGO } from '../shared/para-o-jogo'
 import { CHAVE_OP_AUTO, CHAVE_OP_LOJA, CHAVE_OP_VOTO, JOGO_ONEPIECE, statusVotoOpDe } from '../shared/onepiece'
 import { CHAVE_RI_AUTO, CHAVE_RI_ESTADO, JOGO_RUBINIDLE, estadoRiDe } from '../shared/rubinidle'
 import type { ProfileStore } from './store/profile-store'
 import type { GameViewManager } from './views/game-view-manager'
 import type { ModulosHost } from './modulos/modulos-host'
 import type { ServicoVoto } from './modulos/voto'
+import type { criarParaOJogo } from './modulos/para-o-jogo'
 import type { StoreModulos } from './modulos/store-modulos'
 
 // --smoke-modulos: perfil PokeIdle temporário numa página data: com CSP (só script com nonce). O <script>
@@ -85,7 +87,7 @@ const PAGINA_TOPIDLE = '<!doctype html><html><body><dialog id="action-success-di
 export const urlVotoSmoke = (url: string): string =>
   'data:text/html;charset=utf-8,' + encodeURIComponent(/^https:\/\/topidle\.com\//.test(url) ? PAGINA_TOPIDLE : PAGINA_VOTO)
 
-interface DepsSmokeModulos { store: ProfileStore; gvm: GameViewManager; modulos: ModulosHost; voto: ServicoVoto; storeModulos: StoreModulos; dirModulos: string }
+interface DepsSmokeModulos { store: ProfileStore; gvm: GameViewManager; modulos: ModulosHost; voto: ServicoVoto; storeModulos: StoreModulos; paraOJogo: ReturnType<typeof criarParaOJogo>; dirModulos: string }
 
 /** Para o passo do Comparador PvE: o Blastoise do catálogo do jogo e as duas fichas de exemplo do comparador.html. */
 const BLASTOISE_SMOKE = {"pokeId":9,"name":"Blastoise","looktype":55,"type1":"WATER","baseHp":79,"baseAtk":83,"baseDef":100,"baseSpAtk":85,"baseSpDef":105,"baseSpeed":78,"attacks":[{"name":"Whirlpool","power":30,"type":"WATER","category":"SPECIAL","cooldownMs":13500,"learnLevel":1},{"name":"Water Gun","power":40,"type":"WATER","category":"SPECIAL","cooldownMs":15900,"learnLevel":1},{"name":"Chilling Water","power":55,"type":"WATER","category":"SPECIAL","cooldownMs":19400,"learnLevel":1},{"name":"Flip Turn","power":60,"type":"WATER","category":"PHYSICAL","cooldownMs":20600,"learnLevel":1},{"name":"Dive","power":75,"type":"WATER","category":"PHYSICAL","cooldownMs":24100,"learnLevel":1},{"name":"Waterfall","power":80,"type":"WATER","category":"PHYSICAL","cooldownMs":25300,"learnLevel":1},{"name":"Aqua Tail","power":90,"type":"WATER","category":"PHYSICAL","cooldownMs":27600,"learnLevel":1},{"name":"Origin Pulse","power":120,"type":"WATER","category":"SPECIAL","cooldownMs":31200,"learnLevel":1},{"name":"Wave Crash","power":120,"type":"WATER","category":"PHYSICAL","cooldownMs":31200,"learnLevel":1},{"name":"Tidal Surge","power":150,"type":"WATER","category":"SPECIAL","cooldownMs":33000,"learnLevel":1},{"name":"Water Spout","power":150,"type":"WATER","category":"SPECIAL","cooldownMs":33000,"learnLevel":1},{"name":"Cyclonic Tide","power":600,"type":"WATER","category":"PHYSICAL","cooldownMs":60000,"learnLevel":1},{"name":"Hydro Cannon","power":600,"type":"WATER","category":"SPECIAL","cooldownMs":60000,"learnLevel":1}]}
@@ -243,6 +245,44 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
 
   if (falhas.length > 0) throw new Error(`script com erro: ${falhas[0]}`)
 
+  // 6a. "Passar para o jogo": a prévia não manda nada; o envio passa pelo validador do jogo, espera a confirmação dele e
+  // só então desliga no Hub, ao vivo. A página é data: (sem o jogo): o barramento recebe uma conta de mentira, os módulos
+  // do jogo e um servidor que confirma os comandos (as telas e os validadores de verdade ficam no teste manual).
+  await js(wc, `(() => {
+    const PIH = window.__pokeidleHunt;
+    const eu = { gold: 1e6, servidorAgora: Date.now(), loja: { vipAte: Date.now() + 9e8 }, items: {}, casa: { lista: [] }, chocadeira: { total: 2 },
+      pokemons: [{ id: 11, level: 40, slot: 0 }, { id: 12, level: 20, slot: 1 }], automation: {} };
+    window.__mandados = [];
+    const ws = new EventTarget(); ws.readyState = 1; ws.close = () => {};
+    ws.send = (t) => { const { t: cmd, ...m } = JSON.parse(t); window.__mandados.push(cmd);
+      const ev = { 'compras.auto': { k: 'comprasAuto', cfg: m }, 'chocadeira.auto': { k: 'chocaAuto', cfg: m }, 'xpfila.salvar': { k: 'filaXp', tipo: 'salvo', n: m.n } }[cmd];
+      setTimeout(() => ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ t: 'batalha', ev: [ev] }) })), 50) };
+    PIH.socket = ws;
+    PIH.emit('welcome', { catalogoBolas: [{ id: 1, compravel: true }] });
+    PIH.emit('estado', eu);
+    const igual = (m) => m;
+    PIH._importar = async () => ({ ITENS_DE_REPOSICAO: [{ ref: 'ball:1' }], comprasValidas: igual, chocadeiraAutoValida: igual, pedidoDeFilaXp: igual }) })()`)
+  a.storeModulos.set(perfil.id, {
+    hub_auto_hunt: { reporEstoque: true, regras: { 'ball:1': { min: 10, alvo: 50 } } }, hub_treinador: { nivelAlvo: 60 }, hub_chocadeira: { ovos: { shiny: false, p3: false, p2: false } }
+  })
+  const mandados = () => js<string[]>(wc, 'window.__mandados').then((l) => l.join(','))
+  const passar = (enviar: boolean) => a.paraOJogo({ perfilId: perfil.id, enviar, grupos: [...GRUPOS_PARA_O_JOGO], tetoDia: 1000, desligar: true })
+  const previa = await passar(false)
+  const situacoes = previa.planos.map((p) => `${p.grupo}:${p.situacao}`).join(',')
+  if (situacoes !== 'compras:vai,treino:vai,chocadeira:vai,captura:desligada,radar:vazia') throw new Error(`a prévia de "Passar para o jogo" saiu ${previa.situacao} ${situacoes}`)
+  if (await mandados()) throw new Error(`a prévia de "Passar para o jogo" mandou ${await mandados()}`)
+  await js(wc, 'window.__marca = 3')
+  const passou = await passar(true)
+  if (passou.resultados.map((r) => `${r.grupo}:${r.ok}:${r.desligou}`).join(',') !== 'compras:true:true,treino:true:true,chocadeira:true:true') throw new Error(`"Passar para o jogo" devolveu ${JSON.stringify(passou.resultados)}`)
+  if (await mandados() !== 'compras.auto,xpfila.salvar,chocadeira.auto') throw new Error(`"Passar para o jogo" mandou ${await mandados()}`)
+  const depois = a.store.dados.perfis.find((p) => p.id === perfil.id)!
+  const guardado = a.storeModulos.get(perfil.id, null) as { hub_auto_hunt?: { reporEstoque?: boolean; regras?: unknown }; hub_treinador_ativo?: boolean; hub_chocadeira_ativo?: boolean }
+  if (depois.modulos?.treinador !== false || depois.modulos.chocadeira !== false || guardado.hub_treinador_ativo !== false || guardado.hub_chocadeira_ativo !== false ||
+    guardado.hub_auto_hunt?.reporEstoque !== false || JSON.stringify(guardado.hub_auto_hunt.regras) !== '{"ball:1":{"min":10,"alvo":50}}') {
+    throw new Error(`"Passar para o jogo" deixou no Hub ${JSON.stringify([depois.modulos, guardado])}`)
+  }
+  if ((await js<number>(wc, 'window.__marca')) !== 3) throw new Error('"Passar para o jogo" recarregou a conta')
+
   // 6b. Voto no IdleHub: desligado não abre nada; ligado abre a janela OCULTA, o idlehub.js (sem alteração) vota,
   // a janela fecha sozinha e nada aparece. Ligar zera o horário; o resultado vai para o storage do perfil.
   const votar = () => js<{ ok: boolean }>(wc, `window.__bogoChrome.runtime.sendMessage({ action: 'VOTO_DISPONIVEL', nick: 'Ash Ketchum' })`)
@@ -327,6 +367,6 @@ export async function smokeModulos(a: DepsSmokeModulos): Promise<string> {
 
   return `start antes da página (hook ${String(s1.ws)}, Rotom ${String(s2.rotom)}, Treinador de XP, Chocadeira), idle sob CSP, CSS (${posicao}), storage nos dois sentidos, ` +
     'Comparador PvE acima do Auto Hunt sem oscilar, com o poder do original e a lista da conta ordenada, sendMessage/enviarParaView, voto oculto concluído, recarga ao ligar, ' +
-    'ao vivo ao desligar, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo, voto oculto no TopIdle e no IdleHub), ' +
+    'ao vivo ao desligar, automações passadas para o jogo e desligadas no Hub, One Piece (auto.js antes da página, loja publicada, Modo Economia ao vivo, voto oculto no TopIdle e no IdleHub), ' +
     'Rubinidle (auto.js antes da página, ligado de fábrica, bolsa por raridade ao vivo, estado publicado), powerSaveBlocker e limpeza'
 }

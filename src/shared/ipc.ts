@@ -49,6 +49,7 @@ export const IPC = {
   modulosGet: 'hub:modulosGet',    // invoke {perfilId, chaves}: lê o storage dos módulos PokeIdle do perfil (semântica do chrome.storage.local.get)
   modulosSet: 'hub:modulosSet',    // invoke {perfilId, itens}: grava no storage dos módulos PokeIdle do perfil
   modulosMudou: 'hub:modulosMudou', // evento → {perfilId, changes}: só hub_auto_hunt/hub_auto_loja do storage dos módulos
+  paraOJogo: 'hub:paraOJogo',      // invoke PedidoParaOJogo → RelatorioParaOJogo: passa as automações do Hub para a janela "Automações" do PokeIdle (ou só a prévia)
   idlehubLogado: 'hub:idlehubLogado', // invoke {perfilId, site?} → boolean: a conta já entrou no idlehub.io (ou no TopIdle)
   entrarIdlehub: 'hub:entrarIdlehub', // invoke {perfilId, site?}: abre o idlehub.io (ou o TopIdle) numa janela visível na partition da conta (login do voto)
   testarVoto: 'hub:testarVoto',       // invoke {perfilId} → {nick}: abre já a página de voto, à vista, com o nick/link do jogo
