@@ -19,7 +19,7 @@ const heroi = (over: Obj = {}): Obj => ({
 const item = (id: number, over: Obj = {}): Obj => ({
   id, espaco: 'arma', nome: `Item ${id}`, raridade: 'raro', forca: 10, dono: 'Knight', slots: 1, status: [{ stat: 'dano', bonus: 0.08 }], tier: 0,
   custo_do_sorteio: 5, pode_sortear: true, pode_abrir_slot: false, escondida: false, travado: false, melhor_que_o_vestido: false,
-  reservado_para_tier: false, guardado_pelo_tier: false, pode_subir_tier: false, chance_do_tier: 1, custo_do_tier: { po: 10, moedas: 100 }, transferencias: [], ...over
+  reservado_para_tier: false, guardado_pelo_tier: false, pode_subir_tier: false, chance_do_tier: 1, custo_do_tier: { po: 10, moedas: 100 }, tier_maximo: 10, base: `base-${id}`, nunca_vende: false, com_o_tier: null, transferencias: [], ...over
 })
 /** A visão do jogo (RI.jogo.v) sem nada para a automação fazer; cada teste muda só o que interessa. */
 const visao = (over: Obj = {}): Obj => ({
@@ -43,10 +43,44 @@ const conta = (over: Obj = {}): Obj => ({ ...visao().conta, ...over })
 
 /** Nada sai da bolsa. */
 const GUARDA = Object.fromEntries(GRADES_RI.map((g) => [g, 'guardar']))
-/** Evoluir os itens vem desmarcado: os testes dessa parte marcam. */
+/** Lucky Stone, segundo sorteio e Grand Sanguine vêm desmarcados: os testes dessa parte marcam. */
 const evolui = { cfg: { evoluir: true } }
+/** Sem nenhuma parte que gaste Mystic Dust. */
+const semPo = { tier: false, status: false }
+/** O Knight vestido com estes itens. */
+const vestindo = (...itens: Obj[]): Obj => ({ Knight: heroi({ equip: itens.map((i) => ({ espaco: i.espaco, item: i })) }) })
+
+/** Os números do jogo que as contas da automação usam: a árvore, os bônus sorteados e o que cada espaço sorteia. */
+const numeros = (): Obj => ({
+  bau_do_boss: { cargas_maximas: 3, recarga_horas: 4 },
+  arvore: { nos: { Knight: { muralha: Array(8).fill({}), lamina: Array(8).fill({}), furia: Array(8).fill({}) } } },
+  slots: { valores: [{ bonus: 0.02, peso: 1 }, { bonus: 0.06, peso: 1 }], por_espaco: { arma: ['dano'], elmo: ['vida'] } },
+  equipamento: { espacos: { arma: { nome: 'arma' }, elmo: { nome: 'elmo' } } }
+})
+/** Quanto cada coisa multiplica a força no motor de mentira. */
+const PESO: Obj = { lamina: 0.05, muralha: 0.02, furia: 0.02, dano: 1, vida: 0.1, arma: 1, elmo: 0.1 }
+/**
+ * O motor do jogo (window.MotorRubiniIdle) em miniatura: a força do grupo é um produto simples, então o "e se" da automação
+ * tem resposta conferível à mão. A arma e o status de dano valem 10 vezes o elmo e o de vida. O ramo Ira só rende XP.
+ */
+const motor = (over: Obj = {}): Obj => ({
+  chamadas: 0,
+  timeDe(this: Obj, _n: Obj, e: Obj) { this.chamadas++; return e },
+  forcaDoGrupo: (_n: Obj, e: Obj) => Object.values(e.herois as Obj).reduce((f: number, h: Obj) => {
+    for (const r of ['lamina', 'muralha']) f *= 1 + PESO[r] * h.nos[r]
+    for (const i of h.equip) if (i) { f *= 1 + PESO[i.espaco] * i.forca / 100; for (const s of i.status) if (s) f *= 1 + PESO[s.stat] * s.bonus }
+    return f
+  }, 100),
+  ritmoDaFase: (_n: Obj, e: Obj, fase: number) => ({ vence: fase < e.fase.maxima, xp: fase * (1 + PESO.furia * e.herois.Knight.nos.furia) }),
+  forcaDoTier: (_n: Obj, tier: number) => 1 + 0.06 * tier,
+  ...over
+})
+/** O estado do servidor com o Knight vestido (os itens como o jogo guarda: null no espaço vazio). */
+const comKnight = (nos: Obj, ...itens: Obj[]): Obj => ({ fase: { maxima: 5 }, herois: { Knight: { nos: { muralha: 0, lamina: 0, furia: 0, ...nos }, equip: itens.map((i) => ({ forca_base: i.forca, ...i })) } } })
 
 interface Opcoes {
+  /** O motor do jogo na página (sem ele, a automação usa as regras simples). */
+  motor?: Obj
   cfg?: Obj; v?: Obj; e?: Obj; modo?: string; live?: Obj | null; semSorteio?: boolean; local?: Record<string, string>; pagina?: string; nick?: string
   /** Resposta do jogo a cada comando (padrão: aceita). */
   responde?: (c: Obj, jogo: Obj) => Obj | void
@@ -69,7 +103,7 @@ async function carregar(o: Opcoes = {}) {
   let timers: { em: number; fn: () => void }[] = []
   const responde = (c: Obj): Obj => ({ ok: true, motivo: null, eventos: [], ...(o.responde?.(c, jogo) ?? {}) })
   const jogo: Obj = {
-    v: visao(o.v), e: estado(o.e), N: { bau_do_boss: { cargas_maximas: 3, recarga_horas: 4 } }, ui: {},
+    v: visao(o.v), e: estado(o.e), N: numeros(), ui: {},
     cmd: (c: Obj, calado?: boolean) => { expect(calado).toBe(true); comandos.push(structuredClone(c)); return responde(c) },
     fechaVolta() { jogo.v.resumo_de_volta = null; comandos.push({ tipo: '(fechaVolta)' }) },
     fechaAchado() { jogo.ui.achado = null; comandos.push({ tipo: '(fechaAchado)' }) }
@@ -113,8 +147,8 @@ async function carregar(o: Opcoes = {}) {
     setTimeout: (fn: () => void, ms: number) => { timers.push({ em: mundo.t + ms, fn }); return timers.length }, clearTimeout: () => {},
     console: { ...console, warn: () => {} }, Date: { now: () => mundo.t }, Math: Object.assign(Object.create(Math), { random: () => 0 })
   }
-  if (o.pagina) { doc.querySelector = (s: string) => (s === 'iframe.jogo-quadro' ? { contentWindow: { RI, SITE, document: doc } } : null) }
-  else { ctx.RI = RI; ctx.SITE = SITE }
+  if (o.pagina) { doc.querySelector = (s: string) => (s === 'iframe.jogo-quadro' ? { contentWindow: { RI, SITE, document: doc, MotorRubiniIdle: o.motor } } : null) }
+  else { ctx.RI = RI; ctx.SITE = SITE; ctx.MotorRubiniIdle = o.motor }
   ctx.globalThis = ctx
   ctx.window = ctx
   vm.createContext(ctx)
@@ -141,9 +175,9 @@ async function carregar(o: Opcoes = {}) {
 }
 type Carga = Awaited<ReturnType<typeof carregar>>
 /** Só a decisão, sem mandar nada. */
-async function decide(v: Obj, o: { cfg?: Obj; e?: Obj; mem?: Obj; pausado?: boolean; meta?: Obj } = {}) {
+async function decide(v: Obj, o: { cfg?: Obj; e?: Obj; mem?: Obj; pausado?: boolean; meta?: Obj; motor?: Obj } = {}) {
   const c = await carregar()
-  const x = { v: visao(v), e: estado(o.e), N: c.jogo.N, cfg: normalizarRiAuto(o.cfg), mem: { ...c.interno.memVazia(), ...o.mem }, t: c.mundo.t, pausado: !!o.pausado, meta: o.meta ?? null }
+  const x = { v: visao(v), e: estado(o.e), N: c.jogo.N, M: o.motor, cfg: normalizarRiAuto(o.cfg), mem: { ...c.interno.memVazia(), ...o.mem }, t: c.mundo.t, pausado: !!o.pausado, meta: o.meta ?? null }
   const r = c.interno.proximo(x)
   return r ? r.cmd : null
 }
@@ -153,9 +187,11 @@ describe('rubinidle/auto.js: a cópia da config no script', () => {
     const { interno } = await carregar()
     const casos = [undefined, null, {}, { ligado: false, raid: false, sobra: { comum: 'desmanchar', epico: 'guardar', sanguine: 'vender' }, furia: 'sempre', avisoItem: 'epico', reserva: 900.6 },
       { reserva: -1, trio: ['Monk', 'x', 'Monk'], ramo: { Druid: 'cura', Knight: 'gelo' }, sobra: 1 },
-      { evoluir: true, hunt: 'indicada' }, { hunt: 'mista' }, { evoluir: 1, melhorar: true, avancar: false }, { hunt: 'x', avancar: true }]
+      { evoluir: true, hunt: 'indicada' }, { hunt: 'mista' }, { evoluir: 1, melhorar: true, avancar: false }, { hunt: 'x', avancar: true },
+      { hunt: 'forte', tier: false }, { v: 2, hunt: 'forte', status: false }, { v: 1, hunt: 'forte' }, { v: '2', hunt: 'forte' },
+      { ramo: { Knight: 'lamina', Monk: 'vento' } }, { v: 2, ramo: { Knight: 'lamina', Monk: 'vento', Druid: 'auto' } }]
     for (const c of casos) expect(JSON.parse(JSON.stringify(interno.normalizar(c)))).toEqual(normalizarRiAuto(c))
-    for (const voc of VOCACOES_RI) for (const r of ['lamina', 'vento', 'gelo', 'x']) expect([...interno.ordemDosRamos(voc, r)]).toEqual(ordemDosRamosRi(voc, r))
+    for (const voc of VOCACOES_RI) for (const r of ['auto', 'lamina', 'vento', 'gelo', 'x']) expect([...interno.ordemDosRamos(voc, r)]).toEqual(ordemDosRamosRi(voc, r))
   })
 })
 
@@ -257,9 +293,12 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
     expect(await decide(dia(['bosses', 'desmanchar']), { cfg: { sobra: GUARDA } })).toEqual(troca('desmanchar'))
     expect(await decide(dia(['bosses', 'desmanchar']), { cfg: { sobra: { ...GUARDA, dourado: 'desmanchar' } } })).toEqual(troca('desmanchar')) // cai pouco demais
     expect(await decide(dia(['bosses', 'desmanchar']), { cfg: { sobra: { ...GUARDA, incomum: 'desmanchar' } } })).toBeNull()
-    // Sortear um status fica presa quando evoluir os itens está desligado.
-    expect(await decide(dia(['bosses', 'sortear']))).toEqual(troca('sortear'))
-    expect(await decide(dia(['bosses', 'sortear']), { cfg: { evoluir: true } })).toBeNull()
+    // Sortear um status fica presa quando nada sorteia, ou quando é a única que falta e não há status vazio.
+    expect(await decide(dia(['bosses', 'sortear']), { cfg: semPo })).toEqual(troca('sortear'))
+    for (const cfg of [{ ...semPo, evoluir: true }, {}]) expect(await decide(dia(['bosses', 'sortear']), { cfg })).toBeNull()
+    expect(await decide(dia(['sortear']))).toEqual(troca('sortear'))
+    expect(await decide(dia(['sortear']), { cfg: { evoluir: true } })).toBeNull()
+    expect(await decide({ ...dia(['sortear']), herois: vestindo(item(1, { status: [null], custo_do_sorteio: 30 })) })).toBeNull() // falta só o pó
     expect(await decide(dia(['equipar'], { pode: false, preco: 100, restam: 0 }))).toBeNull()
     expect(await decide(dia(['equipar'], { pode: true, preco: 300, restam: 1 }))).toBeNull()
     expect(await decide(dia(['equipar']), { cfg: { missoes: false } })).toBeNull()
@@ -269,15 +308,18 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
     expect(await decide({ vestir: { todos: null } }, { cfg: { equipar: false } })).toBeNull()
   })
   const pedePo = { missoes: { diarias: [{ tarefa: 'desmanchar', fechada: false }], a_receber: 0 } }
-  it('o que sobra, no automático: vende; falta pó para evoluir, as raridades acima de Common viram pó; a missão pede, todas', async () => {
+  it('o que sobra, no automático: vende; falta pó para a próxima melhoria (ou a missão pede), vira pó, também o Common', async () => {
     const sobra = { bolsa: [item(1), item(2, { raridade: 'comum' })] }
-    const vende = { tipo: 'vender_lista', ids: [1, 2], perguntou: true }
+    const vende = { tipo: 'vender_lista', ids: [1, 2], perguntou: true }, desmancha = { ...vende, tipo: 'desmanchar_lista' }
     expect(await decide(sobra)).toEqual(vende)
-    const slotVazio = { herois: { Knight: heroi({ equip: [{ espaco: 'arma', item: item(9, { status: [null], custo_do_sorteio: 30 }) }] }) } }
-    expect(await decide({ ...sobra, ...slotVazio })).toEqual(vende) // sem evoluir os itens, a automação não usa pó
-    expect(await decide({ ...sobra, ...slotVazio }, evolui)).toEqual({ tipo: 'desmanchar_lista', ids: [1], perguntou: true })
-    expect(await decide({ bolsa: [sobra.bolsa[1]], ...slotVazio }, evolui)).toEqual({ tipo: 'vender_lista', ids: [2], perguntou: true })
-    expect(await decide({ ...sobra, ...pedePo })).toEqual({ tipo: 'desmanchar_lista', ids: [1, 2], perguntou: true })
+    const slotVazio = { herois: vestindo(item(9, { status: [null], custo_do_sorteio: 30 })) }
+    expect(await decide({ ...sobra, ...slotVazio })).toEqual(desmancha)
+    expect(await decide({ ...sobra, ...slotVazio }, { cfg: semPo })).toEqual(vende) // ninguém usa o pó
+    expect(await decide({ ...sobra, ...slotVazio }, { cfg: { status: false } })).toEqual(vende)
+    expect(await decide({ ...sobra, ...slotVazio, conta: conta({ po: 30 }) })).toEqual(vende) // já tem o pó: o sorteio vem depois
+    const peloTier = { herois: vestindo(item(9, { base: 'espada', custo_do_tier: { po: 50, moedas: 0 } })), bolsa: [...sobra.bolsa, item(3, { base: 'espada', guardado_pelo_tier: true })] }
+    expect(await decide(peloTier)).toEqual(desmancha) // e o igual que o tier vai gastar fica
+    expect(await decide({ ...sobra, ...pedePo }, { cfg: semPo })).toEqual(desmancha)
   })
   it('o que sobra, por raridade: cada item sai (ou fica) como foi escolhido para a raridade dele', async () => {
     const bolsa = [item(1, { raridade: 'comum' }), item(2, { raridade: 'raro' }), item(3, { raridade: 'incomum' }), item(4, { raridade: 'epico' }), item(5, { raridade: 'dourado' }), item(6, { raridade: 'comum' })]
@@ -290,10 +332,14 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
   it('o "Vender sozinho" do jogo (de fábrica, todo Common que chega) só fica ligado até onde a escolha também é vender', async () => {
     const jogo = (ate: string | null, pode_ate = 'comum') => ({ vender_sozinho: { ate, pode_ate, grades: ['comum', 'incomum', 'raro', 'epico'] } })
     const ajusta = (ate: string | null) => ({ tipo: 'ajustar', vender_sozinho_ate: ate })
-    // No automático o Common vira moeda, menos quando a missão do dia quer pó.
-    expect(await decide(jogo('comum'))).toBeNull()
-    expect(await decide({ ...jogo('comum'), ...pedePo })).toEqual(ajusta(null))
-    expect(await decide(jogo(null))).toEqual(ajusta('comum'))
+    // No automático quem decide é a automação (o Common vira pó quando falta pó). Sem usar pó para nada, vira moeda, menos com a missão do dia.
+    for (const over of [{}, pedePo, { conta: conta({ po: 9999 }) }]) {
+      expect(await decide({ ...jogo('comum'), ...over })).toEqual(ajusta(null))
+      expect(await decide({ ...jogo(null), ...over })).toBeNull()
+    }
+    expect(await decide(jogo('comum'), { cfg: semPo })).toBeNull()
+    expect(await decide({ ...jogo('comum'), ...pedePo }, { cfg: semPo })).toEqual(ajusta(null))
+    expect(await decide(jogo(null), { cfg: semPo })).toEqual(ajusta('comum'))
     const desmancha = { cfg: { sobra: { comum: 'desmanchar' } } }
     expect(await decide(jogo('comum'), desmancha)).toEqual(ajusta(null))
     expect(await decide(jogo(null), desmancha)).toBeNull()
@@ -325,26 +371,26 @@ describe('rubinidle/auto.js: abrir, receber e equipar', () => {
     await c.passar(20_000)
     expect(c.storage.hub_ri_estado.feito).toMatchObject({ desmanchados: 70, vendidos: 1 })
   })
-  it('nunca vende nem desmancha: item melhor que o vestido, único, com cadeado, ou de grade secreta', async () => {
+  it('nunca vende nem desmancha: item melhor que o vestido, único, com cadeado, da lista "Nunca vender" do jogo, ou de grade secreta', async () => {
     const tudo = { sobra: Object.fromEntries(GRADES_RI.map((g) => [g, 'desmanchar'])) }
-    for (const over of [{ melhor_que_o_vestido: true }, { unico: true }, { travado: true }, { escondida: true, raridade: 'sanguine' }, { raridade: 'sanguine' }]) {
+    for (const over of [{ melhor_que_o_vestido: true }, { unico: true }, { travado: true }, { nunca_vende: true }, { escondida: true, raridade: 'sanguine' }, { raridade: 'sanguine' }]) {
       expect(await decide({ bolsa: [item(1, over)] })).toBeNull()
       expect(await decide({ bolsa: [item(1, over)] }, { cfg: tudo })).toBeNull()
     }
   })
-  it('o igual que o jogo guarda para subir tier: só fica com "Evoluir os itens" marcado (sem isso ninguém sobe tier, e ele enchia a bolsa)', async () => {
+  it('o igual que o jogo guarda para subir tier: fica enquanto a automação sobe tier (sem isso ele só enchia a bolsa)', async () => {
     const igual = { bolsa: [item(1, { reservado_para_tier: true, guardado_pelo_tier: true })] }
     const cfg = { sobra: { raro: 'desmanchar' } }
-    expect(await decide(igual, { cfg })).toEqual({ tipo: 'desmanchar_lista', ids: [1], perguntou: true })
-    expect(await decide(igual)).toEqual({ tipo: 'vender_lista', ids: [1], perguntou: true })
-    expect(await decide(igual, { cfg: { ...cfg, evoluir: true } })).toBeNull()
-    expect(await decide(igual, { cfg: { sobra: GUARDA } })).toBeNull()
+    expect(await decide(igual, { cfg })).toBeNull()
+    expect(await decide(igual, { cfg: { ...cfg, tier: false } })).toEqual({ tipo: 'desmanchar_lista', ids: [1], perguntou: true })
+    expect(await decide(igual, { cfg: { tier: false } })).toEqual({ tipo: 'vender_lista', ids: [1], perguntou: true })
+    expect(await decide(igual, { cfg: { tier: false, sobra: GUARDA } })).toBeNull()
   })
   it('o que o jogo guarda por outro motivo: serve a um herói fora do grupo fica; Legendary só sai com escolha explícita', async () => {
-    const desmancha = { cfg: { sobra: { raro: 'desmanchar', dourado: 'desmanchar' } } }
+    const desmancha = { cfg: { tier: false, sobra: { raro: 'desmanchar', dourado: 'desmanchar' } } }
     expect(await decide({ bolsa: [item(1, { guardado_pelo_tier: true, serve_a_quem_esta_fora: true })] }, desmancha)).toBeNull()
     const lenda = { bolsa: [item(1, { raridade: 'dourado', guardado_pelo_tier: true })] }
-    expect(await decide(lenda)).toBeNull()
+    expect(await decide(lenda, { cfg: { tier: false } })).toBeNull()
     expect(await decide(lenda, desmancha)).toEqual({ tipo: 'desmanchar_lista', ids: [1], perguntou: true })
   })
   it('a venda vai confirmada (o jogo pergunta nos itens bons), então o que a pergunta protegia fica de fora aqui', async () => {
@@ -369,19 +415,70 @@ describe('rubinidle/auto.js: crescer', () => {
       .toEqual({ tipo: 'trocar_heroi', espaco: 1, vocacao: 'Knight' })
     expect(await decide({ conta: conta({ espacos: { ...espacos, pode_comprar: false } }) }, { e: { elenco: ['Monk', 'Paladin', null] } })).toBeNull()
   })
-  it('gasta os pontos no ramo escolhido e passa para o próximo quando ele fecha', async () => {
-    const nos = (a: boolean, b: boolean) => ({ lamina: [{ n: 1, pode_ligar: a }], muralha: [{ n: 1, pode_ligar: b }], furia: [{ n: 1, pode_ligar: true }] })
+  const nos = (lamina: boolean, muralha: boolean, furia = true) => ({ lamina: [{ n: 1, pode_ligar: lamina }], muralha: [{ n: 1, pode_ligar: muralha }], furia: [{ n: 1, pode_ligar: furia }] })
+  const gasta = (ramo: string) => ({ tipo: 'gastar_ponto', vocacao: 'Knight', ramo })
+  it('gasta os pontos no ramo escolhido e passa para o próximo quando ele fecha; no automático sem o motor do jogo, na ordem padrão', async () => {
     const v = (a: boolean, b: boolean) => ({ herois: { Knight: heroi({ pontos_livres: 1, nos: nos(a, b) }) } })
-    expect(await decide(v(true, true))).toEqual({ tipo: 'gastar_ponto', vocacao: 'Knight', ramo: 'lamina' })
-    expect(await decide(v(false, true))).toEqual({ tipo: 'gastar_ponto', vocacao: 'Knight', ramo: 'muralha' })
-    expect(await decide(v(true, true), { cfg: { ramo: { Knight: 'furia' } } })).toEqual({ tipo: 'gastar_ponto', vocacao: 'Knight', ramo: 'furia' })
+    expect(await decide(v(true, true))).toEqual(gasta('lamina'))
+    expect(await decide(v(false, true))).toEqual(gasta('muralha'))
+    expect(await decide(v(true, true), { cfg: { ramo: { Knight: 'furia' } } })).toEqual(gasta('furia'))
     expect(await decide({ herois: { Knight: heroi(), Monk: heroi({ em_campo: false, pontos_livres: 3, nos: nos(true, true) }) } })).toBeNull()
   })
-  it('Legacy: acende a casa que dá, equilibrando os lados e a mais barata primeiro', async () => {
-    const casas = [{ i: 0, lado: 'bravura', custo: 1, acesa: true, pode_acender: false }, { i: 1, lado: 'bravura', custo: 1, pode_acender: true },
-      { i: 2, lado: 'journey', custo: 2, pode_acender: true }, { i: 3, lado: 'journey', custo: 1, pode_acender: true }]
-    expect(await decide({ legacy: { pontos_livres: 2, casas } })).toEqual({ tipo: 'acender_casa', i: 3 })
-    expect(await decide({ legacy: { pontos_livres: 0, casas } })).toBeNull()
+  it('árvore automática: gasta no ramo que falta para a divisão que mais fortalece (Power e XP, nas contas do próprio jogo)', async () => {
+    const v = { herois: { Knight: heroi({ pontos_livres: 1, nos: nos(true, true) }) } }
+    // No motor de mentira, cada ponto na Lâmina rende mais que nas outras duas.
+    expect(await decide(v, { motor: motor(), e: comKnight({ lamina: 2 }) })).toEqual(gasta('lamina'))
+    const xp = motor({ ritmoDaFase: (_n: Obj, e: Obj, fase: number) => ({ vence: fase < 5, xp: fase * (1 + e.herois.Knight.nos.furia) }) })
+    expect(await decide(v, { motor: xp, e: comKnight({}) })).toEqual(gasta('furia'))
+    // Com o ramo escolhido no editor, nada de conta.
+    const m = motor()
+    expect(await decide(v, { motor: m, e: comKnight({}), cfg: { ramo: { Knight: 'muralha' } } })).toEqual(gasta('muralha'))
+    expect(m.chamadas).toBe(0)
+  })
+  it('árvore automática: refaz (é de graça no jogo) quando outra divisão deixa o grupo mais forte, e gasta os pontos no lugar certo', async () => {
+    const refaz = { tipo: 'refazer_arvore', vocacao: 'Knight' }
+    expect(await decide({}, { motor: motor(), e: comKnight({ muralha: 4 }) })).toEqual(refaz)
+    expect(await decide({}, { motor: motor(), e: comKnight({ lamina: 4 }) })).toBeNull()
+    expect(await decide({}, { motor: motor(), e: comKnight({ muralha: 4 }), cfg: { ramo: { Knight: 'muralha' } } })).toBeNull() // escolhida: não mexe
+    expect(await decide({}, { motor: motor(), e: comKnight({ muralha: 4 }), cfg: { pontos: false } })).toBeNull()
+    expect(await decide({}, { motor: motor(), e: { ...comKnight({ muralha: 4 }), luta: luta('boss') } })).toBeNull() // no meio de um boss, não
+    expect(await decide({}, { e: comKnight({ muralha: 4 }) })).toBeNull() // página sem o motor
+    const c = await carregar({ motor: motor(), e: comKnight({ muralha: 3 }), responde: (x, jogo) => {
+      const h = jogo.v.herois.Knight, n = jogo.e.herois.Knight.nos
+      if (x.tipo === 'refazer_arvore') { h.pontos_livres = 3; h.nos = nos(true, true); Object.assign(n, { muralha: 0, lamina: 0, furia: 0 }) }
+      if (x.tipo === 'gastar_ponto') { h.pontos_livres--; n[x.ramo]++ }
+    } })
+    await c.passar(20_000)
+    expect(c.comandos).toEqual([refaz, gasta('lamina'), gasta('lamina'), gasta('lamina')])
+    expect(c.storage.hub_ri_estado.msg).toBe('gastei um ponto de Knight')
+  })
+  it('árvore automática: a conta (pesada) só se repete com ponto novo ou meia hora depois', async () => {
+    const m = motor()
+    const c = await carregar({ motor: m, e: comKnight({ lamina: 4 }) })
+    await c.passar(4000)
+    const umaVez = m.chamadas
+    expect(umaVez).toBeGreaterThan(0)
+    await c.passar(29 * 60_000)
+    expect(m.chamadas).toBe(umaVez)
+    await c.passar(2 * 60_000)
+    expect(m.chamadas).toBe(umaVez * 2)
+  })
+  it('árvore automática: motor que o jogo mudou não derruba a parte; os pontos saem na ordem padrão', async () => {
+    const quebrado = motor({ timeDe: () => { throw new Error('mudou') } })
+    const v = { herois: { Knight: heroi({ pontos_livres: 1, nos: nos(true, true) }) } }
+    expect(await decide(v, { motor: quebrado, e: comKnight({}) })).toEqual(gasta('lamina'))
+    expect(await decide({}, { motor: quebrado, e: comKnight({ muralha: 4 }) })).toBeNull()
+  })
+  it('Legacy: acende a casa que mais fortalece por ponto; dano e vida só contam até o teto do jogo', async () => {
+    const casas = [{ i: 0, custo: 1, acesa: true, efeito: { dano: 0.13 } }, { i: 1, custo: 1, pode_acender: true, efeito: { moedas: 0.02 } },
+      { i: 2, custo: 3, pode_acender: true, efeito: { xp: 0.06 } }, { i: 3, custo: 1, pode_acender: true, efeito: { dano: 0.04 } }, { i: 4, custo: 1, efeito: { dano: 0.09 } }]
+    const legacy = (teto_de_forca: number, pontos_livres = 3) => ({ legacy: { pontos_livres, teto_de_forca, casas } })
+    expect(await decide(legacy(0.5))).toEqual({ tipo: 'acender_casa', i: 3 })
+    expect(await decide(legacy(0.14))).toEqual({ tipo: 'acender_casa', i: 2 }) // do dano, só 1% ainda conta
+    expect(await decide(legacy(0.5, 0))).toBeNull()
+    // Todas iguais: a mais perto do centro (de lá se chega a todos os lados).
+    const iguais = [[1, 0, 4], [2, 4, 2], [3, 5, 4]].map(([i, x, y]) => ({ i, x, y, custo: 1, pode_acender: true, efeito: { vida: 0.01 } }))
+    expect(await decide({ legacy: { pontos_livres: 1, teto_de_forca: 0.15, centro: { x: 4, y: 4 }, casas: iguais } })).toEqual({ tipo: 'acender_casa', i: 3 })
   })
   it('arruma a ordem do grupo só quando a força melhora de verdade', async () => {
     const g = (depois: number) => ({ grupo: { pode_trocar: true, trocas: [{ a: 0, b: 1, forca_antes: 1000, forca_depois: depois }] } })
@@ -390,71 +487,167 @@ describe('rubinidle/auto.js: crescer', () => {
   })
 })
 
-describe('rubinidle/auto.js: evoluir os itens (só quando marcado)', () => {
-  /** Dá para evoluir tudo: sorteio esperando a escolha, Lucky Stone, slot vazio, status fraco, tier, Sanguine pronto e tier parado na bolsa. */
-  const daParaEvoluir = (): Obj => ({
-    conta: conta({ moedas: 1e6, po: 5000, lucky_stones: 3 }), espaco: { ...visao().espaco, livres: 5 },
-    herois: { Knight: heroi({ equip: [
-      { item: item(1, { raridade: 'dourado', pode_abrir_slot: true, pode_subir_tier: true, status: [{ stat: 'dano', bonus: 0.01 }, null] }) },
-      { item: item(2, { raridade: 'sanguine', tier: 10, pode_transformar: true }) }
-    ] }) },
-    bolsa: [item(3, { tier: 3, guardado_pelo_tier: true, transferencias: [{ para: 1, heroi: 'Knight', tier: 3, preco: 10 }] }), item(4, { tier: 1, guardado_pelo_tier: true })],
-    missoes: { a_receber: 0, diarias: [{ id: 'dia-1', tarefa: 'sortear', fechada: false }] },
-    sorteio_pendente: { id: 1, slot: 0, antigo: { stat: 'dano', bonus: 0.04 }, novo: { stat: 'dano', bonus: 0.07 } }
-  })
-  it('vem desmarcado: não gasta pó, moedas nem Lucky Stone com item nenhum, nem na conta com a config da 0.3.19 gravada', async () => {
-    for (const cfg of [undefined, {}, { ligado: true, equipar: true, melhorar: true }, { evoluir: false }]) {
-      const c = await carregar({ v: daParaEvoluir(), cfg })
-      await c.passar(12 * 60_000)
-      expect(c.comandos).toEqual([])
+describe('rubinidle/auto.js: tier e primeiro sorteio do status (Mystic Dust)', () => {
+  const s = (bonus: number, stat = 'dano') => ({ stat, bonus })
+  /** Um vestido com o próximo tier a `po` e `moedas`, e o igual que ele gasta na bolsa. */
+  const arma = (over: Obj = {}) => item(1, { base: 'espada', forca: 100, custo_do_tier: { po: 20, moedas: 100 }, ...over })
+  const elmo = (over: Obj = {}) => item(2, { base: 'capuz', espaco: 'elmo', forca: 100, custo_do_tier: { po: 20, moedas: 100 }, ...over })
+  const daEspada = item(11, { base: 'espada', guardado_pelo_tier: true }), doCapuz = item(12, { base: 'capuz', espaco: 'elmo', guardado_pelo_tier: true })
+  const rico = conta({ moedas: 100_000, po: 1000 })
+  const sobe = (id: number, gasta: number, po = 20) => ({ tipo: 'subir_tier', id, gasta, po })
+  const sorteia = (id: number, slot: number) => ({ tipo: 'sortear_status', id, slot })
+
+  it('já vem ligado: enche o status vazio, sobe o tier e passa o tier adiante, sem tocar na Lucky Stone nem em status que já saiu', async () => {
+    const v = {
+      conta: conta({ moedas: 1e6, po: 5000, lucky_stones: 3 }), espaco: { ...visao().espaco, livres: 30 },
+      herois: vestindo(arma({ raridade: 'dourado', pode_abrir_slot: true, status: [s(0.01), null] }), elmo({ raridade: 'sanguine', tier: 10, pode_transformar: true, status: [s(0.02, 'vida')] })),
+      bolsa: [item(11, { base: 'espada', raridade: 'dourado', guardado_pelo_tier: true }), item(3, { tier: 3, transferencias: [{ para: 1, heroi: 'Knight', tier: 3, preco: 10 }] })]
     }
-    const c = await carregar({ v: daParaEvoluir(), cfg: { evoluir: true } })
+    for (const cfg of [undefined, {}, { ligado: true, evoluir: false }]) {
+      const c = await carregar({ v, cfg })
+      await c.passar(12 * 60_000)
+      expect([...new Set(c.comandos.map((x) => x.tipo))].sort()).toEqual(['sortear_status', 'subir_tier', 'transferir_tier'])
+      expect(c.comandos.filter((x) => x.tipo === 'sortear_status').every((x) => x.slot === 1)).toBe(true)
+    }
+    const c = await carregar({ v, cfg: semPo })
     await c.passar(12 * 60_000)
-    expect([...new Set(c.comandos.map((x) => x.tipo))].sort())
-      .toEqual(['desmanchar', 'escolher_status', 'sortear_status', 'subir_tier', 'transferir_tier', 'transformar_sanguine', 'usar_lucky_stone'])
+    expect(c.comandos).toEqual([])
   })
-  it('leva o tier para o item novo, sem mexer na reserva de moedas', async () => {
+  it('cada opção liga só a parte dela', async () => {
+    const v = { conta: rico, herois: vestindo(arma({ status: [null] })), bolsa: [daEspada] }
+    expect(await decide({ ...v, bolsa: [] }, { cfg: { tier: false } })).toEqual(sorteia(1, 0))
+    expect(await decide(v, { cfg: { status: false } })).toEqual(sobe(1, 11))
+  })
+  it('gasta o pó no que mais aumenta o Power por pó, nas contas do próprio jogo', async () => {
+    const arma1 = arma({ status: [s(0.08)] }), elmo1 = elmo({ status: [s(0.08, 'vida')] })
+    const v = (...itens: Obj[]) => ({ conta: rico, renda_por_minuto: 1000, herois: vestindo(...itens), bolsa: [daEspada, doCapuz] })
+    const o = (...itens: Obj[]) => ({ motor: motor(), e: comKnight({ lamina: 1 }, ...itens) })
+    // O mesmo tier rende mais na arma do que no elmo, mesmo ela custando o dobro.
+    const cara = arma({ status: [s(0.08)], custo_do_tier: { po: 40, moedas: 100 } })
+    expect(await decide(v(elmo1, cara), o(elmo1, cara))).toEqual(sobe(1, 11, 40))
+    // O status vazio da arma (5 de pó) passa na frente; o do elmo, dez vezes mais fraco e caro, não.
+    const vazia = arma({ status: [null] }), elmoVazio = elmo({ status: [null], custo_do_sorteio: 40 })
+    expect(await decide(v(elmo1, vazia), o(elmo1, vazia))).toEqual(sorteia(1, 0))
+    expect(await decide(v(elmoVazio, arma1), o(elmoVazio, arma1))).toEqual(sobe(1, 11))
+    // A chance do tier entra na conta.
+    const azarada = arma({ status: [s(0.08)], chance_do_tier: 0.05 })
+    expect(await decide(v(elmo1, azarada), o(elmo1, azarada))).toEqual(sobe(2, 12))
+  })
+  it('falta pó para a melhor opção: junta, em vez de gastar na segunda', async () => {
+    const a = arma({ status: [s(0.08)], custo_do_tier: { po: 60, moedas: 100 } }), e = elmo({ status: [null], custo_do_sorteio: 40 })
+    const v = (po: number) => ({ conta: conta({ moedas: 100_000, po }), herois: vestindo(a, e), bolsa: [daEspada] })
+    expect(await decide(v(59), { motor: motor(), e: comKnight({ lamina: 1 }, a, e) })).toBeNull()
+    expect(await decide(v(60), { motor: motor(), e: comKnight({ lamina: 1 }, a, e) })).toEqual(sobe(1, 11, 60))
+  })
+  it('sem o motor do jogo (ou com ele mudado), vai no mais barato; status vazio antes de tier do mesmo preço', async () => {
+    const v = { conta: rico, herois: vestindo(arma({ status: [null], custo_do_sorteio: 20 }), elmo({ custo_do_tier: { po: 10, moedas: 0 } })), bolsa: [daEspada, doCapuz], renda_por_minuto: 100 }
+    for (const m of [undefined, motor({ forcaDoTier: undefined })]) {
+      expect(await decide(v, { motor: m, e: comKnight({ lamina: 1 }) })).toEqual(sobe(2, 12, 10))
+      expect(await decide({ ...v, bolsa: [daEspada] }, { motor: m, e: comKnight({ lamina: 1 }) })).toEqual(sorteia(1, 0))
+    }
+  })
+  it('tier: até 30% das moedas livres por tentativa, respeitando a reserva; no tier máximo ou sem item igual, nada', async () => {
+    const v = (moedas: number, over: Obj = {}, bolsa = [daEspada]) => ({ conta: conta({ moedas, po: 100 }), herois: vestindo(arma(over)), bolsa })
+    expect(await decide(v(334))).toEqual(sobe(1, 11))
+    expect(await decide(v(333))).toBeNull()
+    expect(await decide(v(1000), { cfg: { reserva: 700 } })).toBeNull()
+    expect(await decide(v(1000, { tier: 10, custo_do_tier: null }))).toBeNull()
+    expect(await decide(v(1000, {}, []))).toBeNull()
+  })
+  it('tier: gasta o igual que menos falta faz, e nunca um protegido (cadeado, único, "Nunca vender", conjunto salvo, melhor que o vestido, com tier)', async () => {
+    const igual = (id: number, over: Obj = {}) => item(id, { base: 'espada', status: [], guardado_pelo_tier: true, ...over })
+    const v = (bolsa: Obj[], conjuntos: Obj[] = []) => ({ conta: rico, herois: { Knight: heroi({ equip: [{ item: arma() }], conjuntos }) }, bolsa })
+    expect(await decide(v([igual(21, { forca: 5, status: [s(0.05)] }), igual(22, { forca: 9 }), igual(23, { forca: 7 })]))).toEqual(sobe(1, 23))
+    for (const over of [{ travado: true }, { unico: true }, { nunca_vende: true }, { melhor_que_o_vestido: true }, { raridade: 'epico' }, { base: 'outra' }]) expect(await decide(v([igual(21, over)]))).toBeNull()
+    expect(await decide(v([igual(21)], [{ salvo: true, itens: [21] }]))).toBeNull()
+    expect(await decide({ ...v([igual(21, { tier: 1 })]), espaco: { ...visao().espaco, livres: 30 } })).toBeNull()
+  })
+  it('Sanguine: o tier gasta o Legendary que o jogo aponta, se ele não estiver protegido', async () => {
+    const v = (over: Obj = {}) => ({ conta: rico, herois: vestindo(arma({ raridade: 'sanguine', escondida: true, igual_para_o_tier: 31 })), bolsa: [item(31, { raridade: 'dourado', base: 'machado', guardado_pelo_tier: true, ...over })] })
+    expect(await decide(v())).toEqual(sobe(1, 31))
+    expect(await decide(v({ nunca_vende: true }))).toBeNull()
+  })
+  it('sorteio esperando a escolha do jogador: não escolhe por ele nem tenta sortear outro (o jogo recusaria)', async () => {
+    const v = { conta: rico, herois: vestindo(arma({ status: [null] })), sorteio_pendente: { id: 9, slot: 0, antigo: s(0.04), novo: s(0.07) } }
+    expect(await decide(v)).toBeNull()
+    expect(await decide({ ...v, bolsa: [daEspada] })).toEqual(sobe(1, 11))
+  })
+  it('leva o tier do item que saiu de uso para o novo, sem mexer na reserva de moedas', async () => {
     const velho = item(7, { tier: 3, guardado_pelo_tier: true, transferencias: [{ para: 9, heroi: null, preco: 1 }, { para: 8, heroi: 'Knight', tier: 3, preco: 400 }] })
     const v = { bolsa: [velho], conta: conta({ moedas: 500 }) }
-    expect(await decide(v, evolui)).toEqual({ tipo: 'transferir_tier', de: 7, para: 8 })
-    expect(await decide(v, { cfg: { evoluir: true, reserva: 200 } })).toBeNull()
+    expect(await decide(v)).toEqual({ tipo: 'transferir_tier', de: 7, para: 8, tier: 3 })
+    expect(await decide(v, { cfg: { reserva: 200 } })).toBeNull()
+    expect(await decide(v, { cfg: { tier: false, evoluir: true } })).toBeNull()
   })
-  it('bolsa apertada: desmancha o item com tier que não serve para ninguém', async () => {
-    const v = { bolsa: [item(1, { tier: 2, guardado_pelo_tier: true })], espaco: { ...visao().espaco, livres: 10 } }
-    expect(await decide(v, evolui)).toEqual({ tipo: 'desmanchar', id: 1 })
-    expect(await decide(v, { cfg: { evoluir: true, sobra: { raro: 'vender' } } })).toEqual({ tipo: 'vender', id: 1 })
-    expect(await decide(v, { cfg: { evoluir: true, sobra: GUARDA } })).toBeNull()
-    expect(await decide({ ...v, espaco: { ...visao().espaco, livres: 30 } }, evolui)).toBeNull()
+  it('item da bolsa que só fica melhor com o tier do vestido: passa o tier para ele (o jogo o veste em seguida) e, até lá, não o vende', async () => {
+    const novo = (over: Obj = {}) => item(8, { com_o_tier: { tier: 3, melhor: true, preco: 400 }, ...over })
+    const v = (over: Obj = {}, moedas = 500, vestido: Obj = {}) => ({ conta: conta({ moedas }), herois: vestindo(arma({ tier: 3, custo_do_tier: null, ...vestido })), bolsa: [novo(over)] })
+    expect(await decide(v())).toEqual({ tipo: 'transferir_tier', de: 1, para: 8, tier: 3 })
+    expect(await decide(v({}, 399))).toBeNull() // falta moeda: guarda
+    const vende = { tipo: 'vender_lista', ids: [8], perguntou: true }
+    expect(await decide(v({ com_o_tier: { tier: 3, melhor: false, preco: 1 } }))).toEqual(vende)
+    for (const cfg of [{ tier: false }, { equipar: false }]) expect(await decide(v(), { cfg })).toEqual(vende)
+    expect(await decide(v({ dono: 'Druid' }))).toEqual(vende) // de um herói que não está no grupo
   })
-  it('sorteio: fica com o melhor, abre slot com Lucky Stone nos Legendary, enche o slot vazio e troca o status fraco', async () => {
-    const vestido = (over: Obj) => ({ herois: { Knight: heroi({ equip: [{ espaco: 'arma', item: item(4, over) }, { espaco: 'elmo', item: null }] }) } })
-    const s = (bonus: number) => ({ stat: 'dano', bonus })
+  it('bolsa apertada: desmancha o item com tier que não serve para ninguém (o jogo devolve quase todo o pó); Legendary fica, no automático', async () => {
+    const v = (over: Obj = {}) => ({ bolsa: [item(1, { tier: 2, guardado_pelo_tier: true, ...over })], espaco: { ...visao().espaco, livres: 10 } })
+    expect(await decide(v())).toEqual({ tipo: 'desmanchar', id: 1 })
+    expect(await decide(v(), { cfg: { sobra: { raro: 'vender' } } })).toEqual({ tipo: 'vender', id: 1 })
+    expect(await decide(v(), { cfg: { sobra: GUARDA } })).toBeNull()
+    expect(await decide(v(), { cfg: { tier: false } })).toBeNull()
+    expect(await decide({ ...v(), espaco: { ...visao().espaco, livres: 30 } })).toBeNull()
+    for (const over of [{ nunca_vende: true }, { travado: true }, { raridade: 'dourado' }]) expect(await decide(v(over))).toBeNull()
+    expect(await decide(v({ raridade: 'dourado' }), { cfg: { sobra: { dourado: 'desmanchar' } } })).toEqual({ tipo: 'desmanchar', id: 1 })
+  })
+  it('conta os sorteios e os tiers que subiram, e diz no editor o que aconteceu', async () => {
+    let certo = false
+    const c = await carregar({ v: { conta: rico, herois: vestindo(arma({ status: [null] })), bolsa: [daEspada] }, responde: (x, jogo) => {
+      const i = jogo.v.herois.Knight.equip[0].item
+      if (x.tipo === 'sortear_status') { i.status = [s(0.06)]; return { eventos: [{ tipo: 'status_sorteado', id: 1, slot: 0, novo: s(0.06) }] } }
+      if (!certo) { certo = true; i.chance_do_tier = 0.95; return { eventos: [{ tipo: 'tier_falhou', id: 1, tier: 0 }] } }
+      i.tier = 1; jogo.v.bolsa = []
+      return { eventos: [{ tipo: 'tier_subiu', id: 1, tier: 1 }] }
+    } })
+    const msgs: string[] = []
+    for (let k = 0; k < 6; k++) { await c.passar(16_000); msgs.push(c.storage.hub_ri_estado.msg) }
+    expect(c.comandos.map((x) => x.tipo)).toEqual(['sortear_status', 'subir_tier', 'subir_tier'])
+    expect(c.storage.hub_ri_estado.feito).toMatchObject({ status: 1, tiers: 1 })
+    expect(msgs.at(-1)).toBe('subi Item 1 para o tier 1')
+  })
+})
+
+describe('rubinidle/auto.js: Lucky Stone, segundo sorteio e Grand Sanguine (só quando marcado)', () => {
+  const s = (bonus: number) => ({ stat: 'dano', bonus })
+  const vestido = (over: Obj) => ({ herois: vestindo(item(4, over)) })
+  it('sorteio: fica com o melhor, abre slot com Lucky Stone nos Legendary e troca o status fraco', async () => {
     expect(await decide({ sorteio_pendente: { id: 4, slot: 0, antigo: s(0.04), novo: s(0.07) } }, evolui)).toEqual({ tipo: 'escolher_status', fica: 'novo' })
     expect(await decide({ sorteio_pendente: { id: 4, slot: 0, antigo: s(0.08), novo: s(0.07) } }, evolui)).toEqual({ tipo: 'escolher_status', fica: 'antigo' })
     expect(await decide({ ...vestido({ raridade: 'dourado', pode_abrir_slot: true }), conta: conta({ lucky_stones: 1 }) }, evolui)).toEqual({ tipo: 'usar_lucky_stone', id: 4 })
     expect(await decide({ ...vestido({ raridade: 'epico', pode_abrir_slot: true }), conta: conta({ lucky_stones: 1 }) }, evolui)).toBeNull()
-    expect(await decide({ ...vestido({ status: [s(0.09), null] }), conta: conta({ po: 5 }) }, evolui)).toEqual({ tipo: 'sortear_status', id: 4, slot: 1 })
     expect(await decide({ ...vestido({ status: [s(0.03)] }), conta: conta({ po: 5 }) }, evolui)).toEqual({ tipo: 'sortear_status', id: 4, slot: 0 })
     expect(await decide({ ...vestido({ status: [s(0.09)] }), conta: conta({ po: 5 }) }, evolui)).toBeNull()
     // Com a missão de sortear aberta, sorteia mesmo com o status bom (e fica com o melhor dos dois).
     expect(await decide({ ...vestido({ status: [s(0.09)] }), conta: conta({ po: 5 }), missoes: { diarias: [{ tarefa: 'sortear', fechada: false }], a_receber: 0 } }, evolui))
       .toEqual({ tipo: 'sortear_status', id: 4, slot: 0 })
   })
+  it('o status vazio vem antes do fraco, e o fraco entra na mesma conta do pó (o de 2% rende mais que o de 4%)', async () => {
+    const i = item(4, { status: [s(0.04), s(0.02), null] }), po = { conta: conta({ po: 500 }) }
+    const o = (x: Obj, cfg = evolui.cfg) => ({ cfg, motor: motor(), e: comKnight({ lamina: 1 }, x) })
+    expect(await decide({ ...vestido(i), ...po }, o(i))).toEqual({ tipo: 'sortear_status', id: 4, slot: 2 })
+    const cheio = { ...i, status: [s(0.04), s(0.02)] }
+    expect(await decide({ ...vestido(cheio), ...po }, o(cheio))).toEqual({ tipo: 'sortear_status', id: 4, slot: 1 })
+    expect(await decide({ ...vestido(cheio), ...po }, o(cheio, { evoluir: false }))).toBeNull()
+  })
   it('Grand Sanguine: transforma o Sanguine vestido assim que o jogo deixa, e avisa', async () => {
-    const v = (over: Obj) => ({ herois: { Knight: heroi({ equip: [{ item: item(3, { raridade: 'sanguine', tier: 10, ...over }) }] }) } })
+    const v = (over: Obj) => ({ herois: vestindo(item(3, { raridade: 'sanguine', tier: 10, ...over })) })
     const transforma = { tipo: 'transformar_sanguine', id: 3 }
     expect(await decide(v({ pode_transformar: true }), evolui)).toEqual(transforma)
+    expect(await decide(v({ pode_transformar: true }))).toBeNull()
     expect(await decide(v({ pode_transformar: false, falta_para_transformar: ['peca'] }), evolui)).toBeNull()
     const c = await carregar({ ...evolui, v: v({ pode_transformar: true }), responde: (_x, jogo) => { jogo.v.herois.Knight.equip = [] } })
     await c.passar(2000)
     expect(c.comandos).toEqual([transforma])
     expect(c.reports).toEqual([{ tipo: 'alerta', texto: 'Rubinidle: transformei um Sanguine em Grand Sanguine' }])
-  })
-  it('sobe o tier com até 30% das moedas livres, no item que rende mais por pó', async () => {
-    const equip = [{ item: item(1, { pode_subir_tier: true, forca: 100, custo_do_tier: { po: 50, moedas: 100 } }) }, { item: item(2, { pode_subir_tier: true, forca: 90, custo_do_tier: { po: 10, moedas: 100 } }) }]
-    const v = (moedas: number) => ({ herois: { Knight: heroi({ equip }) }, conta: conta({ moedas }) })
-    expect(await decide(v(1000), evolui)).toEqual({ tipo: 'subir_tier', id: 2 })
-    expect(await decide(v(300), evolui)).toBeNull()
   })
 })
 
@@ -472,6 +665,24 @@ describe('rubinidle/auto.js: comprar', () => {
     expect(await decide({ loja: { ...semAddon, melhorias: [] }, conta: conta({ moedas: 600 }) })).toEqual({ tipo: 'comprar_outfit', outfit: 'a' })
     expect(await decide({ loja: semAddon, conta: conta({ moedas: 5000 }) }, { cfg: { comprar: false } })).toBeNull()
     expect(await decide({ loja: semAddon, conta: conta({ moedas: 5000 }) }, { cfg: { reserva: 4800 } })).toBeNull()
+  })
+  it('melhoria em degraus: manda o número do próximo (sem ele o jogo recusa), e só com até 25% das moedas livres', async () => {
+    const l = (degraus: Obj | null) => ({ loja: { outfits: [], melhorias: [{ id: 'bau_rapido_1', preco: 500, degraus }] } })
+    expect(await decide({ ...l({ n: 0, de: 5 }), conta: conta({ moedas: 2000 }) })).toEqual({ tipo: 'comprar_melhoria', id: 'bau_rapido_1', degrau: 1 })
+    expect(await decide({ ...l({ n: 3, de: 5 }), conta: conta({ moedas: 2000 }) })).toEqual({ tipo: 'comprar_melhoria', id: 'bau_rapido_1', degrau: 4 })
+    for (const d of [null, { n: 0, de: 1 }]) expect(await decide({ ...l(d), conta: conta({ moedas: 2000 }) })).toEqual({ tipo: 'comprar_melhoria', id: 'bau_rapido_1' })
+    expect(await decide({ ...l(null), conta: conta({ moedas: 1999 }) })).toBeNull()
+  })
+  it('compra recusada não trava a loja: as outras seguem, e ela volta a ser tentada uma hora depois', async () => {
+    const duas = { outfits: [{ id: 'a', preco: 600, tenho: false, ativa_em: [] }], melhorias: [{ id: 'bau_rapido_1', preco: 500 }] }
+    const c = await carregar({ v: { loja: duas, conta: conta({ moedas: 5000 }) }, responde: (x, jogo) => {
+      if (x.tipo === 'comprar_melhoria') return { ok: false, motivo: 'degrau_mudou' }
+      jogo.v.loja.outfits = []
+    } })
+    await c.passar(50 * 60_000)
+    expect(c.comandos.map((x) => x.tipo)).toEqual(['comprar_melhoria', 'comprar_outfit'])
+    await c.passar(15 * 60_000)
+    expect(c.comandos.map((x) => x.tipo)).toEqual(['comprar_melhoria', 'comprar_outfit', 'comprar_melhoria'])
   })
   it('veste a outfit que mais rende em cada herói', async () => {
     const outfits = [{ id: 'a', tenho: true, bonus_agora: 0.02, familia: 'xp', ativa_em: ['Knight'], addons: 2, addons_max: 2 }, { id: 'b', tenho: true, bonus_agora: 0.05, familia: 'vida', ativa_em: [], addons: 2, addons_max: 2 }]
@@ -511,11 +722,17 @@ describe('rubinidle/auto.js: fases', () => {
     if (x.tipo === 'ir_para_fase') Object.assign(f, { atual: x.fase, alvo: null, farmando: 0 })
     if (x.tipo === 'avancar_sozinho') Object.assign(f, { auto: x.ligado, alvo: null, farmando: 0 })
   }
-  it('seguir a mais forte (o padrão): vai para a fase mais alta e deixa o "avançar sozinho" ligado', async () => {
-    expect(await decide(hunt(3, { auto: false, atual: 3 }))).toEqual({ tipo: 'ir_para_fase', fase: 5 })
-    expect(await decide(hunt(3, { auto: false }))).toEqual(avanca(true))
-    expect(await decide(hunt(3, {}))).toBeNull()
-    expect(await decide(hunt(3, { atual: 4, alvo: 5, farmando: 3 }))).toBeNull() // recuou para farmar: o próprio jogo volta
+  const forte = { cfg: { v: 2, hunt: 'forte' } }
+  it('seguir a mais forte: vai para a fase mais alta e deixa o "avançar sozinho" ligado', async () => {
+    expect(await decide(hunt(3, { auto: false, atual: 3 }), forte)).toEqual({ tipo: 'ir_para_fase', fase: 5 })
+    expect(await decide(hunt(3, { auto: false }), forte)).toEqual(avanca(true))
+    expect(await decide(hunt(3, {}), forte)).toBeNull()
+    expect(await decide(hunt(3, { atual: 4, alvo: 5, farmando: 3 }), forte)).toBeNull() // recuou para farmar: o próprio jogo volta
+  })
+  it('o padrão é a mista, também na conta com a config antiga em "mais forte" (era o padrão até a 0.3.27)', async () => {
+    const caiu = hunt(3, { atual: 8, maxima: 9, alvo: 9, farmando: 4 })
+    for (const cfg of [undefined, {}, { hunt: 'forte' }, { hunt: 'mista' }]) expect(await decide(caiu, { cfg })).toEqual({ tipo: 'ir_para_melhor_fase' })
+    expect(await decide(caiu, forte)).toBeNull()
   })
   it('ficar na indicada: vai para a melhor fase para farmar do jogo, fica nela e acompanha quando ela muda', async () => {
     const cfg = { cfg: { hunt: 'indicada' } }
@@ -577,6 +794,28 @@ describe('rubinidle/auto.js: fases', () => {
     await c.passar(10_000)
     expect(c.comandos.slice(1)).toEqual([{ tipo: 'ir_para_fase', fase: 9 }, avanca(true)])
   })
+  it('hunt mista: só avança enquanto a fase da frente rende pelo menos metade do XP da indicada', async () => {
+    const xp: Record<number, number> = { 3: 100, 9: 49 }
+    const comXp = { motor: motor({ ritmoDaFase: (_n: Obj, _e: Obj, f: number) => ({ vence: true, xp: xp[f] }) }) }
+    const abrindo = hunt(3, { atual: 9, maxima: 9 }), vai = { tipo: 'ir_para_melhor_fase' }
+    expect(await decide(abrindo, comXp)).toEqual(vai)
+    expect(await decide(abrindo, { ...comXp, e: { luta: luta('boss') } })).toBeNull() // trocar de fase jogaria fora o boss
+    expect(await decide(abrindo, { ...comXp, ...forte })).toBeNull()
+    xp[9] = 50
+    expect(await decide(abrindo, comXp)).toBeNull()
+    // Mais forte, a fase da frente passa a render; vencida, a próxima pode voltar a não render.
+    xp[9] = 49
+    const c = await carregar({ ...comXp, v: abrindo, responde: obedece })
+    await c.passar(10 * 60_000)
+    expect(c.comandos).toEqual([vai])
+    xp[9] = 60
+    await c.passar(70_000)
+    expect(c.comandos.slice(1)).toEqual([{ tipo: 'ir_para_fase', fase: 9 }, avanca(true)])
+    xp[10] = 40
+    Object.assign(c.jogo.v.fase, { atual: 10, maxima: 10 })
+    await c.passar(10_000)
+    expect(c.comandos.slice(3)).toEqual([vai])
+  })
   it('caiu e a Garra subiu: tenta a fase de novo sem esperar a força', async () => {
     for (const h of ['indicada', 'mista']) {
       const c = await carregar({ cfg: { hunt: h }, v: hunt(4, { atual: 4, alvo: 5, farmando: 8 }), responde: obedece })
@@ -605,7 +844,7 @@ describe('rubinidle/auto.js: fases', () => {
     await c.passar(60_000)
     expect(c.comandos).toEqual([{ tipo: 'ir_para_melhor_fase' }])
     expect(c.storage.hub_ri_estado).toMatchObject({ fase: 3, faseMaxima: 5, indicada: 3, msg: 'fui para a hunt indicada (fase 3)' })
-    c.salvar({ hunt: 'forte' })
+    c.salvar({ v: 2, hunt: 'forte' })
     await c.passar(60_000)
     expect(c.comandos.slice(1)).toEqual([{ tipo: 'ir_para_fase', fase: 5 }, avanca(true)])
   })

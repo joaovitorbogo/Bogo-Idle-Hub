@@ -150,11 +150,19 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   fora da tela; no editor, "do chão" e "monstros raros" sobem.
 - [ ] Bags e baús abrem sem animação, as missões prontas são recebidas e o melhor item é vestido. Com 40 pedaços de
   chave do Campeão, o baú dele abre sozinho perto da fase mais alta.
-- [ ] Editor → Itens: "Evoluir os itens" vem desmarcado, também em conta que já existia. Deixar rodar uma hora: o Mystic Dust só
-  sobe, nenhum item muda de tier e nenhum status é sorteado. Marcar: em minutos a "última ação" fala de tier ou de status.
+- [ ] Editor → Itens: "Subir o tier dos itens" e "Sortear os slots vazios" vêm ligados, também em conta que já existia; "Usar
+  Lucky Stone e sortear de novo" vem desmarcado. Deixar rodar uma hora: a "última ação" fala de tier ou de status, "tiers" e
+  "status sorteados" sobem, o número de Lucky Stones do jogo não cai e nenhum status que já tinha saído é trocado.
+- [ ] Desligar "Subir o tier dos itens" e "Sortear os slots vazios": o Mystic Dust só sobe e nenhum item muda.
+- [ ] Item novo melhor que o vestido, que tinha tier: em segundos o tier passa para o novo, por moedas.
+- [ ] Item na lista "Nunca vender" do jogo: não sai da bolsa e não é gasto num tier.
+- [ ] Editor → Heróis: em "Automática", a árvore de um herói é refeita quando outra divisão rende mais (a "última ação" diz
+  "refiz a árvore de …") e em menos de um minuto todos os pontos voltam. Com um ramo escolhido, ela não muda mais sozinha.
 - [ ] Epic que não serve para ninguém, com a raridade em "Automático": sai da bolsa sozinho (o jogo pergunta, a automação
   confirma). Item de um conjunto salvo e com cadeado ficam.
-- [ ] Editor → Hunt em "Mista": o grupo avança até cair, vai farmar na indicada e volta a tentar a fase mais alta sozinho.
+- [ ] Editor → Hunt em "Mista" (o padrão, também para quem estava no padrão antigo, "mais forte"): o grupo farma na indicada e
+  avança enquanto a fase da frente rende pelo menos metade do XP dela (em conta nova, passa a maior parte do tempo na indicada);
+  quando cai, volta para a indicada e depois tenta a fase mais alta de novo sozinho.
 - [ ] Live com a Meta de todos em andamento: a Fúria sai assim que fica pronta; com o Berserk ligado, volta a esperar o boss.
 - [ ] Editor → Heróis: desligar "Gastar os pontos" mostra o aviso da Garra.
 - [ ] Editor → Hunt em "Ficar na indicada pelo jogo": em segundos o grupo vai para a "Melhor fase para farmar" do Mapa do jogo e
@@ -163,7 +171,8 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
   alta e o "Avançar sozinho" liga de novo; em "Eu escolho no jogo", nada troca de fase.
 - [ ] Editor → Itens: pôr Common em "Desmanchar" e Epic em "Guardar"; na próxima bag os Common viram Mystic Dust e os
   Epic que não melhoram ninguém ficam na bolsa. Item com cadeado, único ou Sanguine nunca sai. O "Vender sozinho" da Bolsa do
-  jogo passa a "Desligado" (de fábrica ele vende todo Common que chega) e volta a "até Common" com Common em "Vender".
+  jogo fica em "Desligado" (de fábrica ele vende todo Common que chega, e o Common também vira Mystic Dust) e volta a "até
+  Common" com Common em "Vender".
 - [ ] Clicar em algum lugar do jogo: por 20 s a automação não veste, não vende e não compra (a coleta continua).
 - [ ] Durante a live: o Baú da live é pego sozinho (o Histórico mostra os pontos), e a conta entra na Raid e usa a Fúria na luta;
   no fim, o Histórico mostra o resultado.

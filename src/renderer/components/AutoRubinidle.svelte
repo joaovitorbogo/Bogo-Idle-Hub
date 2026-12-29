@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Automação do Rubinidle (modulos/rubinidle/auto.js). Tudo nasce ligado, menos evoluir os itens: aqui se desliga o que
-  // não quiser e se escolhe onde caçar e, por raridade, o que fazer com o que sobra na bolsa. Grava a config inteira em
-  // `hub_ri_auto` (só o editor escreve nela); a página publica o estado.
+  // Automação do Rubinidle (modulos/rubinidle/auto.js). Tudo nasce ligado, menos `evoluir` (Lucky Stone, segundo sorteio e
+  // Grand Sanguine): aqui se desliga o que não quiser e se escolhe onde caçar, a árvore de cada herói e, por raridade, o que
+  // fazer com o que sobra na bolsa. Grava a config inteira em `hub_ri_auto` (só o editor escreve nela); a página publica o estado.
   import { onDestroy } from 'svelte'
   import { gravarModulos, lerModulos, ouvir } from '../lib/api'
   import { AVISOS_ITEM_RI, CHAVE_RI_AUTO, CHAVE_RI_ESTADO, FEITOS_RI, FURIAS_RI, GRADES_RI, HUNTS_RI, RAMOS_RI, SOBRAS_RI, VOCACOES_RI, estadoRiDe, normalizarRiAuto, type AvisoItemRi, type EstadoRi, type FuriaRi, type GradeRi, type HuntRi, type ParteRi, type RiAutoCfg, type SobraRi, type VocacaoRi } from '../../shared/rubinidle'
@@ -20,6 +20,7 @@
   const n = (v: number | undefined) => compacto(v, $idioma)
   const feitos = $derived(FEITOS_RI.filter((k) => estado.feito[k]))
 
+  const ITENS = ['equipar', 'tier', 'status', 'evoluir'] as const
   const COLETA: ParteRi[] = ['chao', 'abrir', 'missoes']
   const HEROIS: ParteRi[] = ['pontos', 'grupo']
   const COMPRAS: ParteRi[] = ['comprar', 'bencaos', 'bags']
@@ -108,8 +109,7 @@
       </Secao>
 
       <Secao titulo={$t('ri.g_itens')} chave="ri.itens" nivel={2}>
-        {@render chave('equipar')}
-        {@render chave('evoluir')}
+        {#each ITENS as k (k)}{@render chave(k)}{/each}
         <strong class="titulo">{$t('ri.sobra')}</strong>
         <span class="mudo">{$t('ri.sobra_dica')}</span>
         <div class="grades lista">
@@ -163,10 +163,11 @@
               {#each VOCACOES_RI as voc (voc)}
                 <label class="linha"><span class="voc">{voc}</span>
                   <select value={cfg.ramo[voc]} onchange={(e) => mudarRamo(voc, e.currentTarget.value)}>
-                    {#each RAMOS_RI[voc] as r (r)}<option value={r}>{$t(`ri.ramo_${r}`)}</option>{/each}
+                    {#each ['auto', ...RAMOS_RI[voc]] as r (r)}<option value={r}>{$t(`ri.ramo_${r}`)}</option>{/each}
                   </select></label>
               {/each}
             </div>
+            <span class="mudo">{$t('ri.ramos_dica')}</span>
           </div>
         {:else}
           <span class="aviso solto">{$t('ri.pontos_garra')}</span>

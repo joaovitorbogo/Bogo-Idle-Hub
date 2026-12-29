@@ -5,9 +5,12 @@
 // - pega o que aparece na faixa e some em segundos (baú perdido, brilho azul, altar, ladrão, monstro raro), entra na
 //   Raid e usa a Fúria;
 // - abre bags e baús, recebe as missões, veste o melhor e vende ou desmancha o que sobra;
-// - gasta os pontos (árvore e Legacy), monta o grupo e compra o que ajuda;
-// - caça na fase mais alta, na que o jogo indica para farmar ou nas duas (mista), e busca o Baú do boss recarregado;
-// - evolui os itens (status, Lucky Stone, tier), só se o usuário marcar: gasta recurso que não volta;
+// - gasta os pontos (árvore e Legacy) onde o grupo fica mais forte, pelas contas do próprio motor do jogo, monta o grupo e
+//   compra o que ajuda;
+// - caça na fase que o jogo indica para farmar e avança quando fica mais forte (mista), ou só numa das duas, e busca o Baú do
+//   boss recarregado;
+// - gasta o Mystic Dust no que mais aumenta o Power por pó: o primeiro sorteio dos status vazios e o tier dos vestidos;
+// - usa a Lucky Stone, sorteia de novo os status fracos e faz o Grand Sanguine, só se o usuário marcar;
 // - pega o Baú da live. A Palavra da live (só aparece no vídeo) e a pergunta "Ainda está aí?" vão para o usuário;
 // - quando a sessão do jogo cai, entra de novo pelo botão da Twitch (só em conta que já tinha entrado antes);
 // - grava um pulso por minuto (hub_pulso) para o Hub perceber quando a automação parou (src/shared/pulso.ts);
@@ -41,11 +44,23 @@
   /** Fatias das moedas livres que cada compra pode levar. */
   const FATIA = 0.25
   const FATIA_TIER = 0.3
-  /** Status sorteado abaixo disso (5%) é fraco: sorteia de novo. */
+  /** Status sorteado abaixo disso (5%) é fraco: sorteia de novo (só com "evoluir"). */
   const STATUS_FRACO = 0.05
+  /** O quanto cada gasto de Mystic Dust fortalece vale por esse tempo, ou até mudar algo vestido (a conta é pesada). */
+  const PLANO_MS = 20 * MIN
+  /** Árvore automática: refaz quando outra divisão dos pontos rende isso a mais (Power e XP somados); confere a cada tanto. */
+  const ARVORE_GANHO = 0.02
+  const ARVORE_MS = 30 * MIN
+  /** Quantas fases abaixo da mais alta olhar para achar a que rende mais XP. */
+  const ARVORE_FASES = 35
+  /** Compra que o jogo recusou: a loja segue com as outras e só tenta essa de novo depois disso. */
+  const RECUSADA_MS = 60 * MIN
   /** Hunt indicada ou mista: quem caiu ao abrir a fase nova tenta de novo tantas vezes mais forte, ou depois desse tempo. */
   const ABRIR_FORCA = 1.05
   const ABRIR_ESPERA_MS = 30 * MIN
+  /** Hunt mista: avança enquanto a fase da frente rende pelo menos isso do XP da indicada; confere a cada minuto. */
+  const ABRIR_RENDE = 0.5
+  const ABRIR_CONFERE_MS = MIN
   /** Longe da fase mais alta, o Baú do Campeão espera até juntar tantos (a grade dos itens vem da fase atual). */
   const CAMPEAO_GUARDA = 5
   /** Baú do boss: prazo de cada ida e descanso entre uma e outra. */
@@ -82,9 +97,11 @@
   /** Itens por comando de vender ou desmanchar. */
   const LISTA_MAX = 60
 
-  const PARTES = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags', 'bauBoss', 'bauLive',
-    'raid', 'avisoLive']
-  const HUNTS = ['forte', 'mista', 'indicada', 'livre']
+  /** Muda quando um padrão muda para contas que já existem (normalizar). */
+  const VERSAO_CFG = 2
+  const PARTES = ['ligado', 'entrar', 'chao', 'abrir', 'equipar', 'tier', 'status', 'missoes', 'pontos', 'grupo', 'comprar', 'bencaos', 'bags', 'bauBoss',
+    'bauLive', 'raid', 'avisoLive']
+  const HUNTS = ['mista', 'indicada', 'forte', 'livre']
   const RAMOS = {
     Knight: ['lamina', 'muralha', 'furia'], Paladin: ['mira', 'saraivada', 'cacador'], Sorcerer: ['fogo', 'energia', 'gelo'],
     Druid: ['companheiro', 'cura', 'terra'], Monk: ['punhos', 'vento', 'espirito']
@@ -95,7 +112,11 @@
   const GRADES = ['comum', 'incomum', 'raro', 'epico', 'dourado', 'sanguine', 'grand_sanguine']
   const NOME_GRADE = { comum: 'Common', incomum: 'Uncommon', raro: 'Rare', epico: 'Epic', dourado: 'Legendary', sanguine: 'Sanguine', grand_sanguine: 'Grand Sanguine' }
   const FAMILIAS = ['xp', 'dano', 'velocidade', 'critico', 'moedas', 'sorte', 'vida', 'defesa']
-  const LADOS = ['bravura', 'journey', 'fortune', 'arsenal']
+  /** Quanto cada efeito da Legacy fortalece o grupo, comparado com o mesmo tanto de dano, vida ou XP (medido em simulação). */
+  const PESO_LEGACY = {
+    dano: 1, vida: 1, xp: 1, andar: 0.5, bag_dupla: 0.3, slot: 0.3, po: 0.2, bau: 0.2, sorte: 0.2, moedas: 0.2, alcance: 0.05, valioso: 0.02,
+    levanta: 0.02, fora: 0.02, lucky: 0.01
+  }
   /** Melhorias que rendem com a automação ligada (abrir e vender sozinho ficam de fora: tirariam a escolha por raridade). */
   const MELHORIAS = ['bau_rapido_1', 'bau_rapido_2', 'bau_rapido_3', 'rally_rapido_1', 'rally_rapido_2', 'fora_12h']
   const NOME_EVENTO = { ladrao: 'moedas do ladrão', altar: 'o altar', bau_perdido: 'o baú perdido', poeira: 'Mystic Dust' }
@@ -105,14 +126,20 @@
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   const umDe = (v, lista, padrao) => (lista.includes(v) ? v : padrao)
   const grau = (g) => GRADES.indexOf(g)
+  const soma = (l) => l.reduce((s, n) => s + n, 0)
+  const copia = (v) => JSON.parse(JSON.stringify(v))
 
-  /** Mesma validação de src/shared/rubinidle.ts (normalizarRiAuto): só o `false` desliga, e evoluir só liga com `true`. */
+  /**
+   * Mesma validação de src/shared/rubinidle.ts (normalizarRiAuto): só o `false` desliga, e evoluir só liga com `true`. A config
+   * sem a versão é de quando o padrão era a hunt mais forte e um ramo fixo por vocação: esses dois passam para o padrão novo.
+   */
   function normalizar(v) {
     const o = ehObjeto(v) ? v : {}
-    const c = {}
+    const antiga = !(typeof o.v === 'number' && o.v >= VERSAO_CFG)
+    const c = { v: VERSAO_CFG }
     for (const k of PARTES) c[k] = o[k] !== false
     c.evoluir = o.evoluir === true
-    c.hunt = umDe(o.hunt, HUNTS, o.avancar === false ? 'livre' : 'forte')
+    c.hunt = umDe(antiga && o.hunt === 'forte' ? 'mista' : o.hunt, HUNTS, o.avancar === false ? 'livre' : 'mista')
     const reserva = Math.round(Number(o.reserva))
     const pedido = Array.isArray(o.trio) ? o.trio.filter((x) => VOCACOES.includes(x)) : []
     const ramo = ehObjeto(o.ramo) ? o.ramo : {}
@@ -124,10 +151,13 @@
     c.reserva = Number.isFinite(reserva) && reserva > 0 ? reserva : 0
     c.trio = [...new Set([...pedido, ...TRIO])].slice(0, 3)
     c.ramo = {}
-    for (const voc of VOCACOES) c.ramo[voc] = umDe(ramo[voc], RAMOS[voc], RAMOS[voc][0])
+    for (const voc of VOCACOES) {
+      const r = umDe(ramo[voc], RAMOS[voc], 'auto')
+      c.ramo[voc] = antiga && r === RAMOS[voc][0] ? 'auto' : r
+    }
     return c
   }
-  /** O ramo escolhido primeiro e os outros dois na ordem padrão (ordemDosRamosRi). */
+  /** O ramo escolhido primeiro e os outros dois na ordem padrão, que também vale para o "auto" (ordemDosRamosRi). */
   function ordemDosRamos(voc, primeiro) {
     const r = RAMOS[voc] || []
     return r.includes(primeiro) ? [primeiro, ...r.filter((x) => x !== primeiro)] : [...r]
@@ -142,7 +172,9 @@
     /** Ida ao mapa do Baú do boss: { regiao, fase, volta, ate }; viagemEm = quando a última acabou. */
     viagem: null, viagemEm: -Infinity,
     /** A última queda ao tentar abrir uma fase nova, na hunt indicada ou mista: { fase, forca, garra, em }. */
-    caiu: null
+    caiu: null,
+    /** vocação -> { alvo: a melhor divisão dos pontos, conferida: com quantos pontos a árvore já foi comparada com ela, em }. */
+    arvores: {}
   })
   let mem = memVazia()
   let cfg = normalizar({})
@@ -151,9 +183,10 @@
   let situacao = 'espera'
   let mexeuEm = -Infinity
   let ultimaMsg = ''
-  const feito = { chao: 0, raros: 0, abertos: 0, vendidos: 0, desmanchados: 0, missoes: 0, raids: 0, live: 0 }
+  const feito = { chao: 0, raros: 0, abertos: 0, vendidos: 0, desmanchados: 0, tiers: 0, status: 0, missoes: 0, raids: 0, live: 0 }
   const bloqueadas = {} // parte -> até quando
   const recusas = {} // parte -> { n, em }
+  const recusadas = new Map() // comando que o jogo recusou -> quando
   let repetidos = [] // { chave, em }
   /** O comando nosso que ainda não voltou do servidor. */
   let esperando = null
@@ -162,7 +195,7 @@
 
   // ---------- as decisões (cada parte: a visão do jogo -> um comando, ou nada) ----------
 
-  /** x = { v: visão do jogo, e: estado do jogo, N: números do jogo, cfg, mem, t, pausado, meta: a Meta da live (ou null) }. */
+  /** x = { v: visão do jogo, e: estado do jogo, N: números do jogo, M: motor do jogo (ou undefined), cfg, mem, t, pausado, meta: a Meta da live (ou null) }. */
   const livre = (x) => Math.max(0, num(x.v.conta && x.v.conta.moedas) - x.cfg.reserva)
   const lista = (v) => v || []
   function vestidos(v) {
@@ -188,23 +221,21 @@
     for (const voc of Object.keys(v.herois)) for (const c of lista(v.herois[voc] && v.herois[voc].conjuntos)) for (const id of lista(c && c.itens)) ids.add(id)
     return ids
   }
-  const sobra = (i) => !i.melhor_que_o_vestido && !i.escondida && !i.unico && !i.travado
+  /** O "Nunca vender" do jogo só vale para as vendas dele: com uma lista e `perguntou`, ele venderia. */
+  const sobra = (i) => !i.melhor_que_o_vestido && !i.escondida && !i.unico && !i.travado && !i.nunca_vende
   /**
    * O jogo guarda um igual para cada peça vestida (subir tier gasta um), o que serve a herói fora do grupo e todo Legendary.
-   * O igual só interessa com "evoluir": sem isso ninguém sobe tier, e ele enchia a bolsa. Legendary só sai com escolha explícita.
+   * O igual só interessa a quem sobe tier: sem isso ele enchia a bolsa. Legendary só sai com escolha explícita.
    */
   function guardado(x, i) {
     if (!i.guardado_pelo_tier && !i.reservado_para_tier) return false
-    return x.cfg.evoluir || !!i.serve_a_quem_esta_fora || (i.raridade === 'dourado' && x.cfg.sobra.dourado === 'auto')
+    return x.cfg.tier || !!i.serve_a_quem_esta_fora || (i.raridade === 'dourado' && x.cfg.sobra.dourado === 'auto')
   }
   const missaoAberta = (v, tarefa) => lista(v.missoes && v.missoes.diarias).some((m) => m.tarefa === tarefa && !m.fechada)
-  /** No automático o Common vira moeda: é a raridade que rende menos pó pelo que vale. Só a missão do dia muda isso. */
-  const vendeComum = (x) => x.cfg.sobra.comum === 'vender' || (x.cfg.sobra.comum === 'auto' && !missaoAberta(x.v, 'desmanchar'))
-  /** Mystic Dust que falta para encher o slot vazio mais barato do que está vestido (0 = nenhum vazio). */
-  function poDoSlotVazio(v) {
-    const custos = vestidos(v).filter((i) => lista(i.status).includes(null)).map((i) => num(i.custo_do_sorteio))
-    return custos.length ? Math.min(...custos) : 0
-  }
+  /** O jogo vende sozinho sem saber se falta pó: no automático, isso só serve quando nada aqui usa pó. */
+  const vendeNoJogo = (x, g) => x.cfg.sobra[g] === 'vender' ||
+    (g === 'comum' && x.cfg.sobra.comum === 'auto' && !x.cfg.tier && !x.cfg.status && !x.cfg.evoluir && !missaoAberta(x.v, 'desmanchar'))
+  const noBoss = (x) => !!(x.e.luta && x.e.luta.onda && x.e.luta.onda.tipo === 'boss')
   /** Cargas do Baú do boss de um mapa agora: as guardadas mais as que o tempo de jogo já devolveu. */
   function cargasDoBau(x, regiao) {
     const b = x.e.bau_do_boss, r = b && b.regioes && b.regioes[String(regiao)]
@@ -222,6 +253,162 @@
       if (!m || (k >= 0 && n[k] < nm[k])) { m = c; nm = n }
     }
     return m
+  }
+
+  // ----- as contas do próprio jogo -----
+
+  let tabela = { de: null, N: null } // os números do jogo são muitos e não mudam: uma cópia por página
+  let motorParadoAte = 0
+  /**
+   * A página traz o motor do jogo (MotorRubiniIdle, o mesmo do servidor). Numa cópia do estado, dá para medir o "e se" de cada
+   * escolha sem mandar nada. Sem ele, ou se ele mudar de formato, a resposta é null e cada parte usa uma regra simples.
+   */
+  function comMotor(x, conta) {
+    const M = x.M
+    if (!M || x.t < motorParadoAte) return null
+    try {
+      if (tabela.de !== x.N) tabela = { de: x.N, N: copia(x.N) }
+      const N = tabela.N, e = copia(x.e)
+      const time = () => M.timeDe(N, e), ln = (tm) => Math.log(M.forcaDoGrupo(N, tm))
+      return conta({
+        M, N, e,
+        /** O Power em ln: a diferença entre duas medidas é o ganho (0,01 = 1%). */
+        power: () => ln(time()),
+        xpNaFase: (f) => M.ritmoDaFase(N, time(), f, 0, 0).xp,
+        /** Power e XP por minuto na melhor fase que o grupo vence, somados em ln: 10% a mais em qualquer um valem o mesmo. */
+        progresso() {
+          const tm = time(), maxima = e.fase.maxima
+          let xp = 0
+          for (let f = Math.max(1, maxima - ARVORE_FASES + 1); f <= maxima; f++) { const r = M.ritmoDaFase(N, tm, f, 0, 0); if (r.vence && r.xp > xp) xp = r.xp }
+          return ln(tm) + Math.log(xp || 1)
+        }
+      })
+    } catch (err) {
+      motorParadoAte = x.t + REPETE_BLOQUEIO_MS
+      console.warn('Rubinidle (Hub): o motor do jogo mudou, sigo sem ele:', err)
+      return null
+    }
+  }
+
+  // ----- a árvore -----
+
+  const pontosDe = (x, voc) => soma(Object.values(x.e.herois[voc].nos)) + num(x.v.herois[voc].pontos_livres)
+  /** A divisão dos pontos entre os três ramos que mais fortalece o grupo, e quanto ela rende a mais que a de agora. */
+  function melhorArvore(x, voc) {
+    const total = pontosDe(x, voc)
+    return comMotor(x, (s) => {
+      const nos = s.e.herois[voc].nos, ramos = Object.keys(nos)
+      if (ramos.length !== 3) return null
+      const agora = s.progresso(), teto = ramos.map((r) => s.N.arvore.nos[voc][r].length)
+      let alvo = null, nota = -Infinity
+      for (let a = 0; a <= teto[0]; a++) for (let b = 0; b <= teto[1]; b++) {
+        const c = total - a - b
+        if (c < 0 || c > teto[2]) continue
+        nos[ramos[0]] = a; nos[ramos[1]] = b; nos[ramos[2]] = c
+        const n = s.progresso()
+        if (n > nota) { nota = n; alvo = { ...nos } }
+      }
+      return alvo && { alvo, ganho: nota - agora }
+    })
+  }
+  /** Os ramos em que ainda faltam pontos para a melhor árvore, do que falta mais para o que falta menos, e o que guardar dela. */
+  function ramosQueFaltam(x, voc) {
+    let a = x.mem.arvores[voc]
+    if (!a || soma(Object.values(a.alvo)) !== pontosDe(x, voc)) {
+      const r = melhorArvore(x, voc)
+      if (!r) return null
+      a = { alvo: r.alvo, conferida: 0, em: x.t }
+    }
+    const nos = x.e.herois[voc].nos, falta = (r) => a.alvo[r] - nos[r]
+    return { ramos: Object.keys(nos).filter((r) => falta(r) > 0).sort((p, q) => falta(q) - falta(p)), mem: { arvores: { ...x.mem.arvores, [voc]: a } } }
+  }
+
+  // ----- o Mystic Dust -----
+
+  /**
+   * O igual que um tier gasta: o que menos falta faz, nunca um protegido (o que o jogo escolheria sozinho pode ser de um conjunto
+   * salvo ou da lista "Nunca vender"). Nas grades secretas o gasto é um Legendary, e quem aponta qual é o jogo.
+   */
+  function igualPara(x, i, fora) {
+    const igual = (q) => (i.escondida ? q.id === i.igual_para_o_tier : q.base === i.base && q.raridade === i.raridade && q.espaco === i.espaco && (!!i.base || q.dono === i.dono))
+    return menor(x.v.bolsa.filter((q) => igual(q) && sobra(q) && !doTier(q) && !fora.has(q.id)), (q) => [lista(q.status).filter(Boolean).length, num(q.forca)])
+  }
+  /** O vestido que, passando o tier dele para este item da bolsa, deixa o herói mais forte (a conta é do jogo). */
+  function vestidoQueCede(x, i) {
+    const c = i.com_o_tier, h = x.v.herois[i.dono]
+    if (!x.cfg.tier || !x.cfg.equipar || !c || !c.melhor || i.melhor_que_o_vestido || i.unico || i.escondida || !h || h.em_campo === false) return null
+    return lista(h.equip).map((s) => s && s.item).find((q) => q && q.espaco === i.espaco && doTier(q) && !q.unico) || null
+  }
+  let ganhos = { chave: null, em: 0, de: {} }
+  /** id do vestido -> quanto o Power sobe (em ln) com um tier a mais e com um sorteio médio em cada status vazio (ou fraco). */
+  function ganhosDoPo(x) {
+    const chave = JSON.stringify([x.cfg.evoluir, vestidos(x.v).map((i) => [i.id, i.tier, i.status])])
+    if (ganhos.chave !== chave || x.t - ganhos.em > PLANO_MS) ganhos = { chave, em: x.t, de: comMotor(x, (s) => medeOPo(x, s)) || {} }
+    return ganhos.de
+  }
+  function medeOPo(x, s) {
+    const valores = s.N.slots.valores, peso = soma(valores.map((v) => v.peso)), de = {}
+    /** Quanto um sorteio passa do bônus `b`, em média (fica o maior dos dois). */
+    const passa = (b) => soma(valores.map((v) => v.peso * Math.max(0, v.bonus - b))) / peso
+    const media = passa(0), base = s.power()
+    for (const voc of x.v.em_campo) for (const i of s.e.herois[voc].equip) {
+      if (!i) continue
+      const { tier, forca } = i, stats = s.N.slots.por_espaco[s.N.equipamento.espacos[i.espaco].nome]
+      Object.assign(i, { tier: tier + 1, forca: i.forca_base * s.M.forcaDoTier(s.N, tier + 1) })
+      const g = (de[i.id] = { tier: num(s.power() - base), status: [] })
+      Object.assign(i, { tier, forca })
+      lista(i.status).forEach((tem, k) => {
+        if (tem && !(x.cfg.evoluir && num(tem.bonus) < STATUS_FRACO)) return
+        i.status[k] = null
+        const semEle = s.power()
+        const ganho = soma(stats.map((stat) => { i.status[k] = { stat, bonus: media }; return s.power() - semEle })) / stats.length
+        i.status[k] = tem
+        g.status[k] = num(ganho * passa(tem ? num(tem.bonus) : 0) / media)
+      })
+    }
+    return de
+  }
+  /**
+   * O melhor uso do Mystic Dust agora: { regra, po, cmd }, ou null. Pó é o recurso mais curto do jogo: vence o que mais aumenta o
+   * Power pelo que custa (as moedas do tier contam como minutos de renda). Se falta pó para ele, as outras partes esperam: gastar
+   * na segunda opção só atrasa a primeira. Uma parte que o jogo está recusando sai da disputa.
+   */
+  function planoDoPo(x) {
+    const pode = (regra) => x.cfg[OPCAO[regra]] && !((bloqueadas[regra] || 0) > x.t)
+    const teto = FATIA_TIER * livre(x), fora = protegidos(x.v), op = []
+    for (const i of vestidos(x.v)) {
+      if (!x.v.sorteio_pendente) lista(i.status).forEach((s, k) => {
+        const regra = s ? 'fraco' : 'slot'
+        if (pode(regra) && !(s && num(s.bonus) >= STATUS_FRACO)) op.push({ regra, i, k, po: num(i.custo_do_sorteio), minutos: 0, chance: 1, cmd: { tipo: 'sortear_status', id: i.id, slot: k } })
+      })
+      const c = i.custo_do_tier
+      const igual = c && pode('tier') && num(c.moedas) <= teto && num(i.tier) < num(i.tier_maximo) ? igualPara(x, i, fora) : null
+      if (!igual) continue
+      const cmd = { tipo: 'subir_tier', id: i.id, gasta: igual.id, po: num(c.po) }
+      op.push({ regra: 'tier', i, po: cmd.po, minutos: num(c.moedas) / Math.max(1, num(x.v.renda_por_minuto)), chance: num(i.chance_do_tier), cmd })
+    }
+    if (op.length < 2) return op[0] || null
+    const de = ganhosDoPo(x)
+    /** Sem a conta do jogo, todos rendem o mesmo (o segundo sorteio, metade): vence o mais barato. */
+    const ganho = (o) => { const g = de[o.i.id]; return !g ? (o.regra === 'fraco' ? 0.005 : 0.01) : o.regra === 'tier' ? g.tier : num(g.status[o.k]) }
+    return menor(op, (o) => [-(ganho(o) * o.chance) / Math.max(1, o.po + o.minutos), o.po])
+  }
+  function doPlano(x, regra) {
+    const m = planoDoPo(x)
+    return m && m.regra === regra && m.po <= num(x.v.conta.po) ? m.cmd : null
+  }
+
+  // ----- a fase da frente -----
+
+  let frente = { fase: 0, em: 0, rende: 1 }
+  /**
+   * XP por minuto na fase mais alta, em relação ao da indicada. No começo do jogo a fase da frente rende uma fração dela, e quase
+   * nenhuma bag: insistir em abrir fases deixava o grupo mais fraco e, no fim, até mais atrás. Adiante as duas quase empatam.
+   */
+  function rendeNaFrente(x, indicada) {
+    const fase = x.v.fase.maxima
+    if (frente.fase !== fase || x.t - frente.em > ABRIR_CONFERE_MS) frente = { fase, em: x.t, rende: comMotor(x, (s) => s.xpNaFase(fase) / s.xpNaFase(indicada)) ?? 1 }
+    return frente.rende
   }
 
   const REGRAS = {
@@ -261,14 +448,16 @@
     /**
      * A missão do dia que ia ficar aberta e custar o bônus de fechar todas (o jogo deixa trocar uma por dia): a de
      * desmanchar, quando nenhuma raridade escolhida vira pó (Epic e Legendary caem pouco demais para ela), a de sortear um
-     * status, quando evoluir os itens está desligado, e a de vestir algo melhor, quando é a única que falta.
+     * status, quando nada sorteia, e a de vestir algo melhor ou de sortear sem status vazio, quando é a única que falta.
      */
     trocaMissao(x) {
       const m = x.v.missoes
       if (!m || !m.troca || !m.troca.pode || num(m.troca.preco) > FATIA * livre(x)) return null
       const abertas = lista(m.diarias).filter((q) => !q.fechada)
       const desmancha = ['comum', 'incomum', 'raro'].some((g) => x.cfg.sobra[g] === 'auto' || x.cfg.sobra[g] === 'desmanchar')
-      const presa = abertas.find((q) => (q.tarefa === 'desmanchar' && !desmancha) || (q.tarefa === 'sortear' && !x.cfg.evoluir) ||
+      const vazio = () => vestidos(x.v).some((i) => lista(i.status).includes(null))
+      const sorteia = x.cfg.evoluir || (x.cfg.status && (abertas.length > 1 || vazio()))
+      const presa = abertas.find((q) => (q.tarefa === 'desmanchar' && !desmancha) || (q.tarefa === 'sortear' && !sorteia) ||
         (q.tarefa === 'equipar' && abertas.length === 1))
       return presa ? { tipo: 'trocar_missao', id: presa.id } : null
     },
@@ -288,23 +477,51 @@
       }
       return null
     },
+    /** Com o ramo em "auto", no que falta para a melhor árvore; senão (ou sem o motor do jogo), na ordem dos ramos. */
     pontos(x) {
       for (const voc of Object.keys(x.v.herois)) {
         const h = x.v.herois[voc]
         if (!h || h.em_campo === false || !(h.pontos_livres > 0)) continue
-        for (const ramo of ordemDosRamos(voc, x.cfg.ramo[voc]).concat(Object.keys(h.nos || {}))) {
-          if (h.nos[ramo] && h.nos[ramo].some((n) => n.pode_ligar)) return { tipo: 'gastar_ponto', vocacao: voc, ramo }
+        const a = (x.M && x.cfg.ramo[voc] === 'auto' && ramosQueFaltam(x, voc)) || { ramos: [], mem: {} }
+        for (const ramo of a.ramos.concat(ordemDosRamos(voc, x.cfg.ramo[voc]), Object.keys(h.nos || {}))) {
+          if (h.nos[ramo] && h.nos[ramo].some((n) => n.pode_ligar)) return { cmd: { tipo: 'gastar_ponto', vocacao: voc, ramo }, mem: a.mem }
         }
       }
       return null
     },
+    /**
+     * Refazer a árvore é de graça no jogo: quando outra divisão dos pontos rende mais, desfaz a de agora, e a parte dos pontos
+     * gasta de novo no lugar certo. O herói fica alguns segundos sem eles: nunca no meio de um boss ou da Raid. Confere um herói por vez.
+     */
+    arvore(x) {
+      const raid = x.v.raid && x.v.raid.aberta
+      if (!x.M || noBoss(x) || (raid && raid.entrou)) return null
+      for (const voc of lista(x.v.em_campo)) {
+        const h = x.v.herois[voc], a = x.mem.arvores[voc]
+        if (!h || x.cfg.ramo[voc] !== 'auto' || num(h.pontos_livres) > 0) continue
+        const total = pontosDe(x, voc)
+        if (!total || (a && a.conferida === total && x.t - a.em < ARVORE_MS)) continue
+        const r = melhorArvore(x, voc)
+        if (!r) return null
+        return { cmd: r.ganho > ARVORE_GANHO ? { tipo: 'refazer_arvore', vocacao: voc } : null, mem: { arvores: { ...x.mem.arvores, [voc]: { alvo: r.alvo, conferida: total, em: x.t } } } }
+      }
+      return null
+    },
     vestir: (x) => (x.v.vestir && x.v.vestir.todos === null ? { tipo: 'vestir_o_melhor' } : null),
-    /** O item novo ficou com o lugar do antigo, que tinha tier: leva o tier junto. */
+    /** O item novo ficou com o lugar do antigo, que tinha tier: leva o tier junto (sem o tier que chega, o jogo recusa quando o novo é único). */
     levarTier(x) {
       for (const i of x.v.bolsa) {
         if (!(i.tier > 0)) continue
         const t = lista(i.transferencias).find((q) => q.heroi && num(q.preco) <= livre(x))
-        if (t) return { tipo: 'transferir_tier', de: i.id, para: t.para }
+        if (t) return { tipo: 'transferir_tier', de: i.id, para: t.para, tier: t.tier }
+      }
+      return null
+    },
+    /** O item da bolsa que perde para o vestido só por causa do tier dele: passa o tier, e a parte de vestir o põe em seguida. */
+    trocaComTier(x) {
+      for (const i of x.v.bolsa) {
+        const de = vestidoQueCede(x, i)
+        if (de && num(i.com_o_tier.preco) <= livre(x)) return { tipo: 'transferir_tier', de: de.id, para: i.id, tier: i.com_o_tier.tier }
       }
       return null
     },
@@ -319,7 +536,7 @@
       if (!s) return null
       let ate = null
       for (const g of s.pode_ate ? lista(s.grades) : []) {
-        if (g === 'comum' ? !vendeComum(x) : x.cfg.sobra[g] !== 'vender') break
+        if (!vendeNoJogo(x, g)) break
         ate = g
         if (g === s.pode_ate) break
       }
@@ -333,14 +550,17 @@
     },
     /** Os itens "de valor" só servem para vender. */
     valiosos: (x) => (lista(x.v.valiosos).length ? { tipo: 'vender_valiosos' } : null),
-    /** Cada item que sobra sai (ou fica) como o usuário escolheu para a raridade dele. O que tem tier é com levarTier e soTier. */
+    /**
+     * Cada item que sobra sai (ou fica) como o usuário escolheu para a raridade dele. No automático vira moeda, ou pó quando ele
+     * falta para a próxima melhoria (ou a missão do dia pede). O que tem tier é com levarTier e soTier.
+     */
     resto(x) {
-      const faltaPo = x.cfg.evoluir && num(x.v.conta.po) < poDoSlotVazio(x.v)
-      const auto = faltaPo || missaoAberta(x.v, 'desmanchar') ? 'desmanchar' : 'vender'
+      const m = planoDoPo(x)
+      const auto = (m && m.po > num(x.v.conta.po)) || missaoAberta(x.v, 'desmanchar') ? 'desmanchar' : 'vender'
       const ids = { vender: [], desmanchar: [] }, fora = protegidos(x.v)
       for (const i of x.v.bolsa) {
-        const escolha = !sobra(i) || guardado(x, i) || doTier(i) || fora.has(i.id) ? null : i.raridade === 'comum' && vendeComum(x) ? 'vender' : x.cfg.sobra[i.raridade]
-        const destino = ids[escolha === 'auto' ? auto : escolha]
+        if (!sobra(i) || guardado(x, i) || doTier(i) || fora.has(i.id) || vestidoQueCede(x, i)) continue
+        const escolha = x.cfg.sobra[i.raridade], destino = ids[escolha === 'auto' ? auto : escolha]
         if (destino) destino.push(i.id)
       }
       if (ids.desmanchar.length) return { tipo: 'desmanchar_lista', ids: ids.desmanchar.slice(0, LISTA_MAX), perguntou: true }
@@ -349,9 +569,9 @@
     /** Item com tier que não passa para ninguém: só ocupa lugar (ao sair, devolve a maior parte do que foi gasto no tier). */
     soTier(x) {
       if (num(x.v.espaco.livres) > num(x.v.espaco.casas) * 0.4) return null
-      const sai = (q) => (x.cfg.sobra[q.raridade] || 'guardar') !== 'guardar'
       const fora = protegidos(x.v)
-      const i = x.v.bolsa.find((q) => doTier(q) && !fora.has(q.id) && sai(q) && !q.melhor_que_o_vestido && !q.unico && !q.escondida && !q.travado && !lista(q.transferencias).some((t) => t.heroi))
+      const sai = (q) => { const s = x.cfg.sobra[q.raridade] || 'guardar'; return s !== 'guardar' && !(s === 'auto' && q.raridade === 'dourado') }
+      const i = x.v.bolsa.find((q) => doTier(q) && sobra(q) && sai(q) && !fora.has(q.id) && !lista(q.transferencias).some((t) => t.heroi))
       return i ? { tipo: x.cfg.sobra[i.raridade] === 'vender' ? 'vender' : 'desmanchar', id: i.id } : null
     },
     /** Linha nova da bolsa: sem lugar, com o que tiver; senão, só quando sai barata. */
@@ -362,12 +582,19 @@
     },
 
     // ----- ficar mais forte -----
+    /**
+     * A casa que mais fortalece por ponto. Dano e vida só contam até o teto do jogo: o que passa dele não vale nada. Empate: a mais
+     * perto do centro, de onde se chega a todos os lados.
+     */
     legacy(x) {
       const l = x.v.legacy
       if (!l || !(l.pontos_livres > 0)) return null
-      const acesas = {}
-      for (const c of l.casas) if (c.acesa) acesas[c.lado] = (acesas[c.lado] || 0) + 1
-      const m = menor(l.casas.filter((c) => c.pode_acender), (c) => [acesas[c.lado] || 0, LADOS.indexOf(c.lado), num(c.custo), c.i])
+      const tem = {}
+      for (const c of l.casas) if (c.acesa) for (const k in c.efeito) tem[k] = num(tem[k]) + num(c.efeito[k])
+      const cabe = (k) => ((k === 'dano' || k === 'vida') && l.teto_de_forca ? Math.max(0, l.teto_de_forca - num(tem[k])) : Infinity)
+      const vale = (c) => soma(Object.keys(c.efeito || {}).map((k) => Math.min(num(c.efeito[k]), cabe(k)) * num(PESO_LEGACY[k]))) / Math.max(1, num(c.custo))
+      const meio = l.centro || {}, longe = (c) => Math.max(Math.abs(num(c.x) - num(meio.x)), Math.abs(num(c.y) - num(meio.y)))
+      const m = menor(l.casas.filter((c) => c.pode_acender), (c) => [-vale(c), longe(c), c.i])
       return m ? { tipo: 'acender_casa', i: m.i } : null
     },
     ordem(x) {
@@ -392,25 +619,17 @@
       const i = menor(vestidos(x.v).filter((q) => q.pode_transformar), (q) => [-num(q.forca)])
       return i ? { tipo: 'transformar_sanguine', id: i.id } : null
     },
-    tier(x) {
-      const teto = FATIA_TIER * livre(x)
-      const cabe = vestidos(x.v).filter((i) => i.pode_subir_tier && num(i.custo_do_tier && i.custo_do_tier.moedas) <= teto)
-      const i = menor(cabe, (q) => [-(num(q.chance_do_tier) * num(q.forca)) / Math.max(1, num(q.custo_do_tier && q.custo_do_tier.po))])
-      return i ? { tipo: 'subir_tier', id: i.id } : null
-    },
-    slot(x) {
-      const i = menor(vestidos(x.v).filter((q) => lista(q.status).includes(null) && num(q.custo_do_sorteio) <= num(x.v.conta.po)), (q) => [num(q.custo_do_sorteio)])
-      return i ? { tipo: 'sortear_status', id: i.id, slot: i.status.indexOf(null) } : null
-    },
-    /** Sorteia de novo o status mais fraco: abaixo de 5%, ou qualquer um quando a missão do dia é sortear. */
+    /** Uma tentativa de tier (se falhar, o pó e as moedas vão embora, o igual fica e a chance da próxima sobe). */
+    tier: (x) => doPlano(x, 'tier'),
+    /** O primeiro sorteio de um status vazio: custa só Mystic Dust e vale na hora. */
+    slot: (x) => doPlano(x, 'slot'),
+    /** Sorteia de novo o status fraco (abaixo de 5%), ou qualquer um, no mais barato, quando a missão do dia é sortear. */
     fraco(x) {
-      const teto = missaoAberta(x.v, 'sortear') ? Infinity : STATUS_FRACO
+      const cmd = doPlano(x, 'fraco')
+      if (cmd || x.v.sorteio_pendente || !missaoAberta(x.v, 'sortear')) return cmd
       const cands = []
-      for (const i of vestidos(x.v)) {
-        if (num(i.custo_do_sorteio) > num(x.v.conta.po) || i.pode_sortear === false) continue
-        lista(i.status).forEach((s, k) => { if (s && num(s.bonus) < teto) cands.push({ id: i.id, slot: k, bonus: num(s.bonus) }) })
-      }
-      const m = menor(cands, (q) => [q.bonus])
+      for (const i of vestidos(x.v)) lista(i.status).forEach((s, k) => { if (s) cands.push({ id: i.id, slot: k, po: num(i.custo_do_sorteio), bonus: num(s.bonus) }) })
+      const m = menor(cands.filter((q) => q.po <= num(x.v.conta.po)), (q) => [q.po, q.bonus])
       return m ? { tipo: 'sortear_status', id: m.id, slot: m.slot } : null
     },
     vestirOutfit(x) {
@@ -421,7 +640,7 @@
     },
 
     // ----- comprar -----
-    /** O mais barato entre outfit nova, addon de outfit em uso e melhoria útil. */
+    /** O mais barato entre outfit nova, addon de outfit em uso e melhoria útil (esta só quando sai barata: fortalece menos). */
     loja(x) {
       const op = []
       for (const o of lista(x.v.loja && x.v.loja.outfits)) {
@@ -429,9 +648,12 @@
         else if (lista(o.ativa_em).length && o.addons < o.addons_max) op.push([num(o.preco_do_addon), { tipo: 'comprar_addon', outfit: o.id }])
       }
       for (const m of lista(x.v.loja && x.v.loja.melhorias)) {
-        if (MELHORIAS.includes(m.id) && !m.tem && !m.falta_a_anterior) op.push([num(m.preco), { tipo: 'comprar_melhoria', id: m.id }])
+        if (!MELHORIAS.includes(m.id) || m.tem || m.falta_a_anterior || num(m.preco) > FATIA * livre(x)) continue
+        // Melhoria em degraus: sem o número do próximo, o jogo recusa a compra.
+        op.push([num(m.preco), { tipo: 'comprar_melhoria', id: m.id, ...(m.degraus && m.degraus.de > 1 ? { degrau: num(m.degraus.n) + 1 } : {}) }])
       }
-      const m = menor(op, (q) => [q[0]])
+      const recusou = (cmd) => x.t - (recusadas.get(JSON.stringify(cmd)) ?? -Infinity) < RECUSADA_MS
+      const m = menor(op.filter((q) => !recusou(q[1])), (q) => [q[0]])
       return m && m[0] <= livre(x) ? m[1] : null
     },
     /** Fichas da Raid: primeiro a outfit (dá bônus para sempre); com ela na conta, a Lucky Stone da semana. */
@@ -457,34 +679,34 @@
      * Seguir a mais forte: a fase mais alta, com o "avançar sozinho" ligado (o jogo já sabe avançar, recuar para farmar e
      * tentar de novo). Ficar na indicada: a "melhor fase para farmar" do jogo, a que dá mais XP por minuto entre as que o
      * grupo vence sem cair. O jogo só indica entre as já vencidas: quando ela é a última delas, o grupo tenta abrir a
-     * próxima e, se cair, volta e espera ficar mais forte (ou a Garra subir: ela enfraquece aquela fase). Mista: sempre
-     * tenta as próximas, mesmo com a indicada bem atrás, e farma nela a cada queda. Ir para uma fase recomeça as ondas dela: nunca no meio de um boss.
+     * próxima e, se cair, volta e espera ficar mais forte (ou a Garra subir: ela enfraquece aquela fase). Mista: tenta as
+     * próximas mesmo com a indicada bem atrás, enquanto a da frente não rende bem menos que ela, e farma nela a cada queda. Ir
+     * para uma fase recomeça as ondas dela: nunca no meio de um boss.
      */
     hunt(x) {
-      const f = x.v.fase, p = x.v.parede || {}, l = x.e.luta, c = x.mem.caiu
+      const f = x.v.fase, p = x.v.parede || {}, c = x.mem.caiu, boss = noBoss(x)
       if (!f || x.cfg.hunt === 'livre' || x.mem.viagem) return null
-      const noBoss = l && l.onda && l.onda.tipo === 'boss'
       const mista = x.cfg.hunt === 'mista'
       const naIndicada = (mista || x.cfg.hunt === 'indicada') && !!p.melhor_fase, indicada = p.melhor_fase
       const recuou = f.auto && f.alvo
       const cedo = c && c.fase === f.maxima && x.t - c.em < ABRIR_ESPERA_MS && num(p.forca) < c.forca * ABRIR_FORCA && num(p.garra) <= num(c.garra)
-      if (naIndicada && ((!mista && indicada < f.maxima - 1) || recuou || cedo)) {
+      if (naIndicada && (recuou || cedo || (mista ? rendeNaFrente(x, indicada) < ABRIR_RENDE : indicada < f.maxima - 1))) {
         const muda = recuou ? { caiu: { fase: f.maxima, forca: num(p.forca), garra: num(p.garra), em: x.t } } : {}
-        if (f.atual !== indicada) return noBoss ? null : { cmd: { tipo: 'ir_para_melhor_fase' }, mem: muda, diz: `fui para a hunt indicada (fase ${indicada})` }
+        if (f.atual !== indicada) return boss ? null : { cmd: { tipo: 'ir_para_melhor_fase' }, mem: muda, diz: `fui para a hunt indicada (fase ${indicada})` }
         return f.auto ? { cmd: { tipo: 'avancar_sozinho', ligado: false }, mem: muda, diz: `fiquei na hunt indicada (fase ${indicada})` } : null
       }
       if (f.auto !== false) return null
       const diz = naIndicada ? `estou tentando abrir a fase ${f.maxima}` : `fui para a fase mais alta (${f.maxima})`
       if (f.atual === f.maxima) return { cmd: { tipo: 'avancar_sozinho', ligado: true }, diz }
-      return noBoss ? null : { cmd: { tipo: 'ir_para_fase', fase: f.maxima }, diz }
+      return boss ? null : { cmd: { tipo: 'ir_para_fase', fase: f.maxima }, diz }
     },
     /**
      * O boss do fim de cada mapa solta um baú garantido, que recarrega (uma carga a cada 4 h). Vai ao mapa mais alto que
      * o grupo aguenta e tem carga, fica até ela acabar e volta para onde estava.
      */
     bauBoss(x) {
-      const f = x.v.fase, v = x.mem.viagem, l = x.e.luta
-      if (l && l.onda && l.onda.tipo === 'boss') return null
+      const f = x.v.fase, v = x.mem.viagem
+      if (noBoss(x)) return null
       if (v) {
         if (cargasDoBau(x, v.regiao) >= 1 && x.t <= v.ate) return f.atual === v.fase ? null : { tipo: 'ir_para_fase', fase: v.fase }
         const fim = { viagem: null, viagemEm: x.t }
@@ -506,13 +728,13 @@
   /** A opção do editor que liga cada parte (a fúria, a bolsa e a hunt têm escolha própria). */
   const OPCAO = {
     raid: 'raid', chao: 'chao', raro: 'chao', aberturaDoJogo: 'abrir', bau: 'abrir', bauSub: 'abrir', bauCampeao: 'abrir', bags: 'abrir', missoes: 'missoes', trocaMissao: 'missoes',
-    espacoHeroi: 'grupo', heroi: 'grupo', ordem: 'grupo', pontos: 'pontos', legacy: 'pontos', vestir: 'equipar', vestirOutfit: 'equipar',
-    levarTier: 'evoluir', soTier: 'evoluir', pendente: 'evoluir', pedra: 'evoluir', transformar: 'evoluir', tier: 'evoluir', slot: 'evoluir', fraco: 'evoluir',
+    espacoHeroi: 'grupo', heroi: 'grupo', ordem: 'grupo', pontos: 'pontos', arvore: 'pontos', legacy: 'pontos', vestir: 'equipar', vestirOutfit: 'equipar',
+    levarTier: 'tier', trocaComTier: 'tier', soTier: 'tier', tier: 'tier', slot: 'status', pendente: 'evoluir', pedra: 'evoluir', transformar: 'evoluir', fraco: 'evoluir',
     linha: 'comprar', loja: 'comprar', raidLoja: 'comprar', bencao: 'bencaos', bagLoja: 'bags', bauBoss: 'bauBoss'
   }
-  const ORDEM = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'espacoHeroi', 'heroi', 'pontos', 'vestir', 'levarTier', 'bau', 'bauSub',
-    'bauCampeao', 'bags', 'missoes', 'valiosos', 'resto', 'soTier', 'linha', 'legacy', 'ordem', 'pendente', 'pedra', 'transformar', 'tier', 'slot', 'fraco', 'vestirOutfit',
-    'loja', 'raidLoja', 'trocaMissao', 'bencao', 'bagLoja', 'hunt', 'bauBoss']
+  const ORDEM = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'espacoHeroi', 'heroi', 'pontos', 'arvore', 'vestir', 'levarTier',
+    'trocaComTier', 'bau', 'bauSub', 'bauCampeao', 'bags', 'missoes', 'valiosos', 'resto', 'soTier', 'linha', 'legacy', 'ordem', 'pendente', 'pedra', 'transformar',
+    'slot', 'tier', 'fraco', 'vestirOutfit', 'loja', 'raidLoja', 'trocaMissao', 'bencao', 'bagLoja', 'hunt', 'bauBoss']
   /** Continuam mesmo com o jogador clicando na página. */
   const COLETA = ['raid', 'chao', 'raro', 'furia', 'vendaDoJogo', 'aberturaDoJogo', 'bau', 'bauSub', 'bauCampeao', 'bags', 'missoes']
 
@@ -593,6 +815,8 @@
       const antes = recusas[a.regra]
       const n = antes && t - antes.em < ESPERA_RECUSA_MAX_MS * 2 ? antes.n + 1 : 1
       recusas[a.regra] = { n, em: t }
+      if (recusadas.size > 100) recusadas.clear()
+      recusadas.set(JSON.stringify(a.cmd), t)
       bloqueadas[a.regra] = t + Math.min(ESPERA_RECUSA_MAX_MS, (ESPERA_RECUSA_MS[motivo] || ESPERA_RECUSA_PADRAO_MS) * 2 ** (n - 1))
       if (motivo === 'bolsa_cheia') { mem.cheia = true; if (!mem.cheiaDesde) mem.cheiaDesde = t }
       return
@@ -604,12 +828,22 @@
     if (a.regra === 'resto' || a.regra === 'soTier') feito[a.cmd.tipo.startsWith('vender') ? 'vendidos' : 'desmanchados'] += a.cmd.ids ? a.cmd.ids.length : 1
     if (a.regra === 'chao') feito.chao++
     if (a.regra === 'raro') feito.raros++
+    if (a.regra === 'slot' || a.regra === 'fraco') feito.status++
+    if (a.regra === 'tier' && lista(r.eventos).some((ev) => ev && ev.tipo === 'tier_subiu')) feito.tiers++
     if (a.regra === 'missoes') feito.missoes++
     if (a.regra === 'raid') feito.raids++
-    ultimaMsg = frase(a)
+    ultimaMsg = fraseDoSorteio(r) || frase(a)
     if (a.regra === 'transformar') alerta(ultimaMsg)
   }
 
+  /** Tier e status têm sorte: a resposta do jogo diz o que saiu. */
+  function fraseDoSorteio(r) {
+    const ev = lista(r.eventos).find((q) => q && ['tier_subiu', 'tier_falhou', 'status_sorteado'].includes(q.tipo))
+    if (!ev) return ''
+    const nome = nomeNaBolsa(ev.id) || 'um item'
+    if (ev.tipo === 'status_sorteado') return `sorteei um status de ${nome}: +${Math.round(num(ev.novo && ev.novo.bonus) * 100)}%`
+    return ev.tipo === 'tier_subiu' ? `subi ${nome} para o tier ${ev.tier}` : `tentei o tier ${num(ev.tier) + 1} de ${nome}, e falhou`
+  }
   /** O que a automação fez, para a linha "Última ação" do editor. */
   function frase(a) {
     if (a.diz) return a.diz
@@ -620,11 +854,12 @@
       vendaDoJogo: 'ajustei o "Vender sozinho" do jogo', aberturaDoJogo: 'desliguei o "abrir sozinho" do jogo',
       bau: 'abri o baú', bauSub: 'abri o baú de sub', bauCampeao: 'abri o Baú do Campeão', bags: 'abri as bags', missoes: 'recebi as missões', trocaMissao: 'troquei uma missão do dia',
       espacoHeroi: 'comprei um espaço de herói',
-      heroi: `pus ${c.vocacao} no grupo`, pontos: `gastei um ponto de ${c.vocacao}`, vestir: 'vesti o melhor', levarTier: 'passei o tier para o item novo',
+      heroi: `pus ${c.vocacao} no grupo`, pontos: `gastei um ponto de ${c.vocacao}`, arvore: `refiz a árvore de ${c.vocacao}`, vestir: 'vesti o melhor',
+      levarTier: 'passei o tier para o item novo', trocaComTier: 'passei o tier para um item melhor',
       valiosos: 'vendi os itens de valor', resto: c.tipo === 'vender_lista' ? `vendi ${itens}` : `desmanchei ${itens}`, soTier: 'tirei um item com tier sem uso',
       linha: 'comprei uma linha da bolsa', legacy: 'acendi uma casa da Legacy', ordem: 'arrumei a ordem do grupo', pendente: 'escolhi o melhor status',
       pedra: 'usei uma Lucky Stone', transformar: 'transformei um Sanguine em Grand Sanguine', tier: 'tentei subir um tier',
-      slot: 'sorteei um status', fraco: 'sorteei de novo um status fraco',
+      slot: 'sorteei um status vazio', fraco: 'sorteei de novo um status fraco',
       vestirOutfit: `troquei a outfit de ${c.vocacao}`, loja: 'comprei na loja', raidLoja: 'comprei na loja da Raid', bencao: 'comprei uma bênção',
       bagLoja: 'comprei uma bag', bauBoss: a.mem && a.mem.viagem ? `fui buscar o Baú do boss na fase ${c.fase}` : `voltei para a fase ${c.fase}`
     }
@@ -917,7 +1152,7 @@
     else if (!mem.furiaDesde) mem.furiaDesde = t
     // Um comando por vez: a resposta traz o estado novo, e só com ele dá para decidir o próximo.
     if (presos || esperando) return
-    const a = proximo({ v: j.v, e: j.e, N: j.N, cfg, mem, t, pausado: pausado(t), meta: srv && typeof srv.metaDaLive === 'function' ? srv.metaDaLive() : null })
+    const a = proximo({ v: j.v, e: j.e, N: j.N, M: w.MotorRubiniIdle, cfg, mem, t, pausado: pausado(t), meta: srv && typeof srv.metaDaLive === 'function' ? srv.metaDaLive() : null })
     if (a) manda(RI, a, t)
   }
   let falhasSeguidas = 0

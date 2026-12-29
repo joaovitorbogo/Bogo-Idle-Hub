@@ -25,7 +25,7 @@ describe('textos montados em tempo de execução', () => {
       ...[...PARTES_RI, 'evoluir', ...HUNTS_RI.map((h) => `hunt_${h}`)].flatMap((k) => [`ri.${k}`, `ri.${k}_dica`]),
       ...GRADES_RI.map((g) => `ri.grade_${g}`), ...SOBRAS_RI.map((s) => `ri.sobra_${s}`),
       ...AVISOS_ITEM_RI.map((a) => `ri.aviso_${a}`), ...FURIAS_RI.map((f) => `ri.furia_${f}`), ...FEITOS_RI.map((f) => `ri.feito_${f}`),
-      ...Object.values(RAMOS_RI).flat().map((r) => `ri.ramo_${r}`)
+      ...['auto', ...Object.values(RAMOS_RI).flat()].map((r) => `ri.ramo_${r}`)
     ]
     const pt = criarT('pt-BR'), en = criarT('en')
     expect(chaves.filter((k) => pt(k) === k)).toEqual([])
