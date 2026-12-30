@@ -2,7 +2,7 @@
 // Os ids e os campos são contrato (Profile.modulos e a seção "Módulos PokeIdle" do editor).
 import type { ExtensaoInfo, Profile } from './types'
 
-export type ModuloPokeIdle = 'autoCaptura' | 'ondeCacar' | 'comparador' | 'treinador' | 'chocadeira' | 'rotomSniper' | 'potencial' | 'rate' | 'passe' | 'voto' | 'antiThrottle'
+export type ModuloPokeIdle = 'autoCaptura' | 'ondeCacar' | 'comparador' | 'treinador' | 'chocadeira' | 'rotomSniper' | 'potencial' | 'rate' | 'passe' | 'pvpQuests' | 'voto' | 'antiThrottle'
 
 export const MODULOS_POKEIDLE: { id: ModuloPokeIdle; titulo: string; descricao: string; padrao: boolean; chaveAoVivo?: string }[] = [
   { id: 'autoCaptura', titulo: 'Auto capturar', descricao: 'Clica nos pokémon da lista "Proximidade para Capturar" (e captura pelo WebSocket com a aba oculta).', padrao: false, chaveAoVivo: 'enabled' },
@@ -14,6 +14,7 @@ export const MODULOS_POKEIDLE: { id: ModuloPokeIdle; titulo: string; descricao: 
   { id: 'potencial', titulo: 'Potencial da evolução final', descricao: 'Selo com a nota da evolução final nos cards da coleção/depot e mover em massa.', padrao: true, chaveAoVivo: 'hub_potencial' },
   { id: 'rate', titulo: '/rate e /rate Mercado', descricao: 'Análise de status, golpes e tipos na ficha; comparativo e preço estimado varrendo o mercado.', padrao: true },
   { id: 'passe', titulo: 'Resgate do Passe de Batalha', descricao: 'Resgata o prêmio do passe quando aparece.', padrao: false, chaveAoVivo: 'hub_passe_auto' },
+  { id: 'pvpQuests', titulo: 'Resgate das recompensas do PvP', descricao: 'Faz o "Resgatar tudo" da aba Quests do PvP (diárias, semanais e desafios de temporada) assim que uma quest fica pronta e fecha o aviso de prêmio.', padrao: false, chaveAoVivo: 'hub_pvp_auto' },
   { id: 'voto', titulo: 'Voto automático no IdleHub', descricao: 'Vota no idlehub.io quando o voto estiver disponível (exige login no idlehub.io nesta conta).', padrao: false, chaveAoVivo: 'hub_voto_auto' },
   { id: 'antiThrottle', titulo: 'Manter ativo em segundo plano', descricao: 'Reforços da extensão (Web Lock, áudio mudo, visibilidade forçada) além do que o Hub já faz.', padrao: true }
 ]

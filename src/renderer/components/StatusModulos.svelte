@@ -10,17 +10,19 @@
   let votoProxima = $state(0)
   let passeUltimo = $state<Resultado | null>(null)
   let passeProxima = $state(0)
+  let pvpUltimo = $state<Resultado | null>(null)
   let erro = $state('')
   // undefined = ainda conferindo (não pisca o botão de entrar à toa).
   let logado = $state<boolean | undefined>()
 
   async function atualizar() {
     try {
-      const r = await lerModulos(perfilId, { voto_ultimo: null, voto_proxima: 0, passe_ultimo: null, passe_proxima: 0 })
+      const r = await lerModulos(perfilId, { voto_ultimo: null, voto_proxima: 0, passe_ultimo: null, passe_proxima: 0, hub_pvp_ultimo: null })
       votoUltimo = (r.voto_ultimo as Resultado | null) ?? null
       votoProxima = Number(r.voto_proxima) || 0
       passeUltimo = (r.passe_ultimo as Resultado | null) ?? null
       passeProxima = Number(r.passe_proxima) || 0
+      pvpUltimo = (r.hub_pvp_ultimo as Resultado | null) ?? null
     } catch { /* o painel tenta de novo no próximo ciclo */ }
     try { logado = await idlehubLogado(perfilId) } catch { /* idem */ }
   }
@@ -37,6 +39,7 @@
 <div class="status">
   <p><strong>{$t('status.voto')}</strong> {$t('status.ultimo')}: {ultimo(votoUltimo)} · {$t('status.proximo')}: {proxima(votoProxima)}</p>
   <p><strong>{$t('status.passe')}</strong> {$t('status.ultimo')}: {ultimo(passeUltimo)} · {$t('status.proximo')}: {proxima(passeProxima)}</p>
+  <p><strong>{$t('status.pvp')}</strong> {$t('status.ultimo')}: {ultimo(pvpUltimo)}</p>
   {#if logado}
     <p class="ok">✓ {$t('status.idlehub_ok')} <button type="button" class="link" onclick={entrar}>{$t('status.idlehub_trocar')}</button></p>
   {:else if logado === false}

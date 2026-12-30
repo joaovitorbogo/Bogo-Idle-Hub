@@ -96,11 +96,11 @@ com a troca de hunt ou a reposição ligada; `semJogoDesde` = desde quando a pá
 a conta quando o pulso para ou o jogo não volta em 10 min, e avisa se continuar depois de recarregar. A chave fica só
 na memória do Hub (não vai para o disco). Marcado com `PATCH Hub`.
 
-## Arquivos do Hub (não vêm da extensão): `comparador/`, `treinador/`, `chocadeira/`, `precos-drops/` e `para-o-jogo/`
+## Arquivos do Hub (não vêm da extensão): `comparador/`, `treinador/`, `chocadeira/`, `pvp-quests/`, `precos-drops/` e `para-o-jogo/`
 
 O **Comparador PvE** e o **Treinador de XP** são do Hub, não da PokeIdle Hub v1.0.4; nenhum arquivo copiado mudou por
 causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `comparador/`, `treinador/`, `chocadeira/`,
-`precos-drops/` e `para-o-jogo/` como estão.
+`pvp-quests/`, `precos-drops/` e `para-o-jogo/` como estão.
 
 - `comparador/motor.js` — porte fiel do motor do "Comparador de melhoria PvE" (`comparador.html`: `PokeIdlePvePower`,
   `PokeIdleComparator`, `parseFicha`, `validate`), em IIFE no `__pokeidleHunt.comparadorMotor`. Do Hub, sem par no
@@ -138,6 +138,13 @@ causa deles. Ao trazer uma versão nova da extensão, mantenha as pastas `compar
   do aviso `#recompensa` cujo `#rc-nome` termina no nome do pokémon (até 10 min, se o aviso estiver na fila). Freios:
   3 s entre comandos, 30 por hora, espera o estado confirmar (15 s) e recua 5 s → 5 min em recusa (`erro`
   `chocadeira.*`). Publica `hub_chocadeira_estado` para o editor do Hub.
+- `pvp-quests/pvp-quests.js` — o **Resgate das recompensas do PvP**: com o módulo `pvpQuests` ligado (`hub_pvp_auto`),
+  manda o comando do botão "Resgatar tudo" da aba Quests do PvP (`pvp.quest.resgatarTudo`) quando há quest pronta. Quem
+  decide é o `resgataveis` do `shared/pvp-quests.mjs` do jogo, importado ao vivo, sobre o `eu.pvpQuests` do estado e a
+  hora do servidor. A resposta é o pacote `pvp` com `questResgate` `{ quests, premios }`: vai para o Histórico e para
+  `hub_pvp_ultimo`, e os avisos `#recompensa.rc-quests` que ela abre são fechados pelo `#rc-ok`; resgate feito à mão não é
+  tocado. Com `#desafio-humano` na tela, nada é enviado. Freios: 5 s entre comandos, 20 por hora, 15 s para confirmar e
+  recuo de 5 s → 5 min em recusa (`erro` `pq.*`). Formatos conferidos no jogo 1.595.14 em 29/12/2026.
 - `precos-drops/precos-drops.js` — preços dos drops da sessão de hunt (spec
   `docs/superpowers/specs/2026-12-15-valor-drops-design.md`), carregado com o "Onde caçar?" depois do `auto.js`. Ouve o
   socket do jogo (`PIH.socket` do hook.js) e pede `market.itens` e `orbs.painel` 30 s depois de carregar e a cada 10 min.

@@ -45,6 +45,8 @@ Checklist para rodar no app instalado (ou `npx electron .`), com contas reais. M
 - [ ] Voto certo no idlehub.io: a janela some sozinha (o site mostra "Voto registrado ✓") e nada aparece depois; com a
   janela à vista por uma falha, votar nela à mão também a fecha e o "último" vira sucesso.
 - [ ] Passe de Batalha: o resgate automático acontece quando o prêmio aparece.
+- [ ] Recompensas do PvP: com uma quest pronta na aba Quests do PvP, ligar o módulo; em segundos ela aparece como
+  "Resgatada", o aviso de prêmio fecha sozinho, o Histórico mostra "PvP: … quest resgatada: …" e o editor, o "último".
 - [ ] Treinador de XP: numa conta com casas em uso e Exp. Share, ligar o módulo, escolher nível alvo e ordem; os postos
   e o Exp. Share vão para os primeiros da fila (um comando a cada poucos segundos; o Exp. Share de 1 em 1 min) e o
   editor mostra "Postos x/y · Exp. Share x/y · N abaixo do nível alvo". Quem chega no nível alvo sai e o próximo entra;

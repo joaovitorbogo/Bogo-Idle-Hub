@@ -66,6 +66,11 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
     expect(cssDoPerfil(RAIZ, { chocadeira: true })).toEqual([])
   })
 
+  it('quests de PvP sozinhas = só o hook e o pvp-quests.js, sem CSS', () => {
+    expect(lista({ pvpQuests: true })).toEqual(['auto-capture/src/hook.js@start', 'pvp-quests/pvp-quests.js@start'])
+    expect(cssDoPerfil(RAIZ, { pvpQuests: true })).toEqual([])
+  })
+
   it('chocadeira com o Treinador: logo depois dele, sem repetir o hook', () => {
     expect(lista({ chocadeira: true, treinador: true })).toEqual([
       'auto-capture/src/hook.js@start', 'auto-capture/src/game.js@start', 'treinador/treinador.js@start', 'chocadeira/chocadeira.js@start'
@@ -98,7 +103,7 @@ describe('scriptsDoPerfil / cssDoPerfil', () => {
       'auto-capture/src/hook.js@start', 'auto-capture/src/segundo-plano.js@start', 'auto-capture/src/captura-oculta.js@start',
       'auto-capture/src/game.js@start', 'auto-capture/src/ritmo.js@start', 'auto-capture/src/engine.js@start',
       'auto-capture/src/geo.js@start', 'auto-capture/src/ui.js@start', 'auto-capture/src/auto.js@start', 'precos-drops/precos-drops.js@start',
-      'comparador/motor.js@start', 'comparador/comparador.js@start', 'treinador/treinador.js@start', 'chocadeira/chocadeira.js@start',
+      'comparador/motor.js@start', 'comparador/comparador.js@start', 'treinador/treinador.js@start', 'chocadeira/chocadeira.js@start', 'pvp-quests/pvp-quests.js@start',
       'content_script.js@start', 'items_db.js@start', 'injected.js@start',
       'auto-capture/content.js@idle', 'potencial/content.js@idle', 'rate/rate.js@idle', 'rate/mercado.js@idle',
       'voto/jogo.js@idle', 'voto/passe.js@idle'

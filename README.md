@@ -66,7 +66,7 @@ Limitações conhecidas:
 
 Para perfis do PokeIdle, o Hub traz de forma **nativa** tudo o que a extensão pokeidle-hub faz, com **liga/desliga por conta** (Editor do perfil → "Módulos PokeIdle"), sem instalar a extensão. Se o perfil também tiver a extensão "PokeIdle Hub" ligada, os módulos nativos não são injetados (evita hooks e compras duplicados) e o editor avisa.
 
-- **Auto capturar**, **Onde caçar? + Auto Hunt**, **Potencial da evolução final**, **/rate e /rate Mercado**, **Resgate do Passe de Batalha** e **Manter ativo em segundo plano**.
+- **Auto capturar**, **Onde caçar? + Auto Hunt**, **Potencial da evolução final**, **/rate e /rate Mercado**, **Resgate do Passe de Batalha**, **Resgate das recompensas do PvP** (o "Resgatar tudo" da aba Quests) e **Manter ativo em segundo plano**.
 - **Rotom Sniper e Cockpit:** compra automática no Mercado da Comunidade por regras, com um Cockpit (regras, radar, mercado, anúncios) numa janela por conta. Os comandos do Cockpit chegam só à conta daquele Cockpit, nunca às outras.
 - **Voto automático no IdleHub:** vota no idlehub.io quando o voto fica disponível, numa janela oculta na sessão da conta (exige login no idlehub.io nessa conta). O editor mostra o último e o próximo voto/passe.
 - **Passar para o jogo:** botão no Início, no topo da página do jogo e no editor da conta que grava na janela Automações do próprio jogo o que já está configurado no Hub (Repor itens, EXP Share, XP da Casa, Chocadeira, Pokebola e, se marcado, Radar do RMT), em todas as contas ligadas de uma vez. Antes de enviar, mostra o que vai mudar em cada conta; depois, desliga no Hub só o que o jogo confirmou. As automações do jogo precisam de VIP.
